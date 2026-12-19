@@ -33,6 +33,8 @@ export const FLAG_HELP_TEXT: Record<string, string> = {
   'retry-launch':
     '--retry-launch <operationId> Re-issue a lost agent launch with the operation ID from its error',
   focus: '--focus                Reveal the created terminal session in Orca',
+  group: '--group <group>        Bot group id or exact name; also accepted positionally',
+  member: '--member <bot>         Member bot id or exact name; repeat for several',
   headless:
     '--headless             On a server or SSH host, open the tab in its own headless browser',
   'from-element-index': '--from-element-index <n> Source element index from get-app-state',

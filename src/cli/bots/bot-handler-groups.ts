@@ -98,6 +98,17 @@ export const BOT_HANDLER_GROUPS: HandlerGroup[] = [
     load: async () => (await import('./bot-composio.js')).BOT_COMPOSIO_HANDLERS
   },
   {
+    name: 'bot-group',
+    keys: [
+      'bot group list',
+      'bot group show',
+      'bot group create',
+      'bot group add',
+      'bot group remove'
+    ],
+    load: async () => (await import('./bot-group.js')).BOT_GROUP_HANDLERS
+  },
+  {
     name: 'google',
     keys: [
       'google status',
