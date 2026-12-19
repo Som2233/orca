@@ -45,6 +45,7 @@ import {
   withoutPoppedOutBots,
   withoutSharedBots
 } from '../../../../shared/bots/bot-sidebar-view'
+import { orderBotSidebarEntriesWithPins } from '../../../../shared/bots/bot-sidebar-pin'
 import { filterBotSidebarEntriesByHost } from '../../../../shared/bots/bot-sidebar-host-filter'
 import {
   isSharedBotHost,
@@ -157,6 +158,7 @@ export function useBotSidebarArrangement(
 ): Entry[] {
   const ignoreFilters = options?.ignoreFilters === true
   const view = useAppStoreKey('botSidebarView')
+  const pinnedBotIds = useAppStoreKey('pinnedBotIds')
   // Read so a share coming or going re-arranges the list.
   const anyShared = useSharedBotHosts().length > 0
   const visibleHostIds = useAppStoreKey('botsVisibleHostIds')
@@ -250,6 +252,7 @@ export function useBotSidebarArrangement(
   const shownIds = useOrderHeldWhileEngaged(ranked, view.sortBy, 'bots')
   return useMemo(() => {
     const byId = new Map(entries.map((entry) => [entry.id, entry]))
-    return shownIds.flatMap((id) => byId.get(id) ?? [])
-  }, [entries, shownIds])
+    const ordered = shownIds.flatMap((id) => byId.get(id) ?? [])
+    return orderBotSidebarEntriesWithPins(ordered, pinnedBotIds ?? [])
+  }, [entries, shownIds, pinnedBotIds])
 }

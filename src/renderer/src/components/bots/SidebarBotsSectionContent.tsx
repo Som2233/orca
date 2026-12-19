@@ -39,6 +39,7 @@ import { useBotCollapseAll } from './use-bot-collapse-all'
 import { useBotSidebarSearch } from './use-bot-sidebar-search'
 import { BotsRevealProvider } from './bots-sidebar-reveal-context'
 import { SidebarBotsEmptyState } from './SidebarBotsEmptyState'
+import { BotSidebarPinDivider } from './BotSidebarPinControls'
 import { BotSidebarVirtualRows } from './BotSidebarVirtualRows'
 import { useBotSidebarReorder } from './use-bot-sidebar-reorder'
 import { useBotSidebarSelection } from './use-bot-sidebar-selection'
@@ -290,6 +291,9 @@ export function SidebarBotsSectionContent({
                       revealId={revealId}
                       previewId={keyboardPreview?.botEntryKey}
                       renderEntry={(entry, index, fallback, previewRef) => {
+                        if (entry.kind === 'pin-divider') {
+                          return <BotSidebarPinDivider />
+                        }
                         const onPointerDown = (event: React.PointerEvent<HTMLElement>) =>
                           drag.onHandlePointerDown(event, entry.id)
                         if (entry.kind === 'folder') {
@@ -306,10 +310,12 @@ export function SidebarBotsSectionContent({
                           )
                         }
                         const rowRef = focusRequest?.refFor(entry.id) ?? previewRef
+                        const dragSlot = drag.dragSlotById.get(entry.id)
                         const entryDrag: BotSidebarEntryDrag | undefined =
                           draggable || (windowDrag && entry.kind === 'bot')
                             ? {
-                                index,
+                                index: dragSlot?.index ?? index,
+                                bucketKey: dragSlot?.bucketKey,
                                 dragging: draggingId === entry.id,
                                 settling: draggingId !== null,
                                 offset: drag.offsets?.get(entry.id) ?? 0,
