@@ -83,6 +83,8 @@ import {
 } from '@/components/ui/context-menu'
 import { cn } from '@/lib/class-names'
 import { useTranslate } from '@/i18n/use-translate'
+import { useAppStoreKey } from '@/store/use-app-store-keys'
+import { isBotPinned } from '../../../../shared/bots/bot-sidebar-pin'
 import type { BotFolder, FolderLayout } from './bot-sidebar-folders'
 
 const folderIcons = {
@@ -208,10 +210,12 @@ export const FolderMenuContext = createContext<{
 export function MoveToBotFolder({ keys }: { keys: readonly string[] }) {
   const menu = useContext(FolderMenuContext)
   const t = useTranslate()
+  const pinnedBotIds = useAppStoreKey('pinnedBotIds')
   if (!menu) {
     return null
   }
   const selected = new Set(keys)
+  const anyPinned = keys.some((key) => isBotPinned(pinnedBotIds ?? [], key))
   const inFolder = menu.layout.folders.some((f) => f.keys.some((key) => selected.has(key)))
   return (
     <ContextMenuSub>
@@ -233,7 +237,8 @@ export function MoveToBotFolder({ keys }: { keys: readonly string[] }) {
           )}
           {menu.layout.folders.length > 0 && <ContextMenuSeparator className="mx-0" />}
           {menu.layout.folders.map((f) => {
-            const current = f.keys.filter((key) => selected.has(key)).length === keys.length
+            const current =
+              !anyPinned && f.keys.filter((key) => selected.has(key)).length === keys.length
             return (
               <ContextMenuItem key={f.id} disabled={current} onSelect={() => menu.move(keys, f.id)}>
                 <FolderGlyph folder={f} />
@@ -247,5 +252,18 @@ export function MoveToBotFolder({ keys }: { keys: readonly string[] }) {
         </div>
       </ContextMenuSubContent>
     </ContextMenuSub>
+  )
+}
+
+export function BotNoFolderDropZone() {
+  const t = useTranslate()
+  return (
+    <div
+      data-bot-no-folder=""
+      className="sticky bottom-0 z-10 flex h-8 shrink-0 items-center justify-center gap-2 rounded-md border border-dashed border-worktree-sidebar-border bg-worktree-sidebar text-sm text-worktree-sidebar-foreground"
+    >
+      <FolderMinus className="size-4" />
+      {t('bots.folders.none', 'No folder')}
+    </div>
   )
 }

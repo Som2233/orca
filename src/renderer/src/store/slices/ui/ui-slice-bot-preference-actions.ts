@@ -4,7 +4,8 @@ import { DEFAULT_BOT_SIDEBAR_VIEW } from '../../../../../shared/bots/bot-sidebar
 import {
   arePinnedBotIdsEqual,
   serializePinnedBotIds,
-  togglePinnedBotId
+  togglePinnedBotId,
+  unpinBotIds
 } from '../../../../../shared/bots/bot-sidebar-pin'
 import { normalizeVisibleExecutionHostIds } from '../../../../../shared/execution-host/execution-host'
 import { botChatFoldKey, withBotChatFold } from '../../../../../shared/bots/bot-chat-tree'
@@ -38,6 +39,15 @@ export function createUiBotPreferenceActions(set: UISliceSet, get: UISliceGet): 
     togglePinnedBotId: (id) => {
       const current = get().pinnedBotIds ?? []
       const pinnedBotIds = togglePinnedBotId(current, id)
+      if (arePinnedBotIdsEqual(current, pinnedBotIds)) {
+        return
+      }
+      set({ pinnedBotIds })
+      window.api.ui.set({ pinnedBotIds }).catch(console.error)
+    },
+    unpinBotIds: (ids) => {
+      const current = get().pinnedBotIds ?? []
+      const pinnedBotIds = unpinBotIds(current, ids)
       if (arePinnedBotIdsEqual(current, pinnedBotIds)) {
         return
       }

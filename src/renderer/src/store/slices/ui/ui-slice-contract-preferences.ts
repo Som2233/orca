@@ -72,6 +72,7 @@ export type UISlicePreferences = {
   pinnedBotIds: string[]
   setPinnedBotIds: (ids: readonly string[]) => void
   togglePinnedBotId: (id: string) => void
+  unpinBotIds: (ids: readonly string[]) => void
   /** The Bots section's host filter, this client's own; null lists every host's bots. */
   botsVisibleHostIds: VisibleWorkspaceHostIds
   setBotsVisibleHostIds: (ids: VisibleWorkspaceHostIds) => void

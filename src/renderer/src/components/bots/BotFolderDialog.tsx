@@ -14,6 +14,7 @@ import {
 import { ImeInput } from '@/lib/text-input/ime/ime-text-field'
 import { cn } from '@/lib/class-names'
 import { useTranslate } from '@/i18n/use-translate'
+import { appStoreActions } from '@/store/actions'
 import { BotFolderIconPicker } from './BotFolderIconPicker'
 import { BotFolderIconPopover } from './BotFolderIconPopover'
 import { BARE_HEADING_CLASS } from './new-bot-bare-fields'
@@ -133,6 +134,9 @@ export function BotFolderDialog({
     }, creating)
     setSaving(false)
     if (saved) {
+      if ((creating || adding) && chosen.length > 0) {
+        appStoreActions.unpinBotIds(chosen)
+      }
       onSaved(deleting ? null : id)
     } else {
       setStale(true)

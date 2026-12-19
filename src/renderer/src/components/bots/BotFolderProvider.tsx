@@ -13,6 +13,7 @@ import { lazyWithPreload } from '@/app-shell/startup/lazy-with-retry'
 import { FolderMenuContext, type FolderAction } from './BotFolderMenu'
 import { toast } from 'sonner'
 import { useTranslate } from '@/i18n/use-translate'
+import { appStoreActions } from '@/store/actions'
 import { saveFolders } from './bot-folder-storage'
 import { moveToFolder, type FolderLayout } from './bot-sidebar-folders'
 import { botSidebarVirtualScrollers } from './bot-sidebar-virtual-scroll'
@@ -100,14 +101,19 @@ export function BotFolderProvider({
             },
             move: (keys: readonly string[], id: string | null) => {
               const ticket = ++revision.current
+              let folderFound = true
               void saveFolders((l) => {
                 if (id !== null && !l.folders.some((folder) => folder.id === id)) {
+                  folderFound = false
                   toast.error(t('bots.folders.missing', 'The destination folder no longer exists.'))
                   return l
                 }
                 return moveToFolder(l, keys, { folder: id })
               }).then((saved) => {
-                if (saved && ticket === revision.current) {
+                if (id !== null && folderFound) {
+                  appStoreActions.unpinBotIds(keys)
+                }
+                if ((saved || (id !== null && folderFound)) && ticket === revision.current) {
                   finishFolderEdit(id)
                 }
               })

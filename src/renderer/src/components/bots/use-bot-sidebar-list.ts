@@ -90,6 +90,10 @@ export function useBotSidebarList(
     () => partitionPinnedBotEntries(arranged, pinnedBotIds ?? []),
     [arranged, pinnedBotIds]
   )
+  const pinnedIdSet = useMemo(
+    () => (pinned.length > 0 ? new Set(pinned.map((entry) => entry.id)) : emptyIds),
+    [pinned]
+  )
   const grouped = useMemo(
     () =>
       layout.folders.length || (manual && layout.loose.length)
@@ -131,6 +135,7 @@ export function useBotSidebarList(
     manual,
     facts,
     permissions: useShallow((keys: ReadonlySet<string>) => keys)(permissions ?? emptyIds),
-    savedIds
+    savedIds,
+    pinnedIdSet
   }
 }
