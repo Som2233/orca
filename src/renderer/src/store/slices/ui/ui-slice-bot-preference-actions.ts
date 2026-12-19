@@ -1,6 +1,11 @@
 import type { UISlice, UISliceGet, UISliceSet } from './ui-slice-contract'
 import { normalizeSidebarBotsHeight } from '../../../../../shared/sidebar-bots-height'
 import { DEFAULT_BOT_SIDEBAR_VIEW } from '../../../../../shared/bots/bot-sidebar-view'
+import {
+  arePinnedBotIdsEqual,
+  serializePinnedBotIds,
+  togglePinnedBotId
+} from '../../../../../shared/bots/bot-sidebar-pin'
 import { normalizeVisibleExecutionHostIds } from '../../../../../shared/execution-host/execution-host'
 import { botChatFoldKey, withBotChatFold } from '../../../../../shared/bots/bot-chat-tree'
 import { BOT_ITEM_ACTIVITY_MARKS_MAX } from '../../../../../shared/bots/bot-item-activity-marks'
@@ -20,6 +25,24 @@ export function createUiBotPreferenceActions(set: UISliceSet, get: UISliceGet): 
       const botSidebarView = { ...get().botSidebarView, ...patch }
       set({ botSidebarView })
       window.api.ui.set({ botSidebarView }).catch(console.error)
+    },
+    pinnedBotIds: [],
+    setPinnedBotIds: (ids) => {
+      const pinnedBotIds = serializePinnedBotIds(ids)
+      if (arePinnedBotIdsEqual(get().pinnedBotIds ?? [], pinnedBotIds)) {
+        return
+      }
+      set({ pinnedBotIds })
+      window.api.ui.set({ pinnedBotIds }).catch(console.error)
+    },
+    togglePinnedBotId: (id) => {
+      const current = get().pinnedBotIds ?? []
+      const pinnedBotIds = togglePinnedBotId(current, id)
+      if (arePinnedBotIdsEqual(current, pinnedBotIds)) {
+        return
+      }
+      set({ pinnedBotIds })
+      window.api.ui.set({ pinnedBotIds }).catch(console.error)
     },
     botsVisibleHostIds: null,
     setBotsVisibleHostIds: (ids) => {

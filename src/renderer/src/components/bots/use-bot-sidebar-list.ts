@@ -6,6 +6,10 @@ import type { BotSidebarSelectionEntry } from './use-bot-sidebar-selection'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { useBotFolders } from './bot-folder-storage'
 import { arrangeFolders } from './bot-sidebar-folders'
+import {
+  partitionPinnedBotEntries,
+  withBotSidebarPinDivider
+} from '../../../../shared/bots/bot-sidebar-pin'
 import { botSidebarEntryKey, poppedOutBotEntryKeys } from './bot-sidebar-entry-keys'
 import {
   botPreviewSignal,
@@ -81,16 +85,37 @@ export function useBotSidebarList(
     poppedOutEntryKeys,
     { ignoreFilters: tabScoped }
   )
+  const pinnedBotIds = useAppStoreKey('pinnedBotIds')
+  const { pinned, unpinned } = useMemo(
+    () => partitionPinnedBotEntries(arranged, pinnedBotIds ?? []),
+    [arranged, pinnedBotIds]
+  )
   const grouped = useMemo(
     () =>
       layout.folders.length || (manual && layout.loose.length)
-        ? arrangeFolders(arranged, layout, manual)
+        ? arrangeFolders(pinned.length > 0 ? unpinned : arranged, layout, manual)
         : null,
-    [arranged, layout, manual]
+    [arranged, layout, manual, pinned.length, unpinned]
   )
-  const all = grouped?.all ?? arranged
-  const entries = grouped?.visible ?? arranged
-  const rows = grouped?.rows ?? entries
+  const all = useMemo(
+    () =>
+      pinned.length > 0 ? [...pinned, ...(grouped?.all ?? unpinned)] : (grouped?.all ?? arranged),
+    [arranged, grouped, pinned, unpinned]
+  )
+  const entries = useMemo(
+    () =>
+      pinned.length > 0
+        ? [...pinned, ...(grouped?.visible ?? unpinned)]
+        : (grouped?.visible ?? arranged),
+    [arranged, grouped, pinned, unpinned]
+  )
+  const rows = useMemo(
+    () =>
+      pinned.length > 0
+        ? withBotSidebarPinDivider(pinned, grouped?.rows ?? unpinned)
+        : (grouped?.rows ?? entries),
+    [entries, grouped, pinned, unpinned]
+  )
   const facts = all.flatMap((entry) => factById.get(entry.id) ?? [])
   const savedIds = useMemo(
     () => (layout.folders.length ? new Set(savedEntries.map((e) => e.id)) : emptyIds),

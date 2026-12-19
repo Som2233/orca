@@ -52,6 +52,7 @@ import { formatBotClaimRefusal } from '@/runtime/window-ownership/window-ownersh
 import { copyPathText } from '@/lib/clipboard/copy-path-text'
 import { botErrorMessage } from './bot-presentation'
 import { openBotSettings } from './bot-settings-open'
+import { BotSidebarPinMenuItem } from './BotSidebarPinControls'
 import { useBotGroupDelete } from './use-bot-group-delete'
 import { useDeleteBot } from './use-delete-bot'
 import { appStoreActions } from '@/store/actions'
@@ -174,6 +175,7 @@ function BotSidebarRowMenuItems({
   return (
     <>
       {menuHeader}
+      <BotSidebarPinMenuItem entryKey={entryKey} />
       <ContextMenuItem disabled={actionsDisabled} onSelect={onRename}>
         <Pencil className="size-3.5" />
         {t('bots.row.rename', 'Rename')}

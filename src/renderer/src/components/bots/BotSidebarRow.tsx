@@ -20,6 +20,7 @@ import {
 } from './bot-avatar-status-badge'
 import { BotBatchContextMenuContent } from './BotBatchContextMenu'
 import { BotSidebarRowMenuContent } from './BotRowContextMenu'
+import { BotSidebarPinSlot } from './BotSidebarPinControls'
 import type { BotSidebarRowSelection, BotSidebarSelectionEntry } from './use-bot-sidebar-selection'
 import type { UsageLimitStopBadgeTip } from './BotUsageLimitMark'
 
@@ -273,13 +274,18 @@ export function BotSidebarRow({
                       <>
                         {nameMark}
                         <WorktreeCardNotificationsMutedBadge worktreeId={workspaceId} />
-                        {windowBadge ? (
-                          <span className="ml-auto flex shrink-0 items-center">{windowBadge}</span>
-                        ) : age ? (
-                          <span className="ml-auto shrink-0 text-3xs leading-none text-muted-foreground tabular-nums">
-                            {age}
-                          </span>
-                        ) : null}
+                        <BotSidebarPinSlot
+                          entryKey={entryKey}
+                          trailing={
+                            windowBadge ? (
+                              <span className="flex shrink-0 items-center">{windowBadge}</span>
+                            ) : age ? (
+                              <span className="shrink-0 text-3xs leading-none text-muted-foreground tabular-nums">
+                                {age}
+                              </span>
+                            ) : null
+                          }
+                        />
                       </>
                     )}
                   </div>

@@ -67,7 +67,7 @@ function usePreviewMount(
 }
 
 export function BotSidebarVirtualRows<
-  Entry extends { id: string; kind?: 'bot' | 'group' | 'folder' }
+  Entry extends { id: string; kind?: 'bot' | 'group' | 'folder' | 'pin-divider' }
 >({
   entries,
   getPendingEntry,
