@@ -4,17 +4,17 @@ export const BOT_SIDEBAR_PINNED_DRAG_PARENT_ID = '__bot_sidebar_pinned__'
 
 export const BOT_SIDEBAR_PINNED_DRAG_BUCKET = `parent:${BOT_SIDEBAR_PINNED_DRAG_PARENT_ID}`
 
-export type BotSidebarPinDividerRow = {
+type BotSidebarPinDividerRow = {
   kind: 'pin-divider'
   id: typeof BOT_SIDEBAR_PIN_DIVIDER_ID
 }
 
-export type BotSidebarPinPartition<E> = {
+type BotSidebarPinPartition<E> = {
   pinned: E[]
   unpinned: E[]
 }
 
-export type BotSidebarDragDomains = {
+type BotSidebarDragDomains = {
   pinnedIds: string[]
   unpinnedIds: string[]
   pinnedSet: ReadonlySet<string>
@@ -75,6 +75,16 @@ export function unpinBotId(pinnedIds: readonly string[], id: string): string[] {
   return normalized.filter((candidate) => candidate !== target)
 }
 
+/** Unpins one or more entry IDs while preserving the relative order of remaining pinned entries. */
+export function unpinBotIds(pinnedIds: readonly string[], ids: readonly string[]): string[] {
+  const normalized = normalizePinnedBotIds(pinnedIds)
+  const targets = new Set(normalizePinnedBotIds(ids))
+  if (targets.size === 0 || !normalized.some((id) => targets.has(id))) {
+    return normalized
+  }
+  return normalized.filter((candidate) => !targets.has(candidate))
+}
+
 export function togglePinnedBotId(pinnedIds: readonly string[], id: string): string[] {
   const normalized = normalizePinnedBotIds(pinnedIds)
   const target = id.trim()
@@ -82,15 +92,6 @@ export function togglePinnedBotId(pinnedIds: readonly string[], id: string): str
     return normalized
   }
   return normalized.includes(target) ? unpinBotId(normalized, target) : pinBotId(normalized, target)
-}
-
-/** Prunes stale IDs against a confirmed live ID set while preserving relative pinned order. */
-export function pruneStalePinnedBotIds(
-  pinnedIds: readonly string[],
-  liveIds: ReadonlySet<string>
-): string[] {
-  const normalized = normalizePinnedBotIds(pinnedIds)
-  return normalized.filter((id) => liveIds.has(id))
 }
 
 /**

@@ -8,7 +8,7 @@ import { appStoreActions } from '@/store/actions'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { isBotPinned } from '../../../../shared/bots/bot-sidebar-pin'
 
-export function useIsBotSidebarPinned(entryKey: string): boolean {
+function useIsBotSidebarPinned(entryKey: string): boolean {
   return useAppStoreKey('pinnedBotIds', (ids) => isBotPinned(ids ?? [], entryKey))
 }
 

@@ -250,7 +250,7 @@ const ACTION_KEY_LIST = [
   'toggleShowDotfilesForWorktree toggleSidebar',
   'toggleStatusBarItem toggleTabViewMode toggleWorktreeNotificationsMuted trackConflictPath',
   'transactAgentStatuses transferAgentPaneAuthority transferOrcaProfileProject',
-  'unacknowledgeAgents unpinTab updateAgentStatusState updateAppRailPreferences',
+  'unacknowledgeAgents unpinBotIds unpinTab updateAgentStatusState updateAppRailPreferences',
   'updateBrowserPageAnnotation',
   'updateBrowserPageState updateBrowserTabPageState updateCommitMessageGenerationRecord',
   'updateDiffComment updateFileSearchState updateFolderWorkspace updatePendingWorktreeCreation',

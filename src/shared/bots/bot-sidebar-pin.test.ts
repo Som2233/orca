@@ -10,11 +10,11 @@ import {
   orderBotSidebarEntriesWithPins,
   partitionPinnedBotEntries,
   pinBotId,
-  pruneStalePinnedBotIds,
   reorderPinnedBotIds,
   serializePinnedBotIds,
   togglePinnedBotId,
   unpinBotId,
+  unpinBotIds,
   withBotSidebarPinDivider
 } from './bot-sidebar-pin'
 import {
@@ -284,13 +284,13 @@ describe('bot-sidebar-pin stale ID handling', () => {
     ])
   })
 
-  it('prunes stale IDs cleanly when given a confirmed live ID set', () => {
-    expect(
-      pruneStalePinnedBotIds(
-        ['local/stale-1', 'local/live-a', 'local/live-a', 'local/stale-2', 'local/live-b'],
-        new Set(['local/live-a', 'local/live-b'])
-      )
-    ).toEqual(['local/live-a', 'local/live-b'])
+  it('unpins multiple IDs cleanly while preserving the relative order of remaining entries', () => {
+    const initial = ['local/uuid-a', 'local/uuid-b', 'local/uuid-c', 'local/uuid-d']
+    expect(unpinBotIds(initial, ['local/uuid-b', ' local/uuid-d ', 'local/missing'])).toEqual([
+      'local/uuid-a',
+      'local/uuid-c'
+    ])
+    expect(unpinBotIds(initial, ['local/missing', ''])).toEqual(initial)
   })
 })
 

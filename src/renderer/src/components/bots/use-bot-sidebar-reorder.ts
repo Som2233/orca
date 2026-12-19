@@ -32,6 +32,7 @@ import {
   getBotSidebarDragDomains
 } from '../../../../shared/bots/bot-sidebar-pin'
 import { botErrorMessage } from './bot-presentation'
+import type { BotSidebarEntryDrag } from './BotSidebarDragFrame'
 import type { BotSidebarSelectionEntry } from './use-bot-sidebar-selection'
 
 const EMPTY_PINNED_IDS: readonly string[] = []
@@ -40,7 +41,8 @@ export function useBotSidebarReorder(
   entries: readonly BotSidebarSelectionEntry[],
   listRef: React.RefObject<HTMLDivElement | null>,
   canReorder: boolean,
-  folderDrag?: FolderDrag
+  folderDrag?: FolderDrag,
+  canReorderPinned = canReorder
 ) {
   const pinnedBotIds = useAppStoreKey('pinnedBotIds') ?? EMPTY_PINNED_IDS
   const dragDomains = useMemo(
@@ -54,13 +56,13 @@ export function useBotSidebarReorder(
   const pendingPinnedSlotsRef = useRef<Map<string, number> | null>(null)
   const botIdsByBucket = useMemo(() => {
     const buckets = new Map<string, string[]>([
-      [ROOT_PROJECT_GROUP_HEADER_BUCKET, dragDomains.unpinnedIds]
+      [ROOT_PROJECT_GROUP_HEADER_BUCKET, canReorder ? dragDomains.unpinnedIds : []]
     ])
-    if (dragDomains.pinnedIds.length > 0) {
+    if (canReorderPinned && dragDomains.pinnedIds.length > 0) {
       buckets.set(BOT_SIDEBAR_PINNED_DRAG_BUCKET, dragDomains.pinnedIds)
     }
     return buckets
-  }, [dragDomains])
+  }, [canReorder, canReorderPinned, dragDomains])
   const dragSlotById = useMemo(() => {
     const slots = new Map<string, { bucketKey: string; index: number }>()
     dragDomains.pinnedIds.forEach((id, index) =>
@@ -165,7 +167,16 @@ export function useBotSidebarReorder(
   const drag = useFloatingProjectGroupHeaderDrag({
     sidebarProjectGroupHeaderIdsByBucket: botIdsByBucket,
     projectGroupById: dragItemById,
-    onCommitProjectGroupTabOrder: canReorder && !folderDrag ? commitOrder : () => {},
+    onCommitProjectGroupTabOrder:
+      !folderDrag && canReorder
+        ? commitOrder
+        : !folderDrag && canReorderPinned
+          ? (id, order) => {
+              if (dragDomains.pinnedSet.has(id)) {
+                commitOrder(id, order)
+              }
+            }
+          : () => {},
     onWindowDrop:
       folderDrag || window.api?.ownership?.dropTarget
         ? (event, id) => {
@@ -225,13 +236,25 @@ export function useBotSidebarReorder(
     const keys = isPinned
       ? [id]
       : selected?.some((entry) => entry.id === id)
-        ? selected
-            .filter((entry) => !dragDomains.pinnedSet.has(entry.id))
-            .map((entry) => entry.id)
+        ? selected.filter((entry) => !dragDomains.pinnedSet.has(entry.id)).map((entry) => entry.id)
         : [id]
     const session = drag.onHandlePointerDown(event, id, keys.length, listRef.current)
     if (session) {
       setBatch({ keys, clearSelection: isPinned ? undefined : folderDrag?.clearSelection })
+    }
+  }
+  const offsets =
+    !folderDrag && (canReorder || canReorderPinned) ? drag.state.previewOffsetsById : undefined
+  const draggingId = drag.state.draggingGroupId
+  function entryDragFor(id: string, fallbackIndex: number): BotSidebarEntryDrag {
+    const slot = dragSlotById.get(id)
+    return {
+      index: slot?.index ?? fallbackIndex,
+      bucketKey: slot?.bucketKey,
+      dragging: draggingId === id,
+      settling: draggingId !== null,
+      offset: offsets?.get(id) ?? 0,
+      onPointerDown: (event) => onHandlePointerDown(event, id)
     }
   }
   return {
@@ -239,6 +262,7 @@ export function useBotSidebarReorder(
     draggedKeys: batch.keys,
     onHandlePointerDown,
     dragSlotById,
-    offsets: canReorder && !folderDrag ? drag.state.previewOffsetsById : undefined
+    entryDragFor,
+    offsets
   }
 }

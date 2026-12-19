@@ -1,4 +1,4 @@
-import { FolderMinus } from 'lucide-react'
+import { BotNoFolderDropZone } from './BotFolderMenu'
 import { BotSidebarFilterHint } from './BotSidebarFilterHint'
 import { useBotSidebarRename } from './use-bot-sidebar-rename'
 import { BotFolderRow } from './BotFolderRow'
@@ -22,7 +22,7 @@ import { selectSidebarCycleOrigin } from '@/components/sidebar/worktree-list/nav
 import { botGroupMemberBots } from '../../../../shared/bots/bot-group-roster'
 import { getHostKeyedBotSidebarEntries } from './bot-sidebar-entry-keys'
 import { lazyWithPreload } from '@/app-shell/startup/lazy-with-retry'
-import { BotSidebarDragFrame, type BotSidebarEntryDrag } from './BotSidebarDragFrame'
+import { BotSidebarDragFrame } from './BotSidebarDragFrame'
 import { BotGroupRow } from './BotGroupRow'
 import { SharedBotRequestRows } from './sharing/SharedBotRequestRows'
 import { useSharedBotRequests } from '@/runtime/hosts/shared-bot-hosts/shared-bot-host-catalog'
@@ -126,8 +126,10 @@ export function SidebarBotsSectionContent({
     foldersEnabled
   )
   const { entries, arranged, grouped, rows, facts, layout } = list
+  // Only the saved order can be dragged, as for workspaces; pinned entries reorder across all sorts.
   const canReorder = list.manual && !searchOpen
   const draggable = canReorder || (!searchOpen && layout.folders.length > 0)
+  const pinnedDraggable = !searchOpen && list.pinnedIdSet.size > 1
   const canDragFolders = !searchOpen && layout.folders.length > 1
   const review = useReviewFolder(onOpenBot)
   const { selectionForEntry, selectedEntries, clearSelection } = useBotSidebarSelection({
@@ -156,11 +158,16 @@ export function SidebarBotsSectionContent({
     entries,
     listRef,
     canReorder,
-    grouped && draggable ? { layout, savedEntries, selectedEntries, clearSelection } : undefined
+    grouped && draggable ? { layout, savedEntries, selectedEntries, clearSelection } : undefined,
+    pinnedDraggable
   )
   const draggingId = drag.state.draggingGroupId
-  const showNoFolder =
-    draggingId && grouped && drag.draggedKeys.some((key) => grouped.byKey.has(key))
+  const showNoFolder = Boolean(
+    draggingId &&
+    grouped &&
+    !list.pinnedIdSet.has(draggingId) &&
+    drag.draggedKeys.some((key) => grouped.byKey.has(key))
+  )
   const listShown = !collapsed && rows.length > 0
   const onlyBot = windowScoped && savedEntries.length === 1 && unresolvedClaims.length === 0
   // Previous/Next workspace reaches the bot rows on screen, and a held key previews them as in Projects.
@@ -302,7 +309,9 @@ export function SidebarBotsSectionContent({
                               row={entry}
                               permissions={list.permissions}
                               onReview={review}
-                              filtered={entry.folder.keys.some((key) => list.savedIds.has(key))}
+                              filtered={entry.folder.keys.some(
+                                (key) => list.savedIds.has(key) && !list.pinnedIdSet.has(key)
+                              )}
                               showFilterHint={arranged.length > 0}
                               dragging={draggingId === entry.id}
                               onPointerDown={canDragFolders ? onPointerDown : undefined}
@@ -310,20 +319,14 @@ export function SidebarBotsSectionContent({
                           )
                         }
                         const rowRef = focusRequest?.refFor(entry.id) ?? previewRef
-                        const dragSlot = drag.dragSlotById.get(entry.id)
-                        const entryDrag: BotSidebarEntryDrag | undefined =
-                          draggable || (windowDrag && entry.kind === 'bot')
-                            ? {
-                                index: dragSlot?.index ?? index,
-                                bucketKey: dragSlot?.bucketKey,
-                                dragging: draggingId === entry.id,
-                                settling: draggingId !== null,
-                                offset: drag.offsets?.get(entry.id) ?? 0,
-                                onPointerDown
-                              }
+                        const isPinnedEntry = list.pinnedIdSet.has(entry.id)
+                        const rowDraggable = isPinnedEntry ? pinnedDraggable : draggable
+                        const entryDrag =
+                          rowDraggable || (windowDrag && entry.kind === 'bot')
+                            ? drag.entryDragFor(entry.id, index)
                             : undefined
                         const rename = renameProps(entry.id)
-                        const folder = grouped?.byKey.get(entry.id)
+                        const folder = !isPinnedEntry ? grouped?.byKey.get(entry.id) : undefined
                         const wrap = (child: React.ReactNode) =>
                           folder ? (
                             <div data-bot-parent-folder={folder.id} className="pl-3">
@@ -346,7 +349,7 @@ export function SidebarBotsSectionContent({
                                 onOpen={onOpenBot}
                                 onManageMembers={() => setEditingGroup(entry.group)}
                                 onDelete={() => void deleteGroup(entry.group)}
-                                dragHandle={draggable}
+                                dragHandle={rowDraggable}
                                 {...rename}
                                 selection={selectionForEntry(entry)}
                               />
@@ -384,16 +387,10 @@ export function SidebarBotsSectionContent({
                       bot={bot}
                     />
                   ))}
-                  {showNoFolder && (
-                    <div
-                      data-bot-no-folder=""
-                      className="sticky bottom-0 z-10 flex h-8 shrink-0 items-center justify-center gap-2 rounded-md border border-dashed border-worktree-sidebar-border bg-worktree-sidebar text-sm text-worktree-sidebar-foreground"
-                    >
-                      <FolderMinus className="size-4" />
-                      {t('bots.folders.none', 'No folder')}
-                    </div>
-                  )}
-                  {!grouped && draggingId !== null && drag.state.dropIndicatorY !== null ? (
+                  {showNoFolder && <BotNoFolderDropZone />}
+                  {!(grouped && draggable) &&
+                  draggingId !== null &&
+                  drag.state.dropIndicatorY !== null ? (
                     <WorktreeSidebarDropIndicator y={drag.state.dropIndicatorY} />
                   ) : null}
                 </>
