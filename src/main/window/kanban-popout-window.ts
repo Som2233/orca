@@ -3,7 +3,7 @@ import type { BrowserWindow } from 'electron'
 import type { NativeSettingsProjection } from '../core-desktop/native-settings-projection'
 import type { KeybindingOverrides } from '../../shared/keybindings/types'
 import { openAppWindow } from './app-window-factory'
-import { appWindowOfKind } from './app-window-registry'
+import { appWindowsOfKind } from './app-window-registry'
 
 const kanbanPopoutTitle = (): string =>
   translateMain('native.dialog.projectKanbanTitle', 'Orca Project Board')
@@ -27,5 +27,9 @@ export function createOrFocusProjectKanbanPopout(
 }
 
 export function closeProjectKanbanPopout(): void {
-  appWindowOfKind('kanban')?.close()
+  for (const entry of appWindowsOfKind('kanban')) {
+    if (!entry.window.isDestroyed()) {
+      entry.window.close()
+    }
+  }
 }

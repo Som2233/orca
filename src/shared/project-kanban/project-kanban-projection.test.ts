@@ -214,6 +214,25 @@ describe('project-kanban projection', () => {
         knownProjectIds: known
       })
     ).toBeNull()
+
+    // Empty knownProjectIds Set (e.g. all projects deleted) clears stale project IDs.
+    expect(
+      resolveEffectiveProjectId({
+        itemProjectId: 'proj-deleted',
+        botProjectId: 'proj-also-deleted',
+        linkedDispatchProjectId: 'proj-gone',
+        knownProjectIds: new Set()
+      })
+    ).toBeNull()
+
+    // Omitting knownProjectIds skips membership filtering.
+    expect(
+      resolveEffectiveProjectId({
+        itemProjectId: 'proj-any',
+        botProjectId: null,
+        linkedDispatchProjectId: null
+      })
+    ).toBe('proj-any')
   })
 
   it('auto-hides idle bots in By Bot mode when scaling to 18 bots and keeps Independent pool in By Project mode', () => {

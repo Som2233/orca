@@ -41,6 +41,7 @@ export type KeybindingActionId =
   | 'workspace.selectByIndex'
   | 'voice.dictation'
   | 'view.tasks'
+  | 'view.kanban'
   | 'view.plugins'
   | 'dashboard.toggle'
   | 'sidebar.left.toggle'

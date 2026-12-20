@@ -1,5 +1,15 @@
 import React, { useEffect, useState } from 'react'
-import { ExternalLink, FileText, Folder, GitBranch, Loader2, Save, Timer, X } from 'lucide-react'
+import {
+  AlertTriangle,
+  ExternalLink,
+  FileText,
+  Folder,
+  GitBranch,
+  Loader2,
+  Save,
+  Timer,
+  X
+} from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { BotAvatar } from '@/components/bots/BotAvatar'
@@ -64,7 +74,7 @@ export function ProjectMdInspectorPanel({
         }
         setDoc(loaded)
         setDraft(loaded.content)
-        setEditing(!loaded.exists)
+        setEditing(!loaded.exists && !loaded.truncated)
       })
       .catch((error: unknown) => {
         if (active) {
@@ -88,11 +98,12 @@ export function ProjectMdInspectorPanel({
   const boundBots = bots.filter((bot) => project.boundBotIds.includes(bot.id))
   const byteSize = new TextEncoder().encode(draft).length
   const maxBytes = doc?.maxBytes ?? MAX_MD_BYTES
+  const isTruncated = doc?.truncated === true
   const overLimit = byteSize > maxBytes
   const isDirty = doc !== null && draft !== doc.content
 
   const handleSave = async (): Promise<void> => {
-    if (overLimit || saving) {
+    if (isTruncated || overLimit || saving) {
       return
     }
     setSaving(true)
@@ -131,6 +142,16 @@ export function ProjectMdInspectorPanel({
 
   const usedKb = Math.round((byteSize / 1024) * 10) / 10
   const maxKb = Math.round((maxBytes / 1024) * 10) / 10
+  const totalKb = Math.round(((doc?.totalBytes ?? byteSize) / 1024) * 10) / 10
+
+  const handleEditorKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>): void => {
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
+      event.preventDefault()
+      if (!isTruncated && !saving && !overLimit && (isDirty || !doc?.exists)) {
+        void handleSave()
+      }
+    }
+  }
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -227,7 +248,12 @@ export function ProjectMdInspectorPanel({
                   type="button"
                   variant="outline"
                   size="xs"
-                  onClick={() => setEditing((value) => !value)}
+                  disabled={isTruncated}
+                  onClick={() => {
+                    if (!isTruncated) {
+                      setEditing((value) => !value)
+                    }
+                  }}
                 >
                   {editing
                     ? t('projectKanban.inspector.preview', 'Preview')
@@ -249,11 +275,12 @@ export function ProjectMdInspectorPanel({
                 'This project has no local root folder on this machine.'
               )}
             </p>
-          ) : editing ? (
+          ) : editing && !isTruncated ? (
             <div className="flex min-h-0 flex-1 flex-col gap-2">
               <textarea
                 value={draft}
                 onChange={(event) => setDraft(event.target.value)}
+                onKeyDown={handleEditorKeyDown}
                 rows={16}
                 placeholder={t(
                   'projectKanban.inspector.mdPlaceholder',
@@ -279,7 +306,7 @@ export function ProjectMdInspectorPanel({
                 <Button
                   type="button"
                   size="sm"
-                  disabled={saving || overLimit || (!isDirty && doc?.exists)}
+                  disabled={saving || overLimit || isTruncated || (!isDirty && doc?.exists)}
                   onClick={() => void handleSave()}
                 >
                   {saving ? (
@@ -292,9 +319,57 @@ export function ProjectMdInspectorPanel({
               </div>
             </div>
           ) : doc?.exists && doc.content ? (
-            <pre className="scrollbar-sleek overflow-x-auto whitespace-pre-wrap rounded-lg border border-border bg-muted/20 p-3 font-mono text-xs leading-relaxed text-foreground">
-              {doc.content}
-            </pre>
+            <div className="flex min-h-0 flex-1 flex-col gap-2">
+              {isTruncated ? (
+                <div
+                  role="alert"
+                  data-project-md-truncated-notice=""
+                  className="flex flex-col gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-xs text-foreground"
+                >
+                  <div className="flex items-start gap-2">
+                    <AlertTriangle
+                      className="mt-0.5 size-3.5 shrink-0 text-destructive"
+                      aria-hidden
+                    />
+                    <p className="leading-relaxed">
+                      {t(
+                        'projectKanban.inspector.truncatedNotice',
+                        'This file is {{total}} KB, which exceeds the {{max}} KB in-app preview limit. Saving here is disabled to avoid overwriting the full file — use "Open in Editor" to edit it safely.',
+                        { total: totalKb, max: maxKb }
+                      )}
+                    </p>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-3xs tabular-nums text-muted-foreground">
+                      {t('projectKanban.inspector.sizeLimitKb', '{{used}} / {{max}} KB', {
+                        used: totalKb,
+                        max: maxKb
+                      })}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      {doc.filePath ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="xs"
+                          onClick={handleOpenExternal}
+                        >
+                          <ExternalLink className="size-3" aria-hidden />
+                          <span>{t('projectKanban.inspector.openExternal', 'Open in Editor')}</span>
+                        </Button>
+                      ) : null}
+                      <Button type="button" size="xs" disabled>
+                        <Save className="size-3" aria-hidden />
+                        <span>{t('projectKanban.inspector.save', 'Save')}</span>
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              ) : null}
+              <pre className="scrollbar-sleek overflow-x-auto whitespace-pre-wrap rounded-lg border border-border bg-muted/20 p-3 font-mono text-xs leading-relaxed text-foreground">
+                {doc.content}
+              </pre>
+            </div>
           ) : (
             <div className="flex flex-col items-start gap-2 rounded-lg border border-dashed border-border p-4">
               <p className="text-xs text-muted-foreground">

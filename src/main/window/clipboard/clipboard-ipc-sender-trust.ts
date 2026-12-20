@@ -13,8 +13,12 @@ export function assertTrustedClipboardSender(event: IpcMainInvokeEvent): void {
 }
 
 export function assertTrustedClipboardTextSender(event: IpcMainInvokeEvent): void {
-  // Dashboard popouts need text clipboard authority only; never extend it to images, files or remote operations.
-  if (!isTrustedClipboardSender(event) && !senderIs(event.sender, 'dashboard')) {
+  // Dashboard and Kanban popouts need text clipboard authority only; never extend it to images, files or remote operations.
+  if (
+    !isTrustedClipboardSender(event) &&
+    !senderIs(event.sender, 'dashboard') &&
+    !senderIs(event.sender, 'kanban')
+  ) {
     throw new Error('Unauthorized clipboard IPC sender')
   }
 }

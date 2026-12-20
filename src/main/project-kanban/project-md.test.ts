@@ -108,18 +108,104 @@ describe('PROJECT.md discovery and bounded bot session context injection', () =>
     expect(block).not.toContain('Default project doc')
   })
 
-  it('bounds PROJECT.md reads to 32 KB and rejects path traversal writes', async () => {
+  it('bounds PROJECT.md reads to 32 KB, reports truncation without trimming, and avoids U+FFFD on multi-byte boundaries', async () => {
     const root = makeTempDir()
-    const oversized = 'A'.repeat(MAX_PROJECT_MD_BYTES + 4096)
+    // 32,767 ASCII bytes + 3-byte CJK + 4-byte emoji forces a mid-character boundary cut at 32,768.
+    const prefix = `  ${'A'.repeat(MAX_PROJECT_MD_BYTES - 3)}`
+    const oversized = `${prefix}中🚀tail\n\n`
     await fs.writeFile(path.join(root, 'PROJECT.md'), oversized, 'utf8')
+    const expectedTotalBytes = Buffer.byteLength(oversized, 'utf8')
 
     const doc = await readProjectMdDocument('proj-docs', root)
     expect(doc.exists).toBe(true)
-    expect(Buffer.byteLength(doc.content, 'utf8')).toBe(MAX_PROJECT_MD_BYTES)
+    expect(doc.truncated).toBe(true)
+    expect(doc.totalBytes).toBe(expectedTotalBytes)
+    expect(doc.content.startsWith('  AA')).toBe(true)
+    expect(doc.content).not.toContain('\uFFFD')
+    expect(Buffer.byteLength(doc.content, 'utf8')).toBeLessThanOrEqual(MAX_PROJECT_MD_BYTES)
+
+    // 4-byte emoji straddling the exact 32 KB cut produces zero replacement characters in both PROJECT.md and instructionsPath.
+    const emojiDoc = `${'B'.repeat(MAX_PROJECT_MD_BYTES - 2)}🚀after`
+    await fs.writeFile(path.join(root, 'EMOJI.md'), emojiDoc, 'utf8')
+    const { project, repo } = makeProject(root, 'EMOJI.md')
+    const botBlock = await buildBotBoundProjectInstructions(
+      { projectId: project.id },
+      {
+        getProjects: () => [project],
+        getRepo: (id) => (id === repo.id ? repo : undefined)
+      }
+    )
+    expect(botBlock).not.toBeNull()
+    expect(botBlock).not.toContain('\uFFFD')
+
+    // Small file preserves leading and trailing formatting verbatim for editor display.
+    const formatted = '  \n# Indented Header\nBody line  \n\n'
+    await fs.writeFile(path.join(root, 'FORMATTED.md'), formatted, 'utf8')
+    const formattedDoc = await readProjectMdDocument('proj-docs', root, 'FORMATTED.md')
+    expect(formattedDoc.exists).toBe(true)
+    expect(formattedDoc.truncated).toBe(false)
+    expect(formattedDoc.totalBytes).toBe(Buffer.byteLength(formatted, 'utf8'))
+    expect(formattedDoc.content).toBe(formatted)
 
     await expect(writeProjectMdDocument(root, '# Escaped', '../outside.md')).rejects.toThrow(
       /remain inside the project root/i
     )
+  })
+
+  it('blocks symlink/junction ancestor escape before mkdir and does not leak out-of-bounds existence on read', async () => {
+    const base = makeTempDir()
+    const root = path.join(base, 'project-root')
+    const outside = path.join(base, 'outside-target')
+    await fs.mkdir(root, { recursive: true })
+    await fs.mkdir(outside, { recursive: true })
+
+    // Create a real file outside root and verify readProjectMdDocument silently returns non-existent with filePath: null.
+    await fs.writeFile(path.join(outside, 'secret.md'), '# Secret Outside File\n', 'utf8')
+    const escapedRead = await readProjectMdDocument(
+      'proj-docs',
+      root,
+      '../outside-target/secret.md'
+    )
+    expect(escapedRead).toMatchObject({
+      exists: false,
+      filePath: null,
+      content: '',
+      truncated: false,
+      totalBytes: 0
+    })
+
+    // Create an ancestor directory link (Windows junction / POSIX symlink) pointing outside root.
+    const linkDir = path.join(root, 'linked-docs')
+    await fs.symlink(outside, linkDir, process.platform === 'win32' ? 'junction' : 'dir')
+
+    await expect(
+      writeProjectMdDocument(root, '# Escape Attempt', 'linked-docs/nested/PROJECT.md')
+    ).rejects.toThrow(/symbolic link|remain inside/i)
+
+    // Crucially, fs.mkdir must NOT have created `nested` inside `outside`.
+    const nestedStat = await fs.lstat(path.join(outside, 'nested')).catch(() => null)
+    expect(nestedStat).toBeNull()
+
+    // Reading through the linked ancestor also silently returns non-existent with filePath: null.
+    const linkedRead = await readProjectMdDocument('proj-docs', root, 'linked-docs/secret.md')
+    expect(linkedRead).toMatchObject({
+      exists: false,
+      filePath: null,
+      content: '',
+      truncated: false,
+      totalBytes: 0
+    })
+
+    // Bot session instructions must also ignore files behind a symlinked ancestor.
+    const { project, repo } = makeProject(root, 'linked-docs/secret.md')
+    const botBlock = await buildBotBoundProjectInstructions(
+      { projectId: project.id },
+      {
+        getProjects: () => [project],
+        getRepo: (id) => (id === repo.id ? repo : undefined)
+      }
+    )
+    expect(botBlock).not.toContain('Secret Outside File')
   })
 
   it('creates starter PROJECT.md only when missing and never overwrites an existing file', async () => {

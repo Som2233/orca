@@ -1,6 +1,6 @@
+import type { SqliteRow } from '../sqlite/sqlite-statement'
 import type SyncDatabase from '../sqlite/sync-database'
 import type { BotItemAddInput } from './bot-items-input'
-import { itemRecordOf } from './bot-items-rows'
 import type { BotItemRecord } from './bot-items-schema'
 
 // Explicit project attribution on a bot item; NULL falls back to owning bot or linked dispatch.
@@ -115,7 +115,8 @@ export function readKanbanBotItems(
     recentDoneSince: number
     includeArchivedDone?: boolean
     limit?: number
-  }
+  },
+  mapRow: (row: SqliteRow) => BotItemRecord
 ): { items: BotItemRecord[]; archivedDoneCount: number } {
   if (options.botIds.length === 0) {
     return { items: [], archivedDoneCount: 0 }
@@ -132,7 +133,7 @@ export function readKanbanBotItems(
        LIMIT ?`
     )
     .all(botIdsJson, limit)
-    .map(itemRecordOf)
+    .map(mapRow)
 
   const archivedRow = db
     .prepare(
@@ -163,7 +164,7 @@ export function readKanbanBotItems(
     options.includeArchivedDone
       ? db.prepare(doneSql).all(botIdsJson, limit)
       : db.prepare(doneSql).all(botIdsJson, options.recentDoneSince, limit)
-  ).map(itemRecordOf)
+  ).map(mapRow)
 
   return { items: [...openRows, ...doneRows], archivedDoneCount }
 }

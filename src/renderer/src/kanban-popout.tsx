@@ -10,8 +10,10 @@ import { I18nProvider } from './i18n/I18nProvider'
 import { useTranslate } from './i18n/use-translate'
 import { useAppStore } from './store/index'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
+import { LOCAL_EXECUTION_HOST_ID } from '../../shared/execution-host/execution-host'
 import type { GlobalSettings } from '../../shared/settings/global-settings-types'
 import { getOrCreateRendererRoot } from './app-shell/startup/react-renderer-root'
+import { emitBotsChangedWindowEvent } from './lib/bots-changed-window-event'
 import { installBodyOverlayAttributes } from './lib/overlay-interaction/body-overlay-attributes'
 import { useReduceVisualEffects } from './hooks/theme/use-reduce-visual-effects'
 import { ProjectKanbanPage } from './components/project-kanban/ProjectKanbanPage'
@@ -70,6 +72,15 @@ function KanbanPopoutSettingsSync(): null {
   useEffect(() => {
     applyPopoutFonts(settings)
   }, [settings])
+
+  useEffect(() => {
+    const offBotChanges = window.api.botChanges.onChanged((scope) =>
+      emitBotsChangedWindowEvent(LOCAL_EXECUTION_HOST_ID, scope)
+    )
+    return () => {
+      offBotChanges()
+    }
+  }, [])
 
   return null
 }

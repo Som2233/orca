@@ -48,11 +48,14 @@ export function registerProjectKanbanPopoutHandlers(
         return
       }
       const main = mainWindow()
-      if (!main || main.isDestroyed()) {
+      if (!main || main.isDestroyed() || main.webContents.isDestroyed()) {
         return
       }
       if (!isBackgroundLaunch()) {
         safelyRevealWindow(main)
+      }
+      if (main.isDestroyed() || main.webContents.isDestroyed()) {
+        return
       }
       main.webContents.send('projectKanban:revealBotChat', { botId, sessionId })
     }

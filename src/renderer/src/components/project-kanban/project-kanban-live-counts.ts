@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { callRuntimeRpc } from '@/runtime/rpc/calls/runtime-rpc-call'
 import { onBotsChanged } from '@/lib/bots-changed-window-event'
 import { installWindowVisibilityInterval } from '@/lib/window-activity/window-visibility-interval'
@@ -133,17 +133,20 @@ export function fetchProjectKanbanOverview(
 
 export function useProjectKanbanLiveCounts(enabled: boolean): ProjectKanbanSummary {
   const [summary, setSummary] = useState<ProjectKanbanSummary>(EMPTY_SUMMARY)
+  const requestSeqRef = useRef(0)
 
   useEffect(() => {
     if (!enabled) {
+      requestSeqRef.current += 1
       return
     }
     let active = true
     let debounceTimer: ReturnType<typeof setTimeout> | null = null
     const refresh = (): void => {
+      const seq = ++requestSeqRef.current
       void fetchProjectKanbanOverview(false)
         .then((overview) => {
-          if (active) {
+          if (active && seq === requestSeqRef.current) {
             setSummary(overview.summary)
           }
         })
@@ -166,6 +169,7 @@ export function useProjectKanbanLiveCounts(enabled: boolean): ProjectKanbanSumma
     const offBots = onBotsChanged(schedule, LOCAL_EXECUTION_HOST_ID)
     return () => {
       active = false
+      requestSeqRef.current += 1
       stopInterval()
       offBots()
       if (debounceTimer) {

@@ -14,6 +14,68 @@ import {
   inspectProjectMdMetadata
 } from './project-md'
 
+const WINDOWS_DRIVE_ABSOLUTE_RE = /^[a-zA-Z]:[\\/]/
+const WINDOWS_UNC_ABSOLUTE_RE = /^\\\\[^\\/.?][^\\/]*\\[^\\/]+/
+// oxlint-disable-next-line eslint/no-control-regex -- Intentionally reject ASCII control characters (including NUL) in project paths.
+const ILLEGAL_PATH_SEGMENT_CHARS_RE = /[<>:"|?*\x00-\x1f]/
+// oxlint-disable-next-line eslint/no-control-regex -- Intentionally reject ASCII control characters (including NUL) in project paths.
+const CONTROL_CHAR_RE = /[\x00-\x1f]/
+const WINDOWS_RESERVED_DEVICE_NAME_RE = /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?$/i
+
+/** Validates a universal project directory path before any filesystem or store mutation occurs. */
+export function validateUniversalProjectDirectoryPath(
+  rawDir: string,
+  platform: NodeJS.Platform = process.platform
+): void {
+  if (!rawDir) {
+    throw new Error('Directory path is required.')
+  }
+  if (rawDir.includes('\0') || CONTROL_CHAR_RE.test(rawDir)) {
+    throw new Error('Directory path contains illegal control characters.')
+  }
+  let remainder: string
+  if (platform === 'win32') {
+    if (WINDOWS_DRIVE_ABSOLUTE_RE.test(rawDir)) {
+      remainder = rawDir.slice(2)
+    } else if (WINDOWS_UNC_ABSOLUTE_RE.test(rawDir)) {
+      remainder = rawDir.slice(2)
+    } else {
+      throw new Error(
+        'Directory path must be an absolute path with a drive letter or UNC share on Windows.'
+      )
+    }
+  } else {
+    if (!path.posix.isAbsolute(rawDir)) {
+      throw new Error('Directory path must be an absolute path.')
+    }
+    remainder = rawDir
+  }
+
+  const segments = remainder.split(/[\\/]+/).filter(Boolean)
+  for (const segment of segments) {
+    if (ILLEGAL_PATH_SEGMENT_CHARS_RE.test(segment)) {
+      throw new Error(`Directory path contains illegal characters in segment: ${segment}`)
+    }
+    const normalized = segment.trimEnd()
+    if (WINDOWS_RESERVED_DEVICE_NAME_RE.test(normalized)) {
+      throw new Error(`Directory path contains reserved Windows device name: ${segment}`)
+    }
+  }
+}
+
+async function readGitConfigValue(cwd: string, key: string): Promise<string | null> {
+  try {
+    const { stdout } = await gitExecFileAsync(['config', '--get', key], {
+      cwd,
+      hostGit: true
+    })
+    const trimmed = stdout.trim()
+    return trimmed.length > 0 ? trimmed : null
+  } catch {
+    return null
+  }
+}
+
 async function hasRealGitMarker(dirPath: string): Promise<boolean> {
   const stat = await fs.lstat(path.join(dirPath, '.git')).catch(() => null)
   return Boolean(stat && !stat.isSymbolicLink() && (stat.isDirectory() || stat.isFile()))
@@ -73,14 +135,22 @@ export async function createUniversalProject(
 ): Promise<ProjectKanbanCreateProjectResult> {
   const rawDir = input.directoryPath.trim()
   const displayName = input.displayName.trim()
-  if (!rawDir) {
-    throw new Error('Directory path is required.')
-  }
-  if (!path.isAbsolute(rawDir)) {
-    throw new Error('Directory path must be an absolute path.')
-  }
+  validateUniversalProjectDirectoryPath(rawDir)
   if (!displayName) {
     throw new Error('Display name is required.')
+  }
+
+  const requestedBotId = input.bindBotId?.trim() || null
+  let targetBotId: string | null = null
+  if (requestedBotId) {
+    if (!runtime.bots.enabled()) {
+      throw new Error(`Bot not found: ${requestedBotId}`)
+    }
+    const bot = runtime.bots.list().find((entry) => entry.id === requestedBotId)
+    if (!bot) {
+      throw new Error(`Bot not found: ${requestedBotId}`)
+    }
+    targetBotId = bot.id
   }
 
   const targetPath = path.resolve(rawDir)
@@ -100,7 +170,19 @@ export async function createUniversalProject(
   if (shouldInitGit) {
     try {
       await gitExecFileAsync(['init'], { cwd: targetPath, hostGit: true })
-      await gitExecFileAsync(['commit', '--allow-empty', '-m', 'Initial commit'], {
+      const [gitUserName, gitUserEmail] = await Promise.all([
+        readGitConfigValue(targetPath, 'user.name'),
+        readGitConfigValue(targetPath, 'user.email')
+      ])
+      const commitArgs: string[] = []
+      if (!gitUserName) {
+        commitArgs.push('-c', 'user.name=Orca')
+      }
+      if (!gitUserEmail) {
+        commitArgs.push('-c', 'user.email=orca@localhost')
+      }
+      commitArgs.push('commit', '--allow-empty', '-m', 'Initial commit')
+      await gitExecFileAsync(commitArgs, {
         cwd: targetPath,
         hostGit: true
       })
@@ -150,14 +232,9 @@ export async function createUniversalProject(
   const mdMeta = await inspectProjectMdMetadata(repo.path, project?.config?.instructionsPath)
 
   let boundBotId: string | null = null
-  const requestedBotId = input.bindBotId?.trim() || null
-  if (requestedBotId && runtime.bots.enabled()) {
-    const bot = runtime.bots.list().find((entry) => entry.id === requestedBotId)
-    if (!bot) {
-      throw new Error(`Bot not found: ${requestedBotId}`)
-    }
-    await runtime.bots.update(bot.id, { projectId })
-    boundBotId = bot.id
+  if (targetBotId) {
+    await runtime.bots.update(targetBotId, { projectId })
+    boundBotId = targetBotId
   }
 
   return {

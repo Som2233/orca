@@ -276,7 +276,7 @@ export class BotItemsReads extends BotItemsTables {
   }
 
   listForKanban(options: Parameters<typeof readKanbanBotItems>[2]) {
-    return readKanbanBotItems(this.db, this.columns.items, options)
+    return readKanbanBotItems(this.db, this.columns.items, options, itemRecordOf)
   }
 
   /** What item views need, for many items in one round trip: rows, links, Needs you questions, waits

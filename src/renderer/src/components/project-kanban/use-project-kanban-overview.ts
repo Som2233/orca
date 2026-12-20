@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { translate } from '@/i18n/i18n'
 import { onBotsChanged } from '@/lib/bots-changed-window-event'
@@ -43,34 +43,43 @@ export function useProjectKanbanOverview(includeArchivedDone: boolean): {
   const inFlightRef = useRef(false)
   const pendingRef = useRef(false)
   const mountedRef = useRef(true)
+  const includeArchivedDoneRef = useRef(includeArchivedDone)
+  const prevIncludeArchivedDoneRef = useRef(includeArchivedDone)
+  const requestSeqRef = useRef(0)
 
-  const load = useCallback(
-    async (manual = false): Promise<void> => {
-      if (inFlightRef.current) {
-        pendingRef.current = true
+  useLayoutEffect(() => {
+    includeArchivedDoneRef.current = includeArchivedDone
+  }, [includeArchivedDone])
+
+  const load = useCallback(async (manual = false): Promise<void> => {
+    if (inFlightRef.current) {
+      pendingRef.current = true
+      requestSeqRef.current += 1
+      return
+    }
+    let isManual = manual
+    let shouldRun = true
+    while (shouldRun) {
+      shouldRun = false
+      inFlightRef.current = true
+      const seq = ++requestSeqRef.current
+      if (isManual) {
+        setRefreshing(true)
+      }
+      const outcome = await runSettled(
+        () => fetchProjectKanbanOverview(includeArchivedDoneRef.current),
+        () => {
+          inFlightRef.current = false
+          if (mountedRef.current && !pendingRef.current && seq === requestSeqRef.current) {
+            setLoading(false)
+            setRefreshing(false)
+          }
+        }
+      )
+      if (!mountedRef.current) {
         return
       }
-      let isManual = manual
-      let shouldRun = true
-      while (shouldRun) {
-        shouldRun = false
-        inFlightRef.current = true
-        if (isManual) {
-          setRefreshing(true)
-        }
-        const outcome = await runSettled(
-          () => fetchProjectKanbanOverview(includeArchivedDone),
-          () => {
-            inFlightRef.current = false
-            if (mountedRef.current) {
-              setLoading(false)
-              setRefreshing(false)
-            }
-          }
-        )
-        if (!mountedRef.current) {
-          return
-        }
+      if (seq === requestSeqRef.current) {
         if (outcome.ok) {
           setOverview(outcome.value)
           setError(null)
@@ -81,15 +90,14 @@ export function useProjectKanbanOverview(includeArchivedDone: boolean): {
               : translate('projectKanban.errors.loadFailed', 'Failed to load project board.')
           )
         }
-        if (pendingRef.current) {
-          pendingRef.current = false
-          isManual = false
-          shouldRun = true
-        }
       }
-    },
-    [includeArchivedDone]
-  )
+      if (pendingRef.current) {
+        pendingRef.current = false
+        isManual = false
+        shouldRun = true
+      }
+    }
+  }, [])
 
   useEffect(() => {
     mountedRef.current = true
@@ -111,6 +119,7 @@ export function useProjectKanbanOverview(includeArchivedDone: boolean): {
     const offBots = onBotsChanged(scheduleReload, LOCAL_EXECUTION_HOST_ID)
     return () => {
       mountedRef.current = false
+      requestSeqRef.current += 1
       stopInterval()
       offBots()
       if (debounceTimer) {
@@ -118,6 +127,14 @@ export function useProjectKanbanOverview(includeArchivedDone: boolean): {
       }
     }
   }, [load])
+
+  useEffect(() => {
+    if (prevIncludeArchivedDoneRef.current === includeArchivedDone) {
+      return
+    }
+    prevIncludeArchivedDoneRef.current = includeArchivedDone
+    void load(false)
+  }, [includeArchivedDone, load])
 
   useEffect(() => {
     writeHiddenCardUids(hiddenCardUids)

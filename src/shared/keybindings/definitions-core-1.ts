@@ -78,11 +78,7 @@ export const KEYBINDING_DEFINITION_CORE_1: readonly KeybindingDefinition[] = [
     conflictGroup: 'workspace-shell',
     searchKeywords: ['shortcut', 'global', 'worktree', 'rename', 'workspace', 'title'],
     // Why: macOS only — Windows/Linux Ctrl+Alt+R has no safe default (Ctrl+R reverse-search, Ctrl+Shift+R reload are taken).
-    defaultBindings: {
-      darwin: ['Mod+Alt+R'],
-      linux: [],
-      win32: []
-    }
+    defaultBindings: { darwin: ['Mod+Alt+R'], linux: [], win32: [] }
   },
   {
     id: 'workspace.delete',
@@ -181,6 +177,14 @@ export const KEYBINDING_DEFINITION_CORE_1: readonly KeybindingDefinition[] = [
     defaultBindings: platformBindings([])
   },
   {
+    id: 'view.kanban',
+    title: 'Toggle Project Board',
+    group: 'Global',
+    scope: 'global',
+    searchKeywords: ['shortcut', 'global', 'project', 'board', 'kanban', 'toggle'],
+    defaultBindings: platformBindings(['Alt+Shift+B'])
+  },
+  {
     id: 'view.plugins',
     title: 'Open Plugins',
     group: 'Global',
@@ -242,11 +246,7 @@ export const KEYBINDING_DEFINITION_CORE_1: readonly KeybindingDefinition[] = [
     group: 'Global',
     scope: 'global',
     searchKeywords: ['shortcut', 'sidebar', 'ports'],
-    defaultBindings: {
-      darwin: ['Mod+Shift+I'],
-      linux: [],
-      win32: []
-    }
+    defaultBindings: { darwin: ['Mod+Shift+I'], linux: [], win32: [] }
   },
   {
     id: 'sidebar.sleepingWorkspaces.toggle',
@@ -301,11 +301,7 @@ export const KEYBINDING_DEFINITION_CORE_1: readonly KeybindingDefinition[] = [
       'expand'
     ],
     // Why: pairs with floatingTerminal.toggle (Cmd+Opt+A) so maximize stays one-handed; macOS-only, Linux/Windows unbound.
-    defaultBindings: {
-      darwin: ['Mod+Alt+Shift+A'],
-      linux: [],
-      win32: []
-    },
+    defaultBindings: { darwin: ['Mod+Alt+Shift+A'], linux: [], win32: [] },
     allowInTerminal: true
   }
 ]

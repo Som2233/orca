@@ -8,7 +8,27 @@ import {
   type ProjectKanbanOverview,
   type ProjectKanbanProject
 } from './project-kanban-types'
-import { compareKanbanCards } from './project-kanban-projection'
+
+export function compareKanbanCards(a: ProjectKanbanCard, b: ProjectKanbanCard): number {
+  if (a.column === 'needs_you' && b.column === 'needs_you') {
+    if (a.elapsedSinceAt !== b.elapsedSinceAt) {
+      return a.elapsedSinceAt - b.elapsedSinceAt
+    }
+    return a.number - b.number
+  }
+  if (a.column === 'recent_done' && b.column === 'recent_done') {
+    const aClosed = a.item.closedAt ?? a.item.updatedAt
+    const bClosed = b.item.closedAt ?? b.item.updatedAt
+    if (aClosed !== bClosed) {
+      return bClosed - aClosed
+    }
+    return b.number - a.number
+  }
+  if (a.item.lastActivityAt !== b.item.lastActivityAt) {
+    return b.item.lastActivityAt - a.item.lastActivityAt
+  }
+  return b.number - a.number
+}
 
 export type ProjectKanbanSwimlane = {
   id: string

@@ -29888,7 +29888,8 @@
       "pageSearch": "Search this page",
       "editorNavigateBack": "Navigate back",
       "editorNavigateForward": "Navigate forward",
-      "editorGoToSymbolInWorkspace": "Go to symbol in workspace"
+      "editorGoToSymbolInWorkspace": "Go to symbol in workspace",
+      "viewKanban": "Toggle Project Board"
     },
     "group": {
       "global": "Global",
@@ -36053,7 +36054,8 @@
       "deliverables": "Deliverables & links",
       "loadFailed": "Failed to load PROJECT.md",
       "saveFailed": "Failed to save PROJECT.md",
-      "sizeLimitKb": "{{used}} / {{max}} KB"
+      "sizeLimitKb": "{{used}} / {{max}} KB",
+      "truncatedNotice": "This file is {{total}} KB, which exceeds the {{max}} KB in-app preview limit. Saving here is disabled to avoid overwriting the full file — use \"Open in Editor\" to edit it safely."
     },
     "kind": {
       "git": "Git",

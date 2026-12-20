@@ -27,7 +27,7 @@ import {
   countActiveAutomationsByProject,
   inspectLinkedDispatchContext,
   resolveProjectKind
-} from './project-kanban-overview-helpers'
+} from './project-kanban-overview-attribution'
 
 export type ProjectKanbanOverviewDeps = {
   listProjects: () => readonly Project[]

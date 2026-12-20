@@ -25,6 +25,7 @@ import { isGitRepoKind } from '../../../../shared/repository/repo-kind'
 import { openPluginsFromShortcut } from '@/components/app-rail/open-plugins-shortcut'
 import { resolveActiveTabRenameTarget } from './active-tab-rename-target'
 import { createPluginsSettingsShortcutHandler } from './plugin-settings-shortcut-handler'
+import { createProjectKanbanShortcutHandler } from './project-kanban-shortcut-handler'
 import type {
   KeybindingActionId,
   KeybindingContext,
@@ -133,23 +134,19 @@ export function createAppCommandHandlers(
   return new Map<KeybindingActionId, () => boolean>([
     [
       'worktree.history.back',
-      () => {
-        const { activeModal } = useAppStore.getState()
-        if (creationLayoutActive || !canNavigateWorktreeHistory({ activeView, activeModal })) {
-          return false
-        }
-        return claim('worktree.history.back', () => useAppStore.getState().goBackWorktree())
-      }
+      () =>
+        creationLayoutActive ||
+        !canNavigateWorktreeHistory({ activeView, activeModal: useAppStore.getState().activeModal })
+          ? false
+          : claim('worktree.history.back', () => useAppStore.getState().goBackWorktree())
     ],
     [
       'worktree.history.forward',
-      () => {
-        const { activeModal } = useAppStore.getState()
-        if (creationLayoutActive || !canNavigateWorktreeHistory({ activeView, activeModal })) {
-          return false
-        }
-        return claim('worktree.history.forward', () => useAppStore.getState().goForwardWorktree())
-      }
+      () =>
+        creationLayoutActive ||
+        !canNavigateWorktreeHistory({ activeView, activeModal: useAppStore.getState().activeModal })
+          ? false
+          : claim('worktree.history.forward', () => useAppStore.getState().goForwardWorktree())
     ],
     [
       'sidebar.left.toggle',
@@ -204,12 +201,10 @@ export function createAppCommandHandlers(
     ],
     [
       'floatingWorkspace.maximize',
-      () => {
-        if (floatingTerminalOpen || !floatingWorkspaceShortcutsActive) {
-          return false
-        }
-        return claim('floatingWorkspace.maximize', openFloatingWorkspaceMaximized)
-      }
+      () =>
+        floatingTerminalOpen || !floatingWorkspaceShortcutsActive
+          ? false
+          : claim('floatingWorkspace.maximize', openFloatingWorkspaceMaximized)
     ],
     [
       'tab.rename',
@@ -255,14 +250,12 @@ export function createAppCommandHandlers(
           return false
         }
         return claim('workspace.openBoard', () => {
-          const toggleBoard = (): void => {
+          const toggleBoard = (): boolean =>
             window.dispatchEvent(new CustomEvent(TOGGLE_WORKSPACE_BOARD_EVENT))
+          if (!showWorkspaceListThen(useAppStore, toggleBoard)) {
+            useAppStore.getState().setSidebarOpen(true)
+            toggleBoard()
           }
-          if (showWorkspaceListThen(useAppStore, toggleBoard)) {
-            return
-          }
-          useAppStore.getState().setSidebarOpen(true)
-          toggleBoard()
         })
       }
     ],
@@ -270,11 +263,16 @@ export function createAppCommandHandlers(
       'view.tasks',
       () => {
         const store = useAppStore.getState()
-        if (activeView === 'settings' || !store.repos.some((repo) => isGitRepoKind(repo))) {
-          return false
-        }
-        return claim('view.tasks', () => store.openTaskPage())
+        return activeView === 'settings' || !store.repos.some((repo) => isGitRepoKind(repo))
+          ? false
+          : claim('view.tasks', () => store.openTaskPage())
       }
+    ],
+    [
+      'view.kanban',
+      createProjectKanbanShortcutHandler(input, keybindingContext, () =>
+        claim('view.kanban', () => useAppStore.getState().toggleKanbanPage())
+      )
     ],
     [
       'view.plugins',

@@ -132,4 +132,6 @@ export type ProjectKanbanProjectMdDocument = {
   exists: boolean
   content: string
   maxBytes: number
+  truncated: boolean
+  totalBytes: number
 }

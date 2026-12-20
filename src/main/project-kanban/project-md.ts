@@ -5,8 +5,10 @@ import {
   LOCAL_EXECUTION_HOST_ID
 } from '../../shared/execution-host/execution-host'
 import type { Project, ProjectHostSetup } from '../../shared/project/project-types'
+import type { ProjectKanbanProjectMdDocument } from '../../shared/project-kanban/project-kanban-types'
 import type { Repo } from '../../shared/repository/repo-types'
 import { isCanonicalPathContained } from '../runtime/workspaces/task-folder/task-folder-symlink'
+import { decodeUtf8BoundedSlice, validateContainedProjectFilePath } from './project-md-safe-io'
 
 export const MAX_PROJECT_MD_BYTES = 32_768
 export const DEFAULT_PROJECT_MD_FILENAME = 'PROJECT.md'
@@ -70,6 +72,42 @@ export function resolveProjectInstructionsRelativePath(
   return trimmed && !path.isAbsolute(trimmed) ? trimmed : DEFAULT_PROJECT_MD_FILENAME
 }
 
+type BoundedProjectFileRead = {
+  filePath: string
+  content: string
+  truncated: boolean
+  totalBytes: number
+}
+
+async function readOpenedBoundedProjectFile(
+  canonicalFilePath: string
+): Promise<BoundedProjectFileRead | null> {
+  const fh = await fs.open(canonicalFilePath, 'r').catch(() => null)
+  if (!fh) {
+    return null
+  }
+  try {
+    const stat = await fh.stat()
+    if (!stat.isFile()) {
+      return null
+    }
+    const totalBytes = stat.size
+    const truncated = totalBytes > MAX_PROJECT_MD_BYTES
+    const bytesToRead = Math.min(totalBytes, MAX_PROJECT_MD_BYTES)
+    let content = ''
+    if (bytesToRead > 0) {
+      const buffer = Buffer.allocUnsafe(bytesToRead)
+      const { bytesRead } = await fh.read(buffer, 0, bytesToRead, 0)
+      content = decodeUtf8BoundedSlice(buffer, bytesRead)
+    }
+    return { filePath: canonicalFilePath, content, truncated, totalBytes }
+  } catch {
+    return null
+  } finally {
+    await fh.close().catch(() => undefined)
+  }
+}
+
 /** Reads a project-relative markdown/instructions file with symlink & containment guards, bounded to 32 KB. */
 export async function readBoundedProjectContextFile(
   primaryRootPath: string,
@@ -83,29 +121,16 @@ export async function readBoundedProjectContextFile(
   if (!canonicalRoot) {
     return null
   }
-  const candidatePath = path.resolve(canonicalRoot, trimmed)
-  const stat = await fs.lstat(candidatePath).catch(() => null)
-  if (!stat || stat.isSymbolicLink() || !stat.isFile()) {
+  const validated = await validateContainedProjectFilePath(canonicalRoot, trimmed)
+  if (!validated.ok || !validated.exists || !validated.canonicalFilePath) {
     return null
   }
-  const canonicalCandidate = await fs.realpath(candidatePath).catch(() => null)
-  if (!canonicalCandidate || !isCanonicalPathContained(canonicalCandidate, canonicalRoot)) {
+  const read = await readOpenedBoundedProjectFile(validated.canonicalFilePath)
+  if (!read) {
     return null
   }
-  const fh = await fs.open(canonicalCandidate, 'r').catch(() => null)
-  if (!fh) {
-    return null
-  }
-  try {
-    const buffer = Buffer.allocUnsafe(MAX_PROJECT_MD_BYTES)
-    const { bytesRead } = await fh.read(buffer, 0, MAX_PROJECT_MD_BYTES, 0)
-    const text = buffer.subarray(0, bytesRead).toString('utf8').trim()
-    return text.length > 0 ? { filePath: canonicalCandidate, content: text } : null
-  } catch {
-    return null
-  } finally {
-    await fh.close().catch(() => undefined)
-  }
+  const text = read.content.trim()
+  return text.length > 0 ? { filePath: read.filePath, content: text } : null
 }
 
 export function extractProjectMdExcerpt(content: string): string | null {
@@ -149,9 +174,13 @@ export async function inspectProjectMdMetadata(
   }
   const read = await readBoundedProjectContextFile(primaryRootPath, relativePath)
   if (!read) {
+    const canonicalRoot = await fs.realpath(primaryRootPath).catch(() => null)
+    const validated = canonicalRoot
+      ? await validateContainedProjectFilePath(canonicalRoot, relativePath)
+      : null
     return {
       hasProjectMd: false,
-      projectMdPath: path.join(primaryRootPath, relativePath),
+      projectMdPath: validated?.ok ? validated.targetPath : null,
       projectMdExcerpt: null,
       relativePath
     }
@@ -164,48 +193,48 @@ export async function inspectProjectMdMetadata(
   }
 }
 
+function emptyProjectMdDocument(
+  projectId: string,
+  rootPath: string | null,
+  relativePath: string,
+  filePath: string | null
+): ProjectKanbanProjectMdDocument {
+  return {
+    projectId,
+    rootPath,
+    relativePath,
+    filePath,
+    exists: false,
+    content: '',
+    maxBytes: MAX_PROJECT_MD_BYTES,
+    truncated: false,
+    totalBytes: 0
+  }
+}
+
 export async function readProjectMdDocument(
   projectId: string,
   primaryRootPath: string | null,
   configuredInstructionsPath?: string | null
-): Promise<{
-  projectId: string
-  rootPath: string | null
-  relativePath: string
-  filePath: string | null
-  exists: boolean
-  content: string
-  maxBytes: number
-}> {
+): Promise<ProjectKanbanProjectMdDocument> {
   const relativePath = resolveProjectInstructionsRelativePath(configuredInstructionsPath)
   if (!primaryRootPath) {
-    return {
-      projectId,
-      rootPath: null,
-      relativePath,
-      filePath: null,
-      exists: false,
-      content: '',
-      maxBytes: MAX_PROJECT_MD_BYTES
-    }
+    return emptyProjectMdDocument(projectId, null, relativePath, null)
   }
   const canonicalRoot = await fs.realpath(primaryRootPath).catch(() => null)
-  const expectedPath = canonicalRoot
-    ? path.resolve(canonicalRoot, relativePath)
-    : path.resolve(primaryRootPath, relativePath)
-  const read = await readBoundedProjectContextFile(primaryRootPath, relativePath)
+  if (!canonicalRoot) {
+    return emptyProjectMdDocument(projectId, primaryRootPath, relativePath, null)
+  }
+  const validated = await validateContainedProjectFilePath(canonicalRoot, relativePath)
+  if (!validated.ok) {
+    return emptyProjectMdDocument(projectId, primaryRootPath, relativePath, null)
+  }
+  if (!validated.exists || !validated.canonicalFilePath) {
+    return emptyProjectMdDocument(projectId, primaryRootPath, relativePath, validated.targetPath)
+  }
+  const read = await readOpenedBoundedProjectFile(validated.canonicalFilePath)
   if (!read) {
-    const stat = await fs.lstat(expectedPath).catch(() => null)
-    const existsEmpty = Boolean(stat && !stat.isSymbolicLink() && stat.isFile())
-    return {
-      projectId,
-      rootPath: primaryRootPath,
-      relativePath,
-      filePath: expectedPath,
-      exists: existsEmpty,
-      content: '',
-      maxBytes: MAX_PROJECT_MD_BYTES
-    }
+    return emptyProjectMdDocument(projectId, primaryRootPath, relativePath, null)
   }
   return {
     projectId,
@@ -214,7 +243,9 @@ export async function readProjectMdDocument(
     filePath: read.filePath,
     exists: true,
     content: read.content,
-    maxBytes: MAX_PROJECT_MD_BYTES
+    maxBytes: MAX_PROJECT_MD_BYTES,
+    truncated: read.truncated,
+    totalBytes: read.totalBytes
   }
 }
 
@@ -229,21 +260,33 @@ export async function writeProjectMdDocument(
   }
   const relativePath = resolveProjectInstructionsRelativePath(configuredInstructionsPath)
   const canonicalRoot = await fs.realpath(primaryRootPath)
-  const targetPath = path.resolve(canonicalRoot, relativePath)
-  if (!isCanonicalPathContained(targetPath, canonicalRoot)) {
-    throw new Error('Project context path must remain inside the project root.')
+  const validated = await validateContainedProjectFilePath(canonicalRoot, relativePath)
+  if (!validated.ok) {
+    if (validated.reason === 'outside_root') {
+      throw new Error('Project context path must remain inside the project root.')
+    }
+    if (
+      validated.reason === 'symlink' ||
+      validated.reason === 'not_file' ||
+      validated.reason === 'not_directory'
+    ) {
+      throw new Error('Refusing to overwrite a non-regular file or symbolic link.')
+    }
+    throw new Error('Invalid project context path.')
   }
-  const existingStat = await fs.lstat(targetPath).catch(() => null)
-  if (existingStat && (existingStat.isSymbolicLink() || !existingStat.isFile())) {
-    throw new Error('Refusing to overwrite a non-regular file or symbolic link.')
-  }
+  const { targetPath } = validated
   await fs.mkdir(path.dirname(targetPath), { recursive: true })
   const canonicalParent = await fs.realpath(path.dirname(targetPath))
   if (!isCanonicalPathContained(canonicalParent, canonicalRoot)) {
     throw new Error('Project context parent directory escapes the project root.')
   }
-  await fs.writeFile(targetPath, content, 'utf8')
-  return { filePath: targetPath, relativePath }
+  const finalTargetPath = path.join(canonicalParent, path.basename(targetPath))
+  const finalStat = await fs.lstat(finalTargetPath).catch(() => null)
+  if (finalStat && (finalStat.isSymbolicLink() || !finalStat.isFile())) {
+    throw new Error('Refusing to overwrite a non-regular file or symbolic link.')
+  }
+  await fs.writeFile(finalTargetPath, content, 'utf8')
+  return { filePath: finalTargetPath, relativePath }
 }
 
 /** Creates `<root>/PROJECT.md` with starter sections only when missing; never overwrites existing files. */

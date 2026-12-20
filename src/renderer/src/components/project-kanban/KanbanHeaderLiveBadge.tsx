@@ -15,29 +15,9 @@ const NO_DRAG_BUTTON_STYLE: React.CSSProperties & Record<'WebkitAppRegion', stri
   WebkitAppRegion: 'no-drag'
 }
 
-/** Installs global quick-toggle shortcut (Alt+Shift+B) and popout -> main Open Chat listener. */
+/** Installs the popout -> main Open Chat IPC bridge for Project Kanban. */
 export function useProjectKanbanGlobalShortcut(): void {
   const bots = useBots()
-
-  useEffect(() => {
-    if (!isMainWindow()) {
-      return
-    }
-    const handleKeyDown = (event: KeyboardEvent): void => {
-      if (
-        event.altKey &&
-        event.shiftKey &&
-        !event.ctrlKey &&
-        !event.metaKey &&
-        event.code === 'KeyB'
-      ) {
-        event.preventDefault()
-        appStoreActions.toggleKanbanPage()
-      }
-    }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [])
 
   useEffect(() => {
     if (!isMainWindow() || typeof window === 'undefined') {
