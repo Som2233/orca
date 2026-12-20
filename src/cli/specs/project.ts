@@ -10,6 +10,22 @@ export const PROJECT_COMMAND_SPECS: CommandSpec[] = [
     examples: ['orca project list', 'orca project list --json']
   },
   {
+    path: ['project', 'create'],
+    summary: 'Register or create a universal Git or Folder project',
+    usage:
+      'orca project create --path <dir> [--name <displayName>] [--init-git] [--no-project-md] [--bot <botId>] [--json]',
+    booleanFlags: ['init-git', 'no-project-md'],
+    allowedFlags: [...GLOBAL_FLAGS, 'path', 'name', 'init-git', 'no-project-md', 'bot'],
+    notes: [
+      'Detects .git automatically; plain operational folders register cleanly without requiring Git.',
+      'Creates a starter PROJECT.md context file when missing unless --no-project-md is passed.'
+    ],
+    examples: [
+      'orca project create --path ~/docs-project --name "Docs Project"',
+      'orca project create --path ~/new-repo --name "New Repo" --init-git --json'
+    ]
+  },
+  {
     path: ['project', 'setups'],
     summary: 'List project host setups',
     usage: 'orca project setups [--project <id>] [--host <host>] [--json]',

@@ -61,5 +61,10 @@ export const LAZY_HOST_RPC_METHOD_GROUPS: readonly LazyRpcMethodGroup[] = [
       ],
       streamingNames: ['workspaceSpace.analyzeStream']
     }
+  ),
+  prefixRpcMethodGroup(
+    ['projectKanban.'],
+    async () =>
+      (await import('../../../project-kanban/project-kanban-rpc-methods')).PROJECT_KANBAN_METHODS
   )
 ]

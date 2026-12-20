@@ -7,6 +7,30 @@ import { appendAutomationsPageEntry } from './automations-page-history'
 
 export function createUiViewActions(set: UISliceSet, get: UISliceGet): Partial<UISlice> {
   return {
+    openKanbanPage: () => {
+      if (!isMainWindow()) {
+        routeAppViewToMainWindow({ view: 'kanban' })
+        return
+      }
+      get().recordViewVisit('kanban')
+      set((state) => ({
+        activeView: 'kanban',
+        previousViewBeforeKanban:
+          state.activeView === 'kanban' ? state.previousViewBeforeKanban : state.activeView
+      }))
+    },
+    closeKanbanPage: () =>
+      set((state) => ({
+        activeView: state.previousViewBeforeKanban,
+        worktreeNavHistoryIndex: rewindHistoryIndexPastView(state, 'kanban')
+      })),
+    toggleKanbanPage: () => {
+      if (get().activeView === 'kanban') {
+        get().closeKanbanPage()
+      } else {
+        get().openKanbanPage()
+      }
+    },
     openActivityPage: () => {
       if (!isMainWindow()) {
         routeAppViewToMainWindow({ view: 'activity' })

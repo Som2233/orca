@@ -101,6 +101,8 @@ export type BotItemAddInput = {
   madeBy?: BotItemMadeBy
   /** The teammates it is for, by Orca account (`botItemPeopleOfChat`); null or absent: the owner's. */
   actsForAccounts?: readonly string[] | null
+  /** Optional explicit project id attribution. */
+  projectId?: string
   title: string
   description?: string
   doneMeans?: string
@@ -133,6 +135,8 @@ export type BotItemSetInput = {
   title?: string
   description?: string
   doneMeans?: string
+  /** Optional explicit project id; empty string clears it back to null. */
+  projectId?: string
   status?: BotItemStatus
   note?: string
   /** With Canceled, or Done with `--force`: the reason. */

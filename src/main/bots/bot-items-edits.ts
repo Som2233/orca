@@ -19,10 +19,11 @@ import {
   type BotItemSetInput,
   type BotItemWriteOutcome
 } from './bot-items-input'
+import { hasItemsProjectIdColumn, insertBotItemRow } from './bot-items-project-column'
 import { BotItemsReads } from './bot-items-reads'
 import type { BotItemRecord } from './bot-items-schema'
 
-type TextField = 'title' | 'description' | 'doneMeans'
+type TextField = 'title' | 'description' | 'doneMeans' | 'projectId'
 
 const WAIT_WORDS = {
   missing: "--status waiting needs --note '<what it waits on>'.",
@@ -43,31 +44,16 @@ export class BotItemsEdits extends BotItemsReads {
   ): BotItemWriteOutcome {
     const uid = input.uid ?? randomUUID()
     const next = this.db.prepare('SELECT COALESCE(MAX(number), 0) + 1 AS next FROM items').get()
-    this.db
-      .prepare(
-        `INSERT INTO items (uid, number, owner_bot_id, chat_id, source, made_by, acts_for_accounts,
-           title, description, done_means, status, version, last_event_id, last_activity_at,
-           created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?)`
-      )
-      .run(
-        uid,
-        Number(next?.next ?? 1),
-        input.ownerBotId,
-        input.chatId,
-        JSON.stringify(input.source),
-        input.madeBy ? JSON.stringify(input.madeBy) : null,
-        input.actsForAccounts
-          ? JSON.stringify([...new Set(input.actsForAccounts)].toSorted())
-          : null,
-        input.title,
-        input.description ?? null,
-        input.doneMeans ?? null,
-        input.status,
-        now,
-        now,
-        now
-      )
+    const normalizedProjectId = input.projectId?.trim() || null
+    insertBotItemRow(
+      this.db,
+      hasItemsProjectIdColumn(this.db),
+      uid,
+      Number(next?.next ?? 1),
+      input,
+      normalizedProjectId,
+      now
+    )
     const eventId = this.appendEvent(
       uid,
       'made',
@@ -75,6 +61,7 @@ export class BotItemsEdits extends BotItemsReads {
       {
         title: input.title,
         status: input.status,
+        ...(normalizedProjectId !== null ? { projectId: normalizedProjectId } : {}),
         ...(input.description !== undefined ? { description: input.description } : {}),
         ...(input.doneMeans !== undefined ? { doneMeans: input.doneMeans } : {}),
         ...(input.links.length > 0 ? { links: input.links.map(linkWords) } : {}),
@@ -119,12 +106,19 @@ export class BotItemsEdits extends BotItemsReads {
     }
     const baseMail = mailsItemChat(item, actor)
     const fields: Partial<Record<TextField, { from: string | null; to: string | null }>> = {}
-    for (const field of ['title', 'description', 'doneMeans'] as const) {
+    for (const field of ['title', 'description', 'doneMeans', 'projectId'] as const) {
       const value = changes[field]
-      // An empty description or done-means clears it; a title is never empty.
-      const to = value === undefined ? undefined : value === '' && field !== 'title' ? null : value
-      if (to !== undefined && to !== item[field]) {
-        fields[field] = { from: item[field], to }
+      // An empty description, done-means, or projectId clears it; a title is never empty.
+      const normalized =
+        value === undefined
+          ? undefined
+          : field === 'projectId'
+            ? value.trim() || null
+            : value === '' && field !== 'title'
+              ? null
+              : value
+      if (normalized !== undefined && normalized !== item[field]) {
+        fields[field] = { from: item[field], to: normalized }
       }
     }
     const edited = Object.keys(fields).length > 0
@@ -214,9 +208,20 @@ export class BotItemsEdits extends BotItemsReads {
     fields: Partial<Record<TextField, { to: string | null }>>
   ): void {
     const value = (field: TextField) => (fields[field] ? fields[field].to : item[field])
-    this.db
-      .prepare('UPDATE items SET title = ?, description = ?, done_means = ? WHERE uid = ?')
-      .run(value('title') ?? item.title, value('description'), value('doneMeans'), item.uid)
+    const hasProjectCol = hasItemsProjectIdColumn(this.db)
+    const sql = hasProjectCol
+      ? 'UPDATE items SET title = ?, description = ?, done_means = ?, project_id = ? WHERE uid = ?'
+      : 'UPDATE items SET title = ?, description = ?, done_means = ? WHERE uid = ?'
+    const args = hasProjectCol
+      ? [
+          value('title') ?? item.title,
+          value('description'),
+          value('doneMeans'),
+          value('projectId'),
+          item.uid
+        ]
+      : [value('title') ?? item.title, value('description'), value('doneMeans'), item.uid]
+    this.db.prepare(sql).run(...args)
   }
 }
 

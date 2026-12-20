@@ -900,6 +900,13 @@ import {
   PreflightProjectAgentDetection
 } from './preflight/preflight-params'
 import {
+  ProjectKanbanCreateProject,
+  ProjectKanbanGetOverview,
+  ProjectKanbanGetProjectMd,
+  ProjectKanbanProbeDirectory,
+  ProjectKanbanSaveProjectMd
+} from './project-kanban-params'
+import {
   ProjectHostSetupClone,
   ProjectHostSetupCreate,
   ProjectHostSetupDelete,
@@ -2408,6 +2415,11 @@ export const RPC_PARAMS_BY_METHOD = {
   'projectHostSetup.list': null,
   'projectHostSetup.setupExistingFolder': ProjectHostSetupExistingFolder,
   'projectHostSetup.update': ProjectHostSetupUpdate,
+  'projectKanban.createProject': ProjectKanbanCreateProject,
+  'projectKanban.getOverview': ProjectKanbanGetOverview,
+  'projectKanban.getProjectMd': ProjectKanbanGetProjectMd,
+  'projectKanban.probeDirectory': ProjectKanbanProbeDirectory,
+  'projectKanban.saveProjectMd': ProjectKanbanSaveProjectMd,
   'reference.find': ReferenceFind,
   'reference.list': ReferenceList,
   'repo.add': RepoPath,

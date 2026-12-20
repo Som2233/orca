@@ -1,4 +1,5 @@
 import { isRepoKeyedProjectId } from '../../shared/project/host-setup/project-host-setup-projection'
+import { PROJECT_CREATE_HANDLERS } from './project-create'
 import type {
   Project,
   ProjectHostSetup,
@@ -111,6 +112,7 @@ export const PROJECT_HANDLERS: Record<string, CommandHandler> = {
     const result = await client.call<{ projects: Project[] }>('project.list')
     printResult(result, json, formatProjectList)
   },
+  ...PROJECT_CREATE_HANDLERS,
   'project setups': async ({ flags, client, json }) => {
     const projectFilter = getOptionalStringFlag(flags, 'project')
     const hostFilter = await resolveHostFlagTarget(flags, client)

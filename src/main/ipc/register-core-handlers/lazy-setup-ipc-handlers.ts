@@ -61,6 +61,11 @@ export const DASHBOARD_POPOUT_IPC_CHANNELS = [
   'dashboardPopout:ackAgent'
 ] as const
 
+export const PROJECT_KANBAN_POPOUT_IPC_CHANNELS = [
+  'projectKanban:openPopout',
+  'projectKanban:revealBotChat'
+] as const
+
 export const OAUTH_LOOPBACK_IPC_CHANNELS = [
   'oauthLoopback:open',
   'oauthLoopback:arm',
@@ -123,5 +128,10 @@ export function registerLazySetupIpcHandlers(
   registerLazyIpcHandleGroup(DASHBOARD_POPOUT_IPC_CHANNELS, async (ipc) => {
     const { registerDashboardPopoutHandlers } = await import('../dashboard/dashboard-popout')
     registerDashboardPopoutHandlers(store, keybindings, ipc)
+  })
+  registerLazyIpcHandleGroup(PROJECT_KANBAN_POPOUT_IPC_CHANNELS, async (ipc) => {
+    const { registerProjectKanbanPopoutHandlers } =
+      await import('../project-kanban/kanban-popout-ipc')
+    registerProjectKanbanPopoutHandlers(store, keybindings, ipc)
   })
 }

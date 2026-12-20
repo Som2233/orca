@@ -59,7 +59,17 @@ const SET = defineMethod({
     const writer = writerOf(params, context)
     const store = context.runtime.botItems.store()
     const item = await resolveItem(store, params.item)
-    const { expectedVersion, title, description, doneMeans, status, note, reason, force } = params
+    const {
+      expectedVersion,
+      title,
+      description,
+      doneMeans,
+      projectId,
+      status,
+      note,
+      reason,
+      force
+    } = params
     let { comment, ask } = params
     if (params.files?.length && !comment?.trim() && !ask) {
       throw new BotItemError('invalid_argument', '--file goes with --comment. Nothing was posted.')
@@ -126,6 +136,7 @@ const SET = defineMethod({
       title,
       description,
       doneMeans,
+      projectId,
       status,
       note,
       reason,

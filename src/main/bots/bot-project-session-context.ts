@@ -9,6 +9,10 @@ import type { Project, ProjectHostSetup } from '../../shared/project/project-typ
 import type { Repo } from '../../shared/repository/repo-types'
 import { folderWorkspaceKey } from '../../shared/workspace/identity/workspace-scope'
 import { isCanonicalPathContained } from '../runtime/workspaces/task-folder/task-folder-symlink'
+import {
+  DEFAULT_PROJECT_MD_FILENAME,
+  readBoundedProjectContextFile
+} from '../project-kanban/project-md'
 import type { BotProjectRuntimeEnvStore } from './bot-project-runtime-env'
 
 const MAX_PROJECT_INSTRUCTIONS_BYTES = 32_768
@@ -253,16 +257,20 @@ export async function buildBotBoundProjectInstructions(
     sections.push(`Repositories & folders:\n${memberLines.join('\n')}`)
   }
 
-  const instructionsPath = project.config?.instructionsPath?.trim()
+  const configuredInstructionsPath = project.config?.instructionsPath?.trim() || null
   const primaryRoot =
     localRepos[0]?.path ??
     project.members?.find((member) => isLocalMemberSource(member))?.sourcePath ??
     null
-  if (instructionsPath && primaryRoot) {
-    const content = await readBoundedProjectInstructions(primaryRoot, instructionsPath)
-    if (content) {
+  if (primaryRoot) {
+    const resolvedRelativePath = configuredInstructionsPath ?? DEFAULT_PROJECT_MD_FILENAME
+    const loaded = configuredInstructionsPath
+      ? await readBoundedProjectInstructions(primaryRoot, configuredInstructionsPath)
+      : ((await readBoundedProjectContextFile(primaryRoot, DEFAULT_PROJECT_MD_FILENAME))?.content ??
+        null)
+    if (loaded) {
       sections.push(
-        `### Project Instructions (\`${instructionsPath}\`)\n<project-instructions>\n${content}\n</project-instructions>`
+        `### Project Instructions (\`${resolvedRelativePath}\`)\n<project-instructions>\n${loaded}\n</project-instructions>`
       )
     }
   }

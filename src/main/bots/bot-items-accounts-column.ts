@@ -1,6 +1,7 @@
 import type SyncDatabase from '../sqlite/sync-database'
 import type { SqliteMigration } from '../sqlite/sqlite-schema-write-floor'
 import { BOT_PR_WATCH_MIGRATION_SQL } from './bot-pr-watch-tables'
+import { ensureItemsProjectIdColumn } from './bot-items-project-column'
 
 // Whose item it is: the teammates' Orca accounts (a JSON array) when a chat for them made it; NULL is
 // the owner's, which every older row and every older build's insert reads as. Added at open, not as a
@@ -86,6 +87,7 @@ export function ensureItemsAccountsColumn(db: SyncDatabase): void {
       }
     })
   }
+  ensureItemsProjectIdColumn(db)
 }
 
 function inWriteTransaction(db: SyncDatabase, write: () => void): void {
