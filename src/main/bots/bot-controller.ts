@@ -40,6 +40,7 @@ import {
   knownBotPicture,
   readBotHomePicture
 } from './bot-avatar-revision'
+import { BotAvatarRigStore } from './bot-avatar-rig-store'
 import { allocateBotHome, makeBotsHome, type BotsHomeCreateInput } from './bot-home-allocation'
 import { withoutBotHandover } from './bot-side-chat-handover'
 import { suspendBotOwnSkillsSync } from './bot-own-skills-suspend'
@@ -85,6 +86,8 @@ export class BotController {
   readonly memory: BotMemoryRecord
   /** The drawn Slack icons of colored or dressed mascots, kept in Orca's app data. */
   readonly slackIcons: BotSlackIcons
+  /** Optional layered motion rig stored under `<botHome>/avatar-rig/`. */
+  readonly avatarRigs: BotAvatarRigStore<BotStore>
 
   /** Fires when a teammate Home's title changes (bot-share-name-changes.ts). */
   readonly shareNames = new BotShareNameChanges()
@@ -92,16 +95,15 @@ export class BotController {
   constructor(private readonly deps: BotControllerDependencies) {
     this.memory = hostBotMemoryRecord(deps.filesystem)
     this.slackIcons = botSlackIconsOf(this, deps, (work) => this.serialize(work))
-    this.avatarUploads = new BotAvatarUploadGate(
-      {
-        filesystem: deps.filesystem,
-        botsRoot: deps.botsRoot,
-        notifyBotsWritten: deps.notifyBotsWritten,
-        requireStore: () => requireBotStore(deps.getStore()),
-        requireBot: requireStoredBot
-      },
-      (work) => this.serialize(work)
-    )
+    const avatarDeps = {
+      filesystem: deps.filesystem,
+      botsRoot: deps.botsRoot,
+      notifyBotsWritten: deps.notifyBotsWritten,
+      requireStore: () => requireBotStore(deps.getStore()),
+      requireBot: requireStoredBot
+    }
+    this.avatarUploads = new BotAvatarUploadGate(avatarDeps, (work) => this.serialize(work))
+    this.avatarRigs = new BotAvatarRigStore(avatarDeps, (work) => this.serialize(work))
   }
 
   /** Off, bots take no conversations or runs, and nothing creates or opens one; their homes stay. */
@@ -347,6 +349,7 @@ export class BotController {
         store.removeBot(bot)
       })
       this.avatarUploads.forget(bot.id)
+      this.avatarRigs.forget(bot.id)
       await persistBotStore(store)
       notifyLocalBotOwnershipGone(bot.folderWorkspaceId)
       await this.deps.forgetBot?.(bot.id)

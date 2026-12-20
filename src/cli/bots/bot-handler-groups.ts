@@ -175,5 +175,10 @@ export const BOT_HANDLER_GROUPS: HandlerGroup[] = [
       'slack attach'
     ],
     load: async () => (await import('../slack/slack.js')).SLACK_HANDLERS
+  },
+  {
+    name: 'bot-avatar-rig',
+    keys: ['bot set-avatar-rig'],
+    load: async () => (await import('./bot-avatar-rig.js')).BOT_AVATAR_RIG_HANDLERS
   }
 ]

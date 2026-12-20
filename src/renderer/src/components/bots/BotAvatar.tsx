@@ -2,7 +2,7 @@ import { cn } from '@/lib/class-names'
 import { BotAvatarTileFrame } from './BotAvatarTileFrame'
 import type { Bot } from '../../../../shared/bot-types'
 import { useBotAvatarLook } from './bot-avatar-image'
-import type { BotOnHost } from '@/lib/bot-hosts'
+import { botRefKey, type BotOnHost } from '@/lib/bot-hosts'
 import { botFallback } from '../../../../shared/bots/bot-avatar-fallback'
 import { parseBotAvatar, type BotMascotId } from '../../../../shared/bot-avatar'
 import { wornBotOutfit } from '../../../../shared/bots/bot-avatar-outfit'
@@ -14,8 +14,14 @@ import {
   OutfitArt
 } from './BotMascotBitmapTile'
 import { useBotPictureGenerating } from './avatar-generation-requests'
+import { BotAvatarMotionCanvas } from './avatar-motion/BotAvatarMotionCanvas'
+import type { BotAvatarMotionState } from './avatar-motion/avatar-motion-state'
+import { useBotAvatarRig } from './avatar-motion/bot-avatar-rig-cache'
+import { useBotAvatarLiveState } from './avatar-motion/use-bot-avatar-live-state'
 
-type BotAvatarBot = Pick<Bot, 'id' | 'name' | 'avatar' | 'avatarColor' | 'avatarOutfit'> & BotOnHost
+type BotAvatarBot = Pick<Bot, 'id' | 'name' | 'avatar' | 'avatarColor' | 'avatarOutfit'> &
+  Partial<Pick<Bot, 'avatarRevision' | 'folderWorkspaceId' | 'paused'>> &
+  BotOnHost
 
 function BotMascotAvatar({
   bot,
@@ -43,18 +49,69 @@ function BotMascotAvatar({
   )
 }
 
+function BotRigMotionAvatar({
+  bot,
+  rig,
+  staticSrc,
+  motionState,
+  interactive,
+  className,
+  style
+}: {
+  bot: BotAvatarBot
+  rig: ReturnType<typeof useBotAvatarRig>
+  staticSrc: string | null
+  motionState?: BotAvatarMotionState
+  interactive?: boolean
+  className?: string
+  style?: React.CSSProperties
+}): React.JSX.Element {
+  const liveState = useBotAvatarLiveState(bot, motionState)
+  return (
+    <BotAvatarMotionCanvas
+      botKey={botRefKey(bot)}
+      rig={rig}
+      staticSrc={staticSrc}
+      motionState={liveState}
+      interactive={interactive}
+      className={className}
+      style={style}
+    />
+  )
+}
+
 function BotCustomAvatar({
   bot,
   size,
+  rig,
+  motionState,
+  interactive,
   className,
   style
 }: {
   bot: BotAvatarBot
   size?: BotPictureSize
+  rig: ReturnType<typeof useBotAvatarRig>
+  motionState?: BotAvatarMotionState
+  interactive?: boolean
   className?: string
   style?: React.CSSProperties
 }): React.JSX.Element {
   const look = useBotAvatarLook(bot, size)
+  const generating = useBotPictureGenerating(bot)
+  if (!generating && (rig || look.src)) {
+    return (
+      <BotRigMotionAvatar
+        bot={bot}
+        rig={rig}
+        staticSrc={look.src}
+        motionState={motionState}
+        interactive={interactive}
+        className={className}
+        style={style}
+      />
+    )
+  }
   return (
     <BotAvatarTile
       src={look.src}
@@ -62,7 +119,7 @@ function BotCustomAvatar({
       fallback={botFallback(bot)}
       className={className}
       style={style}
-      generating={useBotPictureGenerating(bot)}
+      generating={generating}
     />
   )
 }
@@ -72,22 +129,53 @@ function BotCustomAvatar({
 export function BotAvatar({
   bot,
   size,
+  motionState,
+  interactive,
   className,
   style
 }: {
   bot: BotAvatarBot
   /** 'large' for a picture over about 48 px, so an outfit draws its large art. */
   size?: BotPictureSize
+  /** Optional explicit OBA 6-state override (static previews/settings); defaults to live runtime state. */
+  motionState?: BotAvatarMotionState
+  /** Enables playful click wink/ear-bounce interaction (default true). */
+  interactive?: boolean
   className?: string
   style?: React.CSSProperties
 }): React.JSX.Element {
+  const rig = useBotAvatarRig(bot)
+  const generating = useBotPictureGenerating(bot)
+  if (rig && !generating) {
+    return (
+      <BotRigMotionAvatar
+        bot={bot}
+        rig={rig}
+        staticSrc={null}
+        motionState={motionState}
+        interactive={interactive}
+        className={className}
+        style={style}
+      />
+    )
+  }
   const parsed = parseBotAvatar(bot.avatar)
   if (parsed?.kind === 'mascot') {
     return (
       <BotMascotAvatar bot={bot} id={parsed.id} size={size} className={className} style={style} />
     )
   }
-  return <BotCustomAvatar bot={bot} size={size} className={className} style={style} />
+  return (
+    <BotCustomAvatar
+      bot={bot}
+      size={size}
+      rig={rig}
+      motionState={motionState}
+      interactive={interactive}
+      className={className}
+      style={style}
+    />
+  )
 }
 
 /** A bot on another computer, by the avatar its mail carried: its mascot or emoji, else its initial
