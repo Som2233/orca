@@ -26,7 +26,11 @@ import {
   resolveEnvironmentSkillProviderRoots,
   resolveQwenCodeSkillsRoot
 } from '../providers/skill-provider-runtime-roots'
-import { activePipelineDiscoveryRoot } from '../../pipeline-library/pipeline-library-paths'
+import {
+  buildPipelineDiscoveryScanRoot,
+  type PipelineDiscoveryContext
+} from '../../pipeline-library/pipeline-scope-filter'
+import { HOME_SKILL_FOLDERS, PROJECT_SKILL_FOLDERS } from './skill-discovery-source-folders'
 
 export type SkillScanRoot = Omit<SkillDiscoverySource, 'exists' | 'skippedReason'>
 type SkillDiscoveryPathApi = Pick<typeof posix, 'basename' | 'join'>
@@ -107,31 +111,6 @@ function providerRepoSources(
   })
 }
 
-// Home folders these agents also read; they install into the canonical `~/.agents/skills` root.
-const HOME_SKILL_FOLDERS: readonly (readonly [AgentType, string, readonly string[]])[] = [
-  ['gemini', 'Gemini CLI home', ['.gemini', 'skills']],
-  ['droid', 'Droid home', ['.factory', 'skills']],
-  ['pi', 'Pi home', ['.pi', 'agent', 'skills']],
-  ['omp', 'OMP home', ['.omp', 'agent', 'skills']],
-  ['qoder', 'Qoder home', ['.qoder', 'skills']],
-  ['prime-agent', 'Prime Agent home', ['.prime', 'agent', 'skills']],
-  ['copilot', 'Copilot home', ['.copilot', 'skills']]
-]
-
-// Project folders these agents also read; they install into the canonical `.agents/skills` root.
-const PROJECT_SKILL_FOLDERS: readonly (readonly [AgentType, string, SkillProvider[]])[] = [
-  ['codex', '.codex', ['codex']],
-  ['cursor', '.cursor', ['agent-skills']],
-  ['droid', '.factory', ['agent-skills']],
-  ['copilot', '.github', ['agent-skills']],
-  ['qoder', '.qoder', ['agent-skills']],
-  ['opencode', '.opencode', ['agent-skills']],
-  ['prime-agent', '.prime/agent', ['agent-skills']],
-  ['omp', '.omp', ['agent-skills']],
-  ['dsh', '.dsh', ['agent-skills']],
-  ['qwen-code', '.qwen', ['agent-skills']]
-]
-
 export function buildSkillDiscoverySources(
   args: {
     homeDir?: string
@@ -142,6 +121,8 @@ export function buildSkillDiscoverySources(
     providerRootOverrides?: SkillProviderRootOverrides
     /** A bot home's linked-project skills folder, which every chat of that bot loads. */
     linkedSkillsFolder?: string
+    /** Session/bot/project scope context for evaluating active pipeline visibility. */
+    pipelineContext?: PipelineDiscoveryContext
   } = {}
 ): SkillScanRoot[] {
   const pathApi = args.pathApi ?? { basename, join }
@@ -253,7 +234,11 @@ export function buildSkillDiscoverySources(
       ['agent-skills'],
       'antigravity'
     ),
-    activePipelineDiscoveryRoot(home, pathApi.join)
+    buildPipelineDiscoveryScanRoot(
+      home,
+      args.pathApi ? pathApi.join : undefined,
+      args.pipelineContext
+    )
   ]
 
   const projectPaths = new Set<string>()

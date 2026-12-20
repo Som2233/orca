@@ -78,9 +78,11 @@ export function useNativeChatPtyComposerSend(args: {
   clearSkillOrigin: () => void
   clearImageAttachments: () => void
   setNotice: (notice: string | null) => void
-}): (retry?: { text: string; imagePaths?: string[] }) => boolean {
+}): (retry?: { text: string; imagePaths?: string[]; directPrompt?: boolean }) => boolean {
   return useCallback(
     (retry) => {
+      const isDirectPrompt = retry?.directPrompt === true
+      const isRecoveryRetry = retry !== undefined && !isDirectPrompt
       let text = retry?.text ?? args.draft
       const imagePaths =
         retry?.imagePaths ??
@@ -176,10 +178,10 @@ export function useNativeChatPtyComposerSend(args: {
           }
         }
       } else {
-        pendingId = args.onOptimisticSend?.(text, imagePaths, retry !== undefined)
+        pendingId = args.onOptimisticSend?.(text, imagePaths, isRecoveryRetry)
         if (pendingHandle) {
           args.trackPendingSend(pendingHandle, pendingId)
-          if (retry && pendingId) {
+          if (isRecoveryRetry && pendingId) {
             const id = pendingId
             void pendingHandle.outcome?.then((outcome) => {
               if (outcome === 'not-submitted') {

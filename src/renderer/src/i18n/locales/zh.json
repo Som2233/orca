@@ -35985,7 +35985,8 @@
       "readyNoParameters": "无需参数，可直接启动。",
       "fillIntoChat": "填充至聊天输入框",
       "dispatchNow": "立即派发",
-      "copiedFallback": "未找到可用的聊天输入框，启动提示词已复制到剪贴板。"
+      "copiedFallback": "未找到可用的聊天输入框，启动提示词已复制到剪贴板。",
+      "deliveryFailed": "未找到可用的聊天会话且复制到剪贴板失败，请打开一个聊天会话后重试。"
     },
     "slots": {
       "required": "必填",

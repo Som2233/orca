@@ -21,42 +21,42 @@ export const PIPELINE_LIBRARY_METHODS = [
   }),
   defineMethod({
     name: 'pipelineLibrary.createDraft',
-    permission: 'workspace',
+    permission: 'skills-admin',
     share: 'not-shared',
     params: PipelineLibraryCreateDraftParams,
     handler: async (params) => getDefaultPipelineLibraryService().createDraft(params)
   }),
   defineMethod({
     name: 'pipelineLibrary.updateDraft',
-    permission: 'workspace',
+    permission: 'skills-admin',
     share: 'not-shared',
     params: PipelineLibraryUpdateDraftParams,
     handler: async (params) => getDefaultPipelineLibraryService().updateDraft(params)
   }),
   defineMethod({
     name: 'pipelineLibrary.approveDraft',
-    permission: 'workspace',
+    permission: 'skills-admin',
     share: 'not-shared',
     params: PipelineLibraryApproveDraftParams,
     handler: async (params) => getDefaultPipelineLibraryService().approveDraft(params)
   }),
   defineMethod({
     name: 'pipelineLibrary.discardDraft',
-    permission: 'workspace',
+    permission: 'skills-admin',
     share: 'not-shared',
     params: PipelineLibraryDiscardDraftParams,
     handler: async (params) => getDefaultPipelineLibraryService().discardDraft(params.slug)
   }),
   defineMethod({
     name: 'pipelineLibrary.setEnabled',
-    permission: 'workspace',
+    permission: 'skills-admin',
     share: 'not-shared',
     params: PipelineLibrarySetEnabledParams,
     handler: async (params) => getDefaultPipelineLibraryService().setEnabled(params)
   }),
   defineMethod({
     name: 'pipelineLibrary.deletePipeline',
-    permission: 'workspace',
+    permission: 'skills-admin',
     share: 'not-shared',
     params: PipelineLibraryDeleteParams,
     handler: async (params) => getDefaultPipelineLibraryService().deletePipeline(params.slug)

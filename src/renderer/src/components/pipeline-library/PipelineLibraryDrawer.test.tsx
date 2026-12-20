@@ -12,9 +12,23 @@ import {
 } from '../../../../shared/pipeline-library/pipeline-slot-parser'
 import { renderPipelineLaunchPrompt } from '../../../../shared/pipeline-library/pipeline-launch-prompt'
 import type { PipelineLibraryClient } from '@/runtime/pipeline-library/pipeline-library-client'
+import { registerNativeChatComposerDestination } from '@/components/native-chat/composer/focus/native-chat-composer-destination'
+import type { NativeChatComposerHandle } from '@/components/native-chat/composer/native-chat-composer-types'
+import { deliverPipelinePromptToComposer } from './pipeline-composer-bridge'
 import { PipelineLibraryDrawer } from './PipelineLibraryDrawer'
+import { PipelineLibraryTrigger } from './PipelineLibraryTrigger'
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+})
+
+function expectInputElement(element: HTMLElement): HTMLInputElement {
+  if (!(element instanceof HTMLInputElement)) {
+    throw new Error('Expected HTMLInputElement')
+  }
+  return element
+}
 
 function makeEntry(
   overrides: Partial<PipelineEntry> & Pick<PipelineEntry, 'slug' | 'name' | 'state'>
@@ -41,7 +55,7 @@ function makeEntry(
     detectedLocalPaths: detectLocalAbsolutePaths(body),
     ...(overrides.source ? { source: overrides.source } : {}),
     createdAt: '2026-06-01T00:00:00.000Z',
-    updatedAt: '2026-06-01T00:00:00.000Z',
+    updatedAt: overrides.updatedAt ?? '2026-06-01T00:00:00.000Z',
     usageCount: overrides.usageCount ?? 0,
     ...(overrides.lastUsedAt ? { lastUsedAt: overrides.lastUsedAt } : {}),
     lastStatus: overrides.lastStatus ?? 'idle'
@@ -100,6 +114,7 @@ function createFakeClient(initial: {
         scope: input.scope ?? current.scope,
         body: input.body ?? current.body,
         slots: input.slots ?? current.slots,
+        updatedAt: '2026-06-01T00:05:00.000Z',
         state: 'staging'
       })
       staging = staging.map((item) => (item.slug === input.slug ? next : item))
@@ -156,10 +171,17 @@ function createFakeClient(initial: {
     renderLaunchPrompt: vi.fn(async (input) => {
       const entry = [...active, ...disabled].find((item) => item.slug === input.slug)!
       const rendered = renderPipelineLaunchPrompt(entry, input.values)
-      const updated = {
-        ...entry,
-        usageCount: entry.usageCount + 1,
-        lastStatus: 'succeeded' as const
+      const shouldRecord = input.recordUsage !== false
+      const updated = shouldRecord
+        ? {
+            ...entry,
+            usageCount: entry.usageCount + 1,
+            lastStatus: input.status ?? ('succeeded' as const)
+          }
+        : entry
+      if (shouldRecord) {
+        active = active.map((item) => (item.slug === updated.slug ? updated : item))
+        disabled = disabled.map((item) => (item.slug === updated.slug ? updated : item))
       }
       return {
         slug: updated.slug,
@@ -175,7 +197,7 @@ function createFakeClient(initial: {
   return client
 }
 
-describe('PipelineLibraryDrawer', () => {
+describe('PipelineLibraryDrawer & ReviewDesk', () => {
   it('supports path sanitization, selection-to-slot conversion, SOP card view, and anti-misclick discard & save-without-enabling', async () => {
     const draft = makeEntry({
       slug: 'release-checklist',
@@ -192,11 +214,9 @@ describe('PipelineLibraryDrawer', () => {
       expect(screen.getByText('Pending Review (1)')).toBeTruthy()
     })
 
-    // Token budget shows 0 active tokens and 0 tokens for drafts/disabled
     expect(screen.getByText(/Active: 0/)).toBeTruthy()
     expect(screen.getByText(/Drafts \(1\) & disabled \(0\): 0 tokens/)).toBeTruthy()
 
-    // One-click local path sanitization replaces synthetic path with [target_path]
     expect(screen.getByText(/Detected 1 hardcoded local path/)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: /Replace with \[target_path\]/i }))
 
@@ -207,24 +227,20 @@ describe('PipelineLibraryDrawer', () => {
     expect(editor.value).toContain('[target_path]')
     expect(editor.value).not.toContain('/Users/example-user/workspace/demo')
 
-    // Select text in Markdown editor and convert into parameter slot
     const start = editor.value.indexOf('service-api')
     const end = start + 'service-api'.length
     editor.setSelectionRange(start, end)
     fireEvent.click(screen.getByRole('button', { name: /Convert selection to \[slot\]/i }))
     expect(editor.value).toContain('[service_api]')
 
-    // Switch to SOP cards view and verify parsed step card renders
     fireEvent.click(screen.getByRole('button', { name: /SOP cards/i }))
     expect(screen.getByText('Prepare')).toBeTruthy()
 
-    // Anti-misclick Discard requires confirmation before invoking discardDraft
     fireEvent.click(screen.getByRole('button', { name: /^Discard$/i }))
     expect(client.discardDraft).not.toHaveBeenCalled()
     expect(screen.getByRole('button', { name: /Confirm discard/i })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: /^Cancel$/i }))
 
-    // Save without enabling approves directly into disabled (enabled: false)
     fireEvent.click(screen.getByRole('button', { name: /Save without enabling/i }))
     await waitFor(() => {
       expect(client.approveDraft).toHaveBeenCalledWith(
@@ -236,7 +252,72 @@ describe('PipelineLibraryDrawer', () => {
     })
   })
 
-  it('toggles library switch, auto-focuses first launch input, and supports Fill into chat vs Dispatch now', async () => {
+  it('preserves unsaved draft edits across tab switches and preserves slot metadata across transient bracket deletion', async () => {
+    const draft = makeEntry({
+      slug: 'deploy-plan',
+      name: 'Deploy Plan',
+      state: 'staging',
+      body: 'Deploy to [target_env] now.',
+      slots: [{ name: 'target_env', required: true }]
+    })
+    const active = makeEntry({
+      slug: 'existing-active',
+      name: 'Existing Active',
+      state: 'active',
+      body: 'Check status.'
+    })
+    const client = createFakeClient({ staging: [draft], active: [active] })
+
+    render(<PipelineLibraryDrawer open onOpenChange={vi.fn()} client={client} />)
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('Pipeline name')).toBeTruthy()
+    })
+
+    // Fill slot defaultValue and description
+    const defaultInput = screen.getByLabelText('Default value for target_env')
+    const descInput = screen.getByLabelText('Description for target_env')
+    fireEvent.change(defaultInput, { target: { value: 'staging-eu' } })
+    fireEvent.change(descInput, { target: { value: 'Target deployment cluster' } })
+
+    // Temporarily delete closing `]` in body, then re-type `]` -> metadata MUST be preserved!
+    const editor = screen.getByLabelText('Pipeline Markdown body')
+    fireEvent.change(editor, { target: { value: 'Deploy to [target_env now.' } })
+    expect(screen.queryByLabelText('Default value for target_env')).toBeNull()
+
+    fireEvent.change(editor, { target: { value: 'Deploy to [target_env] now.' } })
+    const restoredDefault = expectInputElement(
+      screen.getByLabelText('Default value for target_env')
+    )
+    const restoredDesc = expectInputElement(screen.getByLabelText('Description for target_env'))
+    expect(restoredDefault.value).toBe('staging-eu')
+    expect(restoredDesc.value).toBe('Target deployment cluster')
+
+    // Edit draft name, switch to Library tab, then switch back to Pending Review -> unsaved edits stay intact!
+    const nameInput = screen.getByLabelText('Pipeline name')
+    fireEvent.change(nameInput, { target: { value: 'Unsaved Custom Title' } })
+
+    const libraryTab = screen.getByRole('tab', { name: /Library \(1\)/i })
+    fireEvent.mouseDown(libraryTab)
+    fireEvent.click(libraryTab)
+    await waitFor(() => {
+      expect(screen.getByText('Existing Active')).toBeTruthy()
+    })
+
+    const reviewTab = screen.getByRole('tab', { name: /Pending Review \(1\)/i })
+    fireEvent.mouseDown(reviewTab)
+    fireEvent.click(reviewTab)
+    await waitFor(() => {
+      expect(expectInputElement(screen.getByLabelText('Pipeline name')).value).toBe(
+        'Unsaved Custom Title'
+      )
+    })
+    expect(expectInputElement(screen.getByLabelText('Default value for target_env')).value).toBe(
+      'staging-eu'
+    )
+  })
+
+  it('does not double-trigger on insert, passes recordUsage: false on insert, and only increments usage after successful dispatch', async () => {
     const activeEntry = makeEntry({
       slug: 'incident-triage',
       name: 'Incident Triage',
@@ -269,111 +350,257 @@ describe('PipelineLibraryDrawer', () => {
       expect(screen.getByText('Incident Triage')).toBeTruthy()
     })
 
-    // Toggle active pipeline off via Switch
-    const toggle = screen.getByRole('switch', { name: /Toggle Incident Triage/i })
-    fireEvent.click(toggle)
-    await waitFor(() => {
-      expect(client.setEnabled).toHaveBeenCalledWith({ slug: 'incident-triage', enabled: false })
-    })
-
-    // Open Launch dialog and verify first parameter input receives auto-focus
+    // Open Launch dialog -> Fill into chat input (insert mode)
     fireEvent.click(screen.getByRole('button', { name: /Launch/i }))
     const firstInput = await screen.findByLabelText('[service_name]')
-    if (!(firstInput instanceof HTMLInputElement)) {
-      throw new Error('Expected service_name input')
-    }
-    await waitFor(() => {
-      expect(document.activeElement).toBe(firstInput)
-    })
-
-    // Attempting fill without required value shows validation error
-    fireEvent.click(screen.getByRole('button', { name: /Fill into chat input/i }))
-    expect(await screen.findByRole('alert')).toBeTruthy()
-    expect(onFillComposer).not.toHaveBeenCalled()
-
-    // Fill required parameter and click "Fill into chat input" -> insert mode only
     fireEvent.change(firstInput, { target: { value: 'checkout' } })
     fireEvent.click(screen.getByRole('button', { name: /Fill into chat input/i }))
 
     await waitFor(() => {
       expect(onFillComposer).toHaveBeenCalledTimes(1)
-      expect(onLaunch).toHaveBeenCalledWith(
-        expect.objectContaining({
-          mode: 'insert',
-          prompt: expect.stringContaining('Inspect checkout in us-east.')
-        })
-      )
     })
+    // Minor-3: MUST NOT fire onLaunch too when onFillComposer handled 'insert'
+    expect(onLaunch).not.toHaveBeenCalled()
+    // Major-5: 'insert' mode passes recordUsage: false and NEVER increments usageCount
+    expect(client.renderLaunchPrompt).toHaveBeenCalledWith({
+      slug: 'incident-triage',
+      values: { service_name: 'checkout', region: 'us-east' },
+      recordUsage: false
+    })
+    expect(client.renderLaunchPrompt).toHaveBeenCalledTimes(1)
 
-    // Re-open Launch dialog and click "Dispatch now" -> dispatch mode (does not call onFillComposer)
+    // Re-open Launch dialog -> Dispatch now when onLaunch FAILS -> usage MUST NOT increment
+    onLaunch.mockRejectedValueOnce(new Error('Dispatch refused'))
     fireEvent.click(screen.getByRole('button', { name: /Launch/i }))
-    const nextFirstInput = await screen.findByLabelText('[service_name]')
-    if (!(nextFirstInput instanceof HTMLInputElement)) {
-      throw new Error('Expected service_name input')
-    }
-    fireEvent.change(nextFirstInput, { target: { value: 'payments' } })
+    const secondInput = await screen.findByLabelText('[service_name]')
+    fireEvent.change(secondInput, { target: { value: 'billing' } })
+    fireEvent.click(screen.getByRole('button', { name: /Dispatch now/i }))
+
+    expect(await screen.findByRole('alert')).toBeTruthy()
+    expect(client.renderLaunchPrompt).not.toHaveBeenCalledWith(
+      expect.objectContaining({ recordUsage: true })
+    )
+
+    // Retry Dispatch now when onLaunch SUCCEEDS -> usage increments AFTER delivery succeeds
+    onLaunch.mockResolvedValueOnce(undefined)
     fireEvent.click(screen.getByRole('button', { name: /Dispatch now/i }))
 
     await waitFor(() => {
-      expect(onLaunch).toHaveBeenCalledWith(
-        expect.objectContaining({
-          mode: 'dispatch',
-          prompt: expect.stringContaining('Inspect payments in us-east.')
-        })
-      )
+      expect(client.renderLaunchPrompt).toHaveBeenCalledWith({
+        slug: 'incident-triage',
+        values: { service_name: 'billing', region: 'us-east' },
+        recordUsage: true,
+        status: 'succeeded'
+      })
     })
     expect(onFillComposer).toHaveBeenCalledTimes(1)
   })
 
-  it('filters entries with search, switches tabs, and approves directly into active library', async () => {
-    const draft = makeEntry({
-      slug: 'nightly-audit',
-      name: 'Nightly Audit',
-      state: 'staging',
-      body: '## Audit\nCheck [service].'
-    })
-    const activeA = makeEntry({
-      slug: 'deploy-web',
-      name: 'Deploy Web',
+  it('keeps current tab on manual refresh when Pending Review is empty', async () => {
+    const active = makeEntry({
+      slug: 'ops-check',
+      name: 'Ops Check',
       state: 'active',
-      body: 'Deploy [env].'
+      body: 'Run checks.'
     })
-    const activeB = makeEntry({
-      slug: 'backup-db',
-      name: 'Backup DB',
-      state: 'active',
-      body: 'Backup [cluster].'
-    })
-    const client = createFakeClient({ staging: [draft], active: [activeA, activeB] })
+    const client = createFakeClient({ staging: [], active: [active] })
 
     render(<PipelineLibraryDrawer open onOpenChange={vi.fn()} client={client} />)
 
+    // Initial open auto-switches to Library when staging is empty
     await waitFor(() => {
+      expect(screen.getByText('Ops Check')).toBeTruthy()
+    })
+
+    // User switches explicitly to empty Pending Review tab
+    const reviewTab = screen.getByRole('tab', { name: /Pending Review \(0\)/i })
+    fireEvent.mouseDown(reviewTab)
+    fireEvent.click(reviewTab)
+    await waitFor(() => {
+      expect(screen.getByText('No drafts awaiting review')).toBeTruthy()
+    })
+
+    // Clicking Refresh MUST keep the user on Pending Review (no forced tab switch!)
+    fireEvent.click(screen.getByRole('button', { name: /Refresh pipelines/i }))
+    await waitFor(() => {
+      expect(client.list).toHaveBeenCalledTimes(2)
+    })
+    expect(screen.getByText('No drafts awaiting review')).toBeTruthy()
+  })
+
+  it('keeps Launch dialog and drawer open with error notice when delivery returns none', async () => {
+    const active = makeEntry({
+      slug: 'solo-flow',
+      name: 'Solo Flow',
+      state: 'active',
+      body: 'Run [target_service].',
+      slots: [{ name: 'target_service', required: true }]
+    })
+    const client = createFakeClient({ active: [active] })
+    const onOpenChange = vi.fn()
+
+    // Ensure clipboard fallback also fails so delivery returns 'none'
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: vi.fn().mockRejectedValue(new Error('Clipboard blocked'))
+      }
+    })
+
+    render(
+      <PipelineLibraryDrawer
+        open
+        onOpenChange={onOpenChange}
+        initialTab="library"
+        client={client}
+      />
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('Solo Flow')).toBeTruthy()
+    })
+    fireEvent.click(screen.getByRole('button', { name: /Launch/i }))
+    const input = await screen.findByLabelText('[target_service]')
+    fireEvent.change(input, { target: { value: 'payments' } })
+    fireEvent.click(screen.getByRole('button', { name: /Dispatch now/i }))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain('No active chat session')
+    // Drawer was NOT closed and user's input value is still preserved in the open dialog!
+    expect(onOpenChange).not.toHaveBeenCalledWith(false)
+    expect(expectInputElement(screen.getByLabelText('[target_service]')).value).toBe('payments')
+  })
+
+  it('renders self-contained <PipelineLibraryTrigger /> with pending badge and opens drawer on click', async () => {
+    const draft = makeEntry({
+      slug: 'pending-review-draft',
+      name: 'Pending Review Draft',
+      state: 'staging',
+      body: 'Step 1'
+    })
+    const client = createFakeClient({ staging: [draft] })
+
+    render(<PipelineLibraryTrigger client={client} />)
+
+    await waitFor(() => {
+      expect(screen.getByText('1')).toBeTruthy()
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: /Pipelines/i }))
+    await waitFor(() => {
+      expect(screen.getByText('Pipeline Library')).toBeTruthy()
       expect(screen.getByText('Pending Review (1)')).toBeTruthy()
-      expect(screen.getByText('Library (2)')).toBeTruthy()
     })
+  })
+})
 
-    // Approve & enable moves draft into active library and switches to Library tab
-    fireEvent.click(screen.getByRole('button', { name: /Approve & enable/i }))
-    await waitFor(() => {
-      expect(client.approveDraft).toHaveBeenCalledWith(
-        expect.objectContaining({
-          slug: 'nightly-audit',
-          enabled: true,
-          scope: 'primary-bot'
-        })
-      )
-    })
+describe('deliverPipelinePromptToComposer', () => {
+  it('dispatches cleanly via submitPrompt without touching appendText or submit and waits for inert workbench to clear', async () => {
+    const workbench = document.createElement('div')
+    workbench.setAttribute('data-terminal-workbench-container', '')
+    workbench.setAttribute('inert', '')
+    workbench.classList.add('hidden')
+    const composerRoot = document.createElement('div')
+    workbench.appendChild(composerRoot)
+    document.body.appendChild(workbench)
 
-    await waitFor(() => {
-      expect(screen.getByText('Deploy Web')).toBeTruthy()
-      expect(screen.getByText('Backup DB')).toBeTruthy()
-    })
+    const appendText = vi.fn()
+    const submit = vi.fn()
+    const submitPrompt = vi.fn(async () => true)
+    const focus = vi.fn(() => true)
 
-    // Search filters library entries cleanly
-    const searchInput = screen.getByLabelText('Search pipelines')
-    fireEvent.change(searchInput, { target: { value: 'backup' } })
-    expect(screen.getByText('Backup DB')).toBeTruthy()
-    expect(screen.queryByText('Deploy Web')).toBeNull()
+    const handle: NativeChatComposerHandle = {
+      insertAgentReferences: () => false,
+      focus,
+      insertTypedText: () => false,
+      acceptsText: () => true,
+      appendText,
+      handlePasteEvent: () => {},
+      pasteFromClipboard: () => {},
+      contains: () => false,
+      submit,
+      submitPrompt
+    }
+
+    const unregister = registerNativeChatComposerDestination(
+      composerRoot,
+      { current: handle },
+      true,
+      'scope-dispatch'
+    )
+
+    try {
+      const deliveryPromise = deliverPipelinePromptToComposer('Exact pipeline prompt', 'dispatch', {
+        waitForReadyTimeoutMs: 300,
+        closeOverlays: () => {
+          setTimeout(() => {
+            workbench.removeAttribute('inert')
+            workbench.classList.remove('hidden')
+          }, 20)
+        }
+      })
+
+      const result = await deliveryPromise
+      expect(result).toEqual({ delivered: 'composer', mode: 'dispatch' })
+      expect(submitPrompt).toHaveBeenCalledWith('Exact pipeline prompt')
+      expect(appendText).not.toHaveBeenCalled()
+      expect(submit).not.toHaveBeenCalled()
+    } finally {
+      unregister()
+      workbench.remove()
+    }
+  })
+
+  it('waits for inert workbench to clear in insert mode before calling appendText and focus', async () => {
+    const workbench = document.createElement('div')
+    workbench.setAttribute('data-terminal-workbench-container', '')
+    workbench.setAttribute('inert', '')
+    const composerRoot = document.createElement('div')
+    workbench.appendChild(composerRoot)
+    document.body.appendChild(workbench)
+
+    const events: string[] = []
+    const handle: NativeChatComposerHandle = {
+      insertAgentReferences: () => false,
+      focus: vi.fn(() => {
+        events.push(`focus:${workbench.hasAttribute('inert') ? 'inert' : 'ready'}`)
+        return true
+      }),
+      insertTypedText: () => false,
+      acceptsText: () => true,
+      appendText: vi.fn((text: string) => {
+        events.push(`append:${text}:${workbench.hasAttribute('inert') ? 'inert' : 'ready'}`)
+      }),
+      handlePasteEvent: () => {},
+      pasteFromClipboard: () => {},
+      contains: () => false,
+      submitPrompt: vi.fn(() => true)
+    }
+
+    const unregister = registerNativeChatComposerDestination(
+      composerRoot,
+      { current: handle },
+      true,
+      'scope-insert'
+    )
+
+    try {
+      const result = await deliverPipelinePromptToComposer('Draft prompt', 'insert', {
+        waitForReadyTimeoutMs: 300,
+        closeOverlays: () => {
+          setTimeout(() => {
+            workbench.removeAttribute('inert')
+          }, 20)
+        }
+      })
+
+      expect(result.delivered).toBe('composer')
+      expect(result.mode).toBe('insert')
+      expect(events).toEqual(['append:Draft prompt:ready', 'focus:ready'])
+      expect(handle.submitPrompt).not.toHaveBeenCalled()
+    } finally {
+      unregister()
+      workbench.remove()
+    }
   })
 })

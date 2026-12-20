@@ -59,6 +59,7 @@ export function useNativeChatComposerEditSession({
   /** Enter's send, and whether Enter would deliver the draft to the agent as a message rather than run it as a command. */
   submission: {
     send: (intent?: NativeChatComposerSendIntent) => void
+    sendPrompt?: (text: string) => boolean | Promise<boolean>
     messageDelivery: boolean
     /** A goal is being set: it takes no images, so no notes either. */
     goalActive?: boolean
@@ -145,6 +146,9 @@ export function useNativeChatComposerEditSession({
     [disabled, editSession, sendHeld, sendOrQueue]
   )
   const submit = useLatestHandler(() => send())
+  const submitPrompt = useLatestHandler((text: string): boolean | Promise<boolean> =>
+    editSession || !submission.sendPrompt ? false : submission.sendPrompt(text)
+  )
   // Notes may send with the draft only when Enter would deliver it as a message, never run it as a command.
   const notesBlocked = useLatestHandler(
     (): 'unavailable' | 'images' | 'editing' | 'goal' | 'command' | null => {
@@ -168,8 +172,16 @@ export function useNativeChatComposerEditSession({
         : 'command'
     }
   )
+  // Keep destination-registered handle enriched even when no external ref is forwarded.
+  useLayoutEffect(() => {
+    if (handle.current) {
+      Object.assign(handle.current, { submit, submitPrompt, notesBlocked })
+    }
+  })
   // The pane's own handle object, so its identity changes only when that handle does.
-  useImperativeHandle(ref, () => Object.assign(handle.current!, { submit, notesBlocked }))
+  useImperativeHandle(ref, () =>
+    Object.assign(handle.current!, { submit, submitPrompt, notesBlocked })
+  )
   const chooseEditItem = useCallback(
     (item: Parameters<typeof completeItem>[0]) => {
       if (item.kind === 'command' && refuseEditCommand(`/${item.name}`)) {

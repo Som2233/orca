@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { useTranslate } from '@/i18n/use-translate'
 import type { PipelineLibraryClient } from '@/runtime/pipeline-library/pipeline-library-client'
+import type { RuntimeClientTarget } from '../../../../shared/remote-runtime/host-catalog/runtime-client-target'
 import type { PipelineEntry } from '../../../../shared/pipeline-library/pipeline-library-types'
 import type { PipelineLaunchPayload } from './pipeline-composer-bridge'
 import { PipelineReviewDesk } from './PipelineReviewDesk'
@@ -23,6 +24,8 @@ export type PipelineLibraryDrawerProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
   initialTab?: 'review' | 'library'
+  /** Explicit host runtime target supplied by the caller (e.g. SkillsPage or a popout window). */
+  runtimeTarget?: RuntimeClientTarget | null
   /** Optional override for inserting a rendered launch prompt into a host composer (must not auto-send). */
   onFillComposer?: (prompt: string, pipeline: PipelineEntry) => void
   /** Optional unified callback for both 'insert' and 'dispatch' launch actions. */
@@ -37,6 +40,7 @@ export function PipelineLibraryDrawer({
   open,
   onOpenChange,
   initialTab,
+  runtimeTarget,
   onFillComposer,
   onLaunch,
   onChanged,
@@ -46,6 +50,7 @@ export function PipelineLibraryDrawer({
   const state = usePipelineLibraryDrawerState({
     open,
     initialTab,
+    runtimeTarget,
     onOpenChange,
     onFillComposer,
     onLaunch,
@@ -214,6 +219,8 @@ export function PipelineLibraryDrawer({
                           key={`${state.selectedDraft.slug}:${state.selectedDraft.updatedAt}`}
                           draft={state.selectedDraft}
                           busy={state.busyAction}
+                          cachedState={state.draftEditsBySlug[state.selectedDraft.slug] ?? null}
+                          onCacheChange={state.setCachedDraftEdit}
                           onSaveDraft={state.handleSaveDraft}
                           onApproveDraft={state.handleApproveDraft}
                           onDiscardDraft={state.handleDiscardDraft}

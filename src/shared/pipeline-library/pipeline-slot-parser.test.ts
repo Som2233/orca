@@ -91,6 +91,57 @@ describe('pipeline slot parser & local path sanitization', () => {
     expect(detectLocalAbsolutePaths(sanitized.markdown)).toEqual([])
   })
 
+  it('excludes https?:// query params and non-file:// Markdown links while detecting quoted paths with spaces/parens, file:// URLs, and Windows UNC paths', () => {
+    const markdown = [
+      'Check [Docs](/home/overview) and [Guide](/Users/docs/intro).',
+      'Query URL: https://example.com/open?path=/Users/example-user/repo&win=C:\\Users\\example-user\\demo',
+      'Quoted Unix: cd "/Users/example-user/My Projects (v2)/demo-app"',
+      "Quoted Win: 'C:\\Program Files (x86)\\Demo App (2026)\\run.exe'",
+      'File link: [Spec](file:///Users/example-user/specs/plan.md)',
+      'UNC unquoted: \\\\fileserver\\shared\\reports\\q4.md',
+      'UNC quoted: "\\\\fileserver\\team docs\\Q4 (final)\\summary.md"'
+    ].join('\n')
+
+    const detected = detectLocalAbsolutePaths(markdown)
+    expect(detected.map((item) => item.rawPath)).toEqual([
+      '/Users/example-user/My Projects (v2)/demo-app',
+      'C:\\Program Files (x86)\\Demo App (2026)\\run.exe',
+      'file:///Users/example-user/specs/plan.md',
+      '\\\\fileserver\\shared\\reports\\q4.md',
+      '\\\\fileserver\\team docs\\Q4 (final)\\summary.md'
+    ])
+
+    const sanitized = sanitizeLocalAbsolutePaths(markdown)
+    expect(sanitized.markdown).toContain('[Docs](/home/overview)')
+    expect(sanitized.markdown).toContain('[Guide](/Users/docs/intro)')
+    expect(sanitized.markdown).toContain(
+      'https://example.com/open?path=/Users/example-user/repo&win=C:\\Users\\example-user\\demo'
+    )
+    expect(sanitized.markdown).toContain('cd "[target_path]"')
+    expect(sanitized.markdown).toContain("'[target_path_2]'")
+    expect(sanitized.markdown).toContain('[Spec]([target_path_3])')
+    expect(sanitized.markdown).toContain('UNC unquoted: [target_path_4]')
+    expect(sanitized.markdown).toContain('UNC quoted: "[target_path_5]"')
+    expect(detectLocalAbsolutePaths(sanitized.markdown)).toEqual([])
+  })
+
+  it('avoids target_path_N slot collisions against both existingSlots and slots already present in the body', () => {
+    const markdown = [
+      'Existing body slot: [target_path] and {{target_path_3}}.',
+      'New local paths: /Users/example-user/repo-a and /Users/example-user/repo-b.'
+    ].join('\n')
+    const existingSlots = [
+      { name: 'target_path_2', required: true, description: 'Reserved existing slot' }
+    ]
+
+    const sanitized = sanitizeLocalAbsolutePaths(markdown, existingSlots)
+    expect(sanitized.replacements).toEqual([
+      { rawPath: '/Users/example-user/repo-a', slotName: 'target_path_4', count: 1 },
+      { rawPath: '/Users/example-user/repo-b', slotName: 'target_path_5', count: 1 }
+    ])
+    expect(sanitized.markdown).toContain('New local paths: [target_path_4] and [target_path_5].')
+  })
+
   it('converts an editor text selection into a normalized [parameter_slot]', () => {
     const markdown = 'Deploy service payments-api to staging.'
     const start = markdown.indexOf('payments-api')

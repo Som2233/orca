@@ -4,6 +4,8 @@ import { assertSafePipelineSlug } from '../../shared/pipeline-library/pipeline-s
 import type { PipelineState } from '../../shared/pipeline-library/pipeline-library-types'
 
 export const PIPELINE_SKILL_FILE_NAME = 'SKILL.md'
+export const PIPELINE_DISCOVERY_ROOT_ID = 'home-orca-pipelines'
+export const MAX_PIPELINE_SKILL_FILE_BYTES = 256 * 1024
 
 export type PipelineLibraryRootOptions = {
   homeDir?: string
@@ -32,6 +34,21 @@ export function resolvePipelineLibraryRoots(
     activeDir: resolve(options.activeDir ?? join(orcaRootDir, 'pipelines')),
     disabledDir: resolve(options.disabledDir ?? join(orcaRootDir, 'pipeline-disabled'))
   }
+}
+
+export function isPathContainedInCanonicalRoot(
+  canonicalRoot: string,
+  canonicalCandidate: string,
+  options: { allowEqual?: boolean; platform?: NodeJS.Platform } = {}
+): boolean {
+  const platform = options.platform ?? process.platform
+  const normRoot = platform === 'win32' ? canonicalRoot.toLowerCase() : canonicalRoot
+  const normCandidate = platform === 'win32' ? canonicalCandidate.toLowerCase() : canonicalCandidate
+  const rel = relative(normRoot, normCandidate)
+  if (rel === '') {
+    return options.allowEqual === true
+  }
+  return rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel)
 }
 
 export function rootForPipelineState(
@@ -82,10 +99,18 @@ export function activePipelineDiscoveryRoot(
   providers: ['agent-skills']
   owner: null
 } {
+  const envRoot = process.env.ORCA_PIPELINE_LIBRARY_HOME?.trim()
+  const activeDir = resolvePipelineLibraryRoots({ homeDir }).activeDir
+  const path =
+    joinPath === join
+      ? activeDir
+      : envRoot
+        ? joinPath(envRoot, 'pipelines')
+        : joinPath(homeDir, '.orca', 'pipelines')
   return {
-    id: 'home-orca-pipelines',
+    id: PIPELINE_DISCOVERY_ROOT_ID,
     label: 'Orca pipelines',
-    path: joinPath(homeDir, '.orca', 'pipelines'),
+    path,
     sourceKind: 'home',
     providers: ['agent-skills'],
     owner: null

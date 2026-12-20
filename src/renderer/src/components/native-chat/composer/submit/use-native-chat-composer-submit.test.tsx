@@ -118,3 +118,66 @@ it('reports the mention hold reason on Enter, clears it when the hold ends, and 
   rerender({ held: false })
   expect(result.current.composerError?.text).toBe('Unrelated send failure')
 })
+
+it('dispatches exact prompt via sendPrompt without mixing in or clearing unrelated composer draft', async () => {
+  const sendStructured = vi.fn(async () => true)
+  const sendPty = vi.fn(() => true)
+  const setDraft = vi.fn()
+  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: direct prompt submit only checks presence of structuredTransport.
+  const structuredTransport = {
+    onError: () => {}
+  } as unknown as NativeChatStructuredComposerTransport
+
+  const structuredHook = renderHook(() =>
+    useNativeChatComposerSubmit({
+      structuredTransport,
+      agent: 'codex',
+      draftScopeKey: 'direct-prompt-structured',
+      draft: 'half typed unrelated note',
+      caret: 25,
+      textareaRef: { current: null },
+      imageAttachments: [],
+      disabled: false,
+      sendPty,
+      sendStructured,
+      setDraft,
+      setCaret: () => {}
+    })
+  )
+
+  await act(async () => {
+    const ok = await structuredHook.result.current.sendPrompt('# Pipeline: Release\nRun checks.')
+    expect(ok).toBe(true)
+  })
+  expect(sendStructured).toHaveBeenCalledWith('# Pipeline: Release\nRun checks.', [], {
+    preserveDraft: true
+  })
+  expect(setDraft).not.toHaveBeenCalled()
+
+  const ptyHook = renderHook(() =>
+    useNativeChatComposerSubmit({
+      agent: 'codex',
+      draftScopeKey: 'direct-prompt-pty',
+      draft: 'unrelated pty draft',
+      caret: 19,
+      textareaRef: { current: null },
+      imageAttachments: [],
+      disabled: false,
+      sendPty,
+      sendStructured,
+      setDraft,
+      setCaret: () => {}
+    })
+  )
+
+  act(() => {
+    const ok = ptyHook.result.current.sendPrompt('# Pipeline: Triage\nCheck service.')
+    expect(ok).toBe(true)
+  })
+  expect(sendPty).toHaveBeenCalledWith({
+    text: '# Pipeline: Triage\nCheck service.',
+    imagePaths: [],
+    directPrompt: true
+  })
+  expect(setDraft).not.toHaveBeenCalled()
+})

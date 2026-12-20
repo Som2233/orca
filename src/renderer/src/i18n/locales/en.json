@@ -35999,7 +35999,8 @@
       "readyNoParameters": "Ready to launch with no parameters.",
       "fillIntoChat": "Fill into chat input",
       "dispatchNow": "Dispatch now",
-      "copiedFallback": "No active chat input found. Launch prompt copied to clipboard."
+      "copiedFallback": "No active chat input found. Launch prompt copied to clipboard.",
+      "deliveryFailed": "No active chat session was found and copying to clipboard failed. Open a chat session and try again."
     },
     "slots": {
       "required": "Required",

@@ -2,13 +2,21 @@ import type { RestoredMailRedrive } from './orchestration/mailbox/notifications/
 import { restoredMailNeedsRunningAgent } from './orchestration/mailbox/structured-pointer/restored-mail-admission'
 import { botGroupSessionMembershipCurrent } from '../bots/bot-group-session-access'
 import type { BotAgent } from '../../shared/bot-types'
+import type { AgentType } from '../../shared/agent-status/contracts/agent-status-types'
+import { basename, resolve } from 'node:path'
 import { createChatOrcaSessionIdResolver } from './orchestration/addressing/session-lineage/canonical-orca-session-id'
 import type { OrcaRuntimeService } from './orca-runtime'
 import { sessionRepliesInSlack } from '../external-conversations/external-conversation-links'
 import { createBotLookupIndex } from '../../shared/bots/bot-lookup-index'
 import { physicalWorkspaceOf } from '../../shared/workspace/identity/person-workspace-key'
 import { botLinkedSkillsFolder } from '../bots/bot-skill-projects'
+import { botHomeFolder } from '../bots/bot-home'
+import { syncManagedBotPipelineCopies } from '../bots/bot-own-skill-copies'
+import { wrapBotLaunchWithPipelineSync } from '../pipeline-library/pipeline-bot-sync'
 import { mergeBotEffectiveSkillRepoIds } from '../bots/bot-project-runtime-env'
+import { registerPipelineLibraryBotSyncHandler } from '../pipeline-library/pipeline-library-service'
+import type { PipelineDiscoveryContext } from '../pipeline-library/pipeline-scope-filter'
+import type { PipelineEntry } from '../../shared/pipeline-library/pipeline-library-types'
 import type { botStructuredSessionWiring, WiredBot } from '../bots/bot-structured-session-wiring'
 import { botChatJournal } from '../bots/bot-chat-reads'
 import { noteBotHomePermissionPicked } from '../bots/bot-home-permission-sync'
@@ -66,6 +74,86 @@ export abstract class OrcaRuntimeWithBotSessionHost extends OrcaRuntimeWithBots 
     return effective.length > 0 ? botLinkedSkillsFolder(bot.id) : null
   }
 
+  /** Resolves the bot/project scope context used to filter active pipelines for a discovery request. */
+  resolvePipelineDiscoveryContext(
+    workspaceId: string | null | undefined,
+    cwd: string | null | undefined,
+    agent?: AgentType | null
+  ): PipelineDiscoveryContext {
+    const bots = this.wiredBots()
+    const primaryBotId = bots[0]?.id ?? null
+    const bot = workspaceId ? this.wiredBotLookup.byHome(workspaceId) : null
+    const projectIds = new Set<string>()
+    if (bot?.projectId) {
+      projectIds.add(bot.projectId)
+    }
+    const normalizedCwd = cwd?.trim() ? resolve(cwd.trim()) : null
+    const comparePath = (value: string): string =>
+      process.platform === 'win32' ? resolve(value).toLowerCase() : resolve(value)
+    const normalizedCwdKey = normalizedCwd ? comparePath(normalizedCwd) : null
+    const repos = this.store?.getRepos?.() ?? []
+    const matchedRepo = normalizedCwdKey
+      ? repos.find((repo) => {
+          const repoKey = comparePath(repo.path)
+          return (
+            normalizedCwdKey === repoKey ||
+            normalizedCwdKey.startsWith(`${repoKey}\\`) ||
+            normalizedCwdKey.startsWith(`${repoKey}/`)
+          )
+        })
+      : undefined
+    if (matchedRepo) {
+      projectIds.add(matchedRepo.id)
+      if (matchedRepo.displayName.trim()) {
+        projectIds.add(matchedRepo.displayName.trim())
+      }
+      const projects = this.store?.getProjects?.() ?? []
+      for (const project of projects) {
+        const matchesProject =
+          project.members?.some((member) => member.repoId === matchedRepo.id) ||
+          project.sourceRepoIds?.includes(matchedRepo.id)
+        if (matchesProject) {
+          projectIds.add(project.id)
+        }
+      }
+    } else if (normalizedCwd) {
+      const folderName = basename(normalizedCwd)
+      if (folderName) {
+        projectIds.add(folderName)
+      }
+    }
+    const projectId = bot?.projectId ?? [...projectIds][0] ?? null
+    return {
+      ...(bot ? { botId: bot.id } : {}),
+      ...(primaryBotId ? { primaryBotId } : {}),
+      ...(projectId ? { projectId } : {}),
+      ...(projectIds.size > 0 ? { projectIds: [...projectIds] } : {}),
+      ...(agent ? { agent } : {})
+    }
+  }
+
+  /** Synchronizes managed pipeline copies across all bots registered on this host. */
+  async syncAllBotPipelineCopies(activePipelines: readonly PipelineEntry[]): Promise<void> {
+    const bots = this.wiredBots()
+    if (bots.length === 0) {
+      return
+    }
+    const primaryBotId = bots[0]?.id ?? null
+    await syncManagedBotPipelineCopies({
+      activePipelines,
+      primaryBotId,
+      targets: bots.map((bot) => ({
+        botId: bot.id,
+        homeDir: botHomeFolder(bot),
+        agent: bot.agent,
+        projectId: bot.projectId ?? null,
+        projectIds: this.store
+          ? mergeBotEffectiveSkillRepoIds(bot, this.store)
+          : (bot.skillProjects ?? [])
+      }))
+    })
+  }
+
   /** The bots on this host's store, read per call. */
   protected wiredBots(): readonly WiredBot[] {
     return this.store?.getBots?.() ?? []
@@ -77,27 +165,36 @@ export abstract class OrcaRuntimeWithBotSessionHost extends OrcaRuntimeWithBots 
     store: () => RuntimeStore,
     wire: typeof botStructuredSessionWiring
   ) {
+    registerPipelineLibraryBotSyncHandler((activeEntries) =>
+      this.syncAllBotPipelineCopies(activeEntries)
+    )
+    const wired = wire({
+      store,
+      botsAtInstall: this.store?.getBots?.() ?? [],
+      bots: this.bots,
+      rootOfSession: (sessionId) => createChatOrcaSessionIdResolver()(sessionId),
+      chats: botChatJournal(),
+      work: this.botWork,
+      lookAround: this.lookAround,
+      requestTurnEnded: (sessionId, turnId, ended) =>
+        this.botSessions.turnEnded(sessionId, turnId, ended),
+      turnReplied: (sessionId, turnId) => this.botSessions.turnReplied(sessionId, turnId),
+      recentChats: (botId, sessionId) => this.botSessions.recentChats(botId, sessionId),
+      unansweredQuestionNote: (...args) => this.botSessions.unansweredQuestionNote(...args),
+      botChats: (bot, sessionId) => this.botSessions.chatsOf(bot, sessionId),
+      pairedBotRosters: this.pairedBotRosters.read,
+      clientName: (installationId) => listeningClients(this, installationId)[0]?.name ?? null,
+      scrubToolSecrets: (bot, agent) => this.scrubBotToolSecrets(bot, agent)
+    })
     return {
       owedItemAttachmentUploads: (stateDirectory: string, root: string) =>
         this.botItems.owedCommentAttachmentUploads(stateDirectory, root),
-      ...wire({
-        store,
-        botsAtInstall: this.store?.getBots?.() ?? [],
-        bots: this.bots,
-        rootOfSession: (sessionId) => createChatOrcaSessionIdResolver()(sessionId),
-        chats: botChatJournal(),
-        work: this.botWork,
-        lookAround: this.lookAround,
-        requestTurnEnded: (sessionId, turnId, ended) =>
-          this.botSessions.turnEnded(sessionId, turnId, ended),
-        turnReplied: (sessionId, turnId) => this.botSessions.turnReplied(sessionId, turnId),
-        recentChats: (botId, sessionId) => this.botSessions.recentChats(botId, sessionId),
-        unansweredQuestionNote: (...args) => this.botSessions.unansweredQuestionNote(...args),
-        botChats: (bot, sessionId) => this.botSessions.chatsOf(bot, sessionId),
-        pairedBotRosters: this.pairedBotRosters.read,
-        clientName: (installationId) => listeningClients(this, installationId)[0]?.name ?? null,
-        scrubToolSecrets: (bot, agent) => this.scrubBotToolSecrets(bot, agent)
-      }),
+      ...wired,
+      prepareSessionLaunch: wrapBotLaunchWithPipelineSync(
+        wired.prepareSessionLaunch,
+        (record) => this.wiredBotLookup.byHome(record.location.workspaceId),
+        store
+      ),
       assertQueuedMessageAllowed: (sessionId: string, messageId: string) =>
         this.assertStructuredQueuedMessageAllowed(sessionId, messageId),
       onMessageAdmitted: (message: AdmittedMessage) => this.onChatMessageAdmitted(message),

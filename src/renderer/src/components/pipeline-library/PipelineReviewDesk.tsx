@@ -1,25 +1,14 @@
 import { useMemo, useRef, useState } from 'react'
-import { Archive, Check, Code2, ListOrdered, Loader2, Trash2 } from 'lucide-react'
+import { Archive, Check, Loader2, Trash2 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Textarea } from '@/components/ui/textarea'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue
-} from '@/components/ui/select'
 import { useTranslate } from '@/i18n/use-translate'
-import {
-  PIPELINE_SCOPES,
-  type PipelineApproveDraftInput,
-  type PipelineEntry,
-  type PipelineParameterSlot,
-  type PipelineScope,
-  type PipelineUpdateDraftInput
+import type {
+  PipelineApproveDraftInput,
+  PipelineEntry,
+  PipelineParameterSlot,
+  PipelineScope,
+  PipelineUpdateDraftInput
 } from '../../../../shared/pipeline-library/pipeline-library-types'
 import {
   convertSelectionToParameterSlot,
@@ -29,12 +18,24 @@ import {
   sanitizeLocalAbsolutePaths
 } from '../../../../shared/pipeline-library/pipeline-slot-parser'
 import { estimatePipelineIndexTokens } from '../../../../shared/pipeline-library/pipeline-frontmatter'
-import { pipelineScopeLabel } from './pipeline-scope-labels'
 import { PipelineSlotCalibrationBar } from './PipelineSlotCalibrationBar'
+import { PipelineReviewBodyEditor } from './PipelineReviewBodyEditor'
+import { PipelineReviewMetaFields } from './PipelineReviewMetaFields'
+import {
+  buildInitialSlotMetaMap,
+  knownSlotsFromMetaMap,
+  serializeSlotMetaMap,
+  type PipelineReviewDraftCache,
+  type PipelineSlotMeta
+} from './pipeline-review-draft-cache'
+
+export type { PipelineReviewDraftCache, PipelineSlotMeta } from './pipeline-review-draft-cache'
 
 export type PipelineReviewDeskProps = {
   draft: PipelineEntry
   busy: boolean
+  cachedState?: PipelineReviewDraftCache | null
+  onCacheChange?: (slug: string, next: PipelineReviewDraftCache) => void
   onSaveDraft: (input: PipelineUpdateDraftInput) => Promise<void>
   onApproveDraft: (input: PipelineApproveDraftInput) => Promise<void>
   onDiscardDraft: (slug: string) => Promise<void>
@@ -47,31 +48,68 @@ function parseCommaList(raw: string): string[] {
     .filter((item) => item.length > 0)
 }
 
-function isPipelineScope(value: string): value is PipelineScope {
-  return PIPELINE_SCOPES.some((scope) => scope === value)
-}
-
 export function PipelineReviewDesk({
   draft,
   busy,
+  cachedState,
+  onCacheChange,
   onSaveDraft,
   onApproveDraft,
   onDiscardDraft
 }: PipelineReviewDeskProps): React.JSX.Element {
   const t = useTranslate()
-  const [name, setName] = useState(draft.name)
-  const [description, setDescription] = useState(draft.description)
-  const [scope, setScope] = useState<PipelineScope>(draft.scope)
-  const [targetBotsText, setTargetBotsText] = useState(draft.targetBots.join(', '))
-  const [targetProjectsText, setTargetProjectsText] = useState(draft.targetProjects.join(', '))
-  const [body, setBody] = useState(draft.body)
-  const [slots, setSlots] = useState<PipelineParameterSlot[]>(draft.slots)
-  const [viewMode, setViewMode] = useState<'markdown' | 'cards'>('markdown')
+  const activeCache =
+    cachedState && cachedState.baseUpdatedAt === draft.updatedAt ? cachedState : null
+  const [name, setName] = useState(activeCache?.name ?? draft.name)
+  const [description, setDescription] = useState(activeCache?.description ?? draft.description)
+  const [scope, setScope] = useState<PipelineScope>(activeCache?.scope ?? draft.scope)
+  const [targetBotsText, setTargetBotsText] = useState(
+    activeCache?.targetBotsText ?? draft.targetBots.join(', ')
+  )
+  const [targetProjectsText, setTargetProjectsText] = useState(
+    activeCache?.targetProjectsText ?? draft.targetProjects.join(', ')
+  )
+  const [body, setBody] = useState(activeCache?.body ?? draft.body)
+  const [slots, setSlots] = useState<PipelineParameterSlot[]>(activeCache?.slots ?? draft.slots)
+  const [viewMode, setViewMode] = useState<'markdown' | 'cards'>(
+    activeCache?.viewMode ?? 'markdown'
+  )
   const [confirmingDiscard, setConfirmingDiscard] = useState(false)
   const [selectionHint, setSelectionHint] = useState<string | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
+  const slotMetaMapRef = useRef<Map<string, PipelineSlotMeta>>(
+    buildInitialSlotMetaMap(draft, activeCache)
+  )
 
-  const detectedPaths = useMemo(() => detectLocalAbsolutePaths(body), [body])
+  const persistCache = (overrides: Partial<PipelineReviewDraftCache>): void => {
+    if (!onCacheChange) {
+      return
+    }
+    onCacheChange(draft.slug, {
+      baseUpdatedAt: draft.updatedAt,
+      name: overrides.name ?? name,
+      description: overrides.description ?? description,
+      scope: overrides.scope ?? scope,
+      targetBotsText: overrides.targetBotsText ?? targetBotsText,
+      targetProjectsText: overrides.targetProjectsText ?? targetProjectsText,
+      body: overrides.body ?? body,
+      slots: overrides.slots ?? slots,
+      slotMetadata: overrides.slotMetadata ?? serializeSlotMetaMap(slotMetaMapRef.current),
+      viewMode: overrides.viewMode ?? viewMode
+    })
+  }
+
+  const recordSlotsIntoMetaMap = (items: readonly PipelineParameterSlot[]): void => {
+    for (const slot of items) {
+      slotMetaMapRef.current.set(slot.name, {
+        required: slot.required,
+        ...(slot.defaultValue !== undefined ? { defaultValue: slot.defaultValue } : {}),
+        ...(slot.description !== undefined ? { description: slot.description } : {})
+      })
+    }
+  }
+
+  const detectedPaths = useMemo(() => detectLocalAbsolutePaths(body, slots), [body, slots])
   const sopSteps = useMemo(() => parsePipelineSopSteps(body), [body])
   const estimatedTokens = useMemo(
     () => estimatePipelineIndexTokens(name, description),
@@ -79,15 +117,36 @@ export function PipelineReviewDesk({
   )
 
   const handleBodyChange = (nextBody: string): void => {
+    recordSlotsIntoMetaMap(slots)
+    const nextSlots = extractPipelineParameterSlots(
+      nextBody,
+      knownSlotsFromMetaMap(slotMetaMapRef.current, slots)
+    )
+    recordSlotsIntoMetaMap(nextSlots)
     setBody(nextBody)
-    setSlots((current) => extractPipelineParameterSlots(nextBody, current))
+    setSlots(nextSlots)
+    persistCache({
+      body: nextBody,
+      slots: nextSlots,
+      slotMetadata: serializeSlotMetaMap(slotMetaMapRef.current)
+    })
   }
 
   const handleSanitizeLocalPaths = (): void => {
-    const result = sanitizeLocalAbsolutePaths(body, slots)
+    recordSlotsIntoMetaMap(slots)
+    const result = sanitizeLocalAbsolutePaths(
+      body,
+      knownSlotsFromMetaMap(slotMetaMapRef.current, slots)
+    )
+    recordSlotsIntoMetaMap(result.slots)
     setBody(result.markdown)
     setSlots(result.slots)
     setSelectionHint(null)
+    persistCache({
+      body: result.markdown,
+      slots: result.slots,
+      slotMetadata: serializeSlotMetaMap(slotMetaMapRef.current)
+    })
   }
 
   const handleConvertSelection = (): void => {
@@ -106,10 +165,21 @@ export function PipelineReviewDesk({
       )
       return
     }
+    recordSlotsIntoMetaMap(slots)
     const converted = convertSelectionToParameterSlot(body, start, end)
+    const nextSlots = extractPipelineParameterSlots(
+      converted.markdown,
+      knownSlotsFromMetaMap(slotMetaMapRef.current, slots)
+    )
+    recordSlotsIntoMetaMap(nextSlots)
     setBody(converted.markdown)
-    setSlots((current) => extractPipelineParameterSlots(converted.markdown, current))
+    setSlots(nextSlots)
     setSelectionHint(null)
+    persistCache({
+      body: converted.markdown,
+      slots: nextSlots,
+      slotMetadata: serializeSlotMetaMap(slotMetaMapRef.current)
+    })
     window.setTimeout(() => {
       textarea.focus()
       textarea.setSelectionRange(converted.selectionStart, converted.selectionEnd)
@@ -120,9 +190,22 @@ export function PipelineReviewDesk({
     slotName: string,
     patch: Partial<Pick<PipelineParameterSlot, 'required' | 'defaultValue' | 'description'>>
   ): void => {
-    setSlots((current) =>
-      current.map((slot) => (slot.name === slotName ? { ...slot, ...patch } : slot))
-    )
+    const nextSlots = slots.map((slot) => (slot.name === slotName ? { ...slot, ...patch } : slot))
+    const updatedSlot = nextSlots.find((slot) => slot.name === slotName)
+    if (updatedSlot) {
+      slotMetaMapRef.current.set(slotName, {
+        required: updatedSlot.required,
+        ...(updatedSlot.defaultValue !== undefined
+          ? { defaultValue: updatedSlot.defaultValue }
+          : {}),
+        ...(updatedSlot.description !== undefined ? { description: updatedSlot.description } : {})
+      })
+    }
+    setSlots(nextSlots)
+    persistCache({
+      slots: nextSlots,
+      slotMetadata: serializeSlotMetaMap(slotMetaMapRef.current)
+    })
   }
 
   const buildPayload = () => ({
@@ -167,93 +250,34 @@ export function PipelineReviewDesk({
         </Button>
       </div>
 
-      <div className="grid gap-2.5 sm:grid-cols-2">
-        <div className="flex flex-col gap-1">
-          <Label htmlFor="pipeline-draft-name" variant="settings">
-            {t('pipelineLibrary.review.nameLabel', 'Pipeline name')}
-          </Label>
-          <Input
-            id="pipeline-draft-name"
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            disabled={busy}
-          />
-        </div>
-        <div className="flex flex-col gap-1">
-          <Label htmlFor="pipeline-draft-scope" variant="settings">
-            {t('pipelineLibrary.review.scopeLabel', 'Injection scope')}
-          </Label>
-          <Select
-            value={scope}
-            onValueChange={(value) => {
-              if (isPipelineScope(value)) {
-                setScope(value)
-              }
-            }}
-            disabled={busy}
-          >
-            <SelectTrigger id="pipeline-draft-scope" size="sm" className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {PIPELINE_SCOPES.map((option) => (
-                <SelectItem key={option} value={option}>
-                  {pipelineScopeLabel(option, t)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-      </div>
-
-      {scope === 'specific-bots' ? (
-        <div className="flex flex-col gap-1">
-          <Label htmlFor="pipeline-target-bots" variant="settings">
-            {t('pipelineLibrary.review.targetBotsLabel', 'Target bot IDs (comma-separated)')}
-          </Label>
-          <Input
-            id="pipeline-target-bots"
-            value={targetBotsText}
-            onChange={(event) => setTargetBotsText(event.target.value)}
-            placeholder={t('pipelineLibrary.review.targetBotsPlaceholder', 'bot-a, bot-b')}
-            disabled={busy}
-          />
-        </div>
-      ) : null}
-
-      {scope === 'project' ? (
-        <div className="flex flex-col gap-1">
-          <Label htmlFor="pipeline-target-projects" variant="settings">
-            {t('pipelineLibrary.review.targetProjectsLabel', 'Target projects (comma-separated)')}
-          </Label>
-          <Input
-            id="pipeline-target-projects"
-            value={targetProjectsText}
-            onChange={(event) => setTargetProjectsText(event.target.value)}
-            placeholder={t(
-              'pipelineLibrary.review.targetProjectsPlaceholder',
-              'project-alpha, project-beta'
-            )}
-            disabled={busy}
-          />
-        </div>
-      ) : null}
-
-      <div className="flex flex-col gap-1">
-        <Label htmlFor="pipeline-draft-description" variant="settings">
-          {t('pipelineLibrary.review.descriptionLabel', 'Index summary')}
-        </Label>
-        <Input
-          id="pipeline-draft-description"
-          value={description}
-          onChange={(event) => setDescription(event.target.value)}
-          placeholder={t(
-            'pipelineLibrary.review.descriptionPlaceholder',
-            'Concise summary injected when this pipeline is active'
-          )}
-          disabled={busy}
-        />
-      </div>
+      <PipelineReviewMetaFields
+        name={name}
+        scope={scope}
+        targetBotsText={targetBotsText}
+        targetProjectsText={targetProjectsText}
+        description={description}
+        busy={busy}
+        onNameChange={(next) => {
+          setName(next)
+          persistCache({ name: next })
+        }}
+        onScopeChange={(next) => {
+          setScope(next)
+          persistCache({ scope: next })
+        }}
+        onTargetBotsChange={(next) => {
+          setTargetBotsText(next)
+          persistCache({ targetBotsText: next })
+        }}
+        onTargetProjectsChange={(next) => {
+          setTargetProjectsText(next)
+          persistCache({ targetProjectsText: next })
+        }}
+        onDescriptionChange={(next) => {
+          setDescription(next)
+          persistCache({ description: next })
+        }}
+      />
 
       <PipelineSlotCalibrationBar
         slots={slots}
@@ -266,70 +290,18 @@ export function PipelineReviewDesk({
         onUpdateSlot={handleUpdateSlot}
       />
 
-      <div className="flex flex-col gap-2">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-medium text-foreground">
-            {t('pipelineLibrary.review.sopBodyHeading', 'Pipeline instructions')}
-          </span>
-          <div className="inline-flex items-center rounded-md border border-border bg-muted/50 p-0.5">
-            <Button
-              type="button"
-              size="xs"
-              variant={viewMode === 'cards' ? 'secondary' : 'ghost'}
-              onClick={() => setViewMode('cards')}
-            >
-              <ListOrdered className="size-3" />
-              {t('pipelineLibrary.review.viewCards', 'SOP cards')}
-            </Button>
-            <Button
-              type="button"
-              size="xs"
-              variant={viewMode === 'markdown' ? 'secondary' : 'ghost'}
-              onClick={() => setViewMode('markdown')}
-            >
-              <Code2 className="size-3" />
-              {t('pipelineLibrary.review.viewMarkdown', 'Markdown')}
-            </Button>
-          </div>
-        </div>
-
-        {viewMode === 'markdown' ? (
-          <Textarea
-            ref={textareaRef}
-            variant="code"
-            value={body}
-            onChange={(event) => handleBodyChange(event.target.value)}
-            rows={9}
-            aria-label={t('pipelineLibrary.review.markdownEditorAria', 'Pipeline Markdown body')}
-            disabled={busy}
-          />
-        ) : (
-          <div className="flex flex-col gap-2">
-            {sopSteps.length === 0 ? (
-              <p className="rounded-md border border-border bg-card p-3 text-xs text-muted-foreground">
-                {t('pipelineLibrary.review.emptySteps', 'No steps detected yet.')}
-              </p>
-            ) : (
-              sopSteps.map((step) => (
-                <div
-                  key={`${step.index}-${step.title}`}
-                  className="rounded-lg border border-border bg-card p-3"
-                >
-                  <div className="mb-1 flex items-center gap-2">
-                    <Badge variant="compactOutline">{step.index}</Badge>
-                    <h4 className="text-xs font-medium text-foreground">{step.title}</h4>
-                  </div>
-                  {step.content ? (
-                    <pre className="whitespace-pre-wrap font-mono text-2xs text-muted-foreground">
-                      {step.content}
-                    </pre>
-                  ) : null}
-                </div>
-              ))
-            )}
-          </div>
-        )}
-      </div>
+      <PipelineReviewBodyEditor
+        body={body}
+        viewMode={viewMode}
+        sopSteps={sopSteps}
+        busy={busy}
+        textareaRef={textareaRef}
+        onBodyChange={handleBodyChange}
+        onViewModeChange={(nextMode) => {
+          setViewMode(nextMode)
+          persistCache({ viewMode: nextMode })
+        }}
+      />
 
       <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
         {confirmingDiscard ? (
@@ -377,12 +349,7 @@ export function PipelineReviewDesk({
             size="sm"
             variant="secondary"
             disabled={busy}
-            onClick={() =>
-              void onApproveDraft({
-                ...buildPayload(),
-                enabled: false
-              })
-            }
+            onClick={() => void onApproveDraft({ ...buildPayload(), enabled: false })}
           >
             <Archive className="size-3.5" />
             {t('pipelineLibrary.review.saveWithoutEnabling', 'Save without enabling')}
@@ -392,12 +359,7 @@ export function PipelineReviewDesk({
             size="sm"
             variant="default"
             disabled={busy}
-            onClick={() =>
-              void onApproveDraft({
-                ...buildPayload(),
-                enabled: true
-              })
-            }
+            onClick={() => void onApproveDraft({ ...buildPayload(), enabled: true })}
           >
             {busy ? (
               <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" />

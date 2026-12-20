@@ -38,6 +38,28 @@ function buildInitialValues(pipeline: PipelineEntry | null): Record<string, stri
   return initial
 }
 
+async function runLaunchDialogSubmit(args: {
+  pipeline: PipelineEntry
+  values: Record<string, string>
+  mode: PipelineLaunchMode
+  onSubmit: PipelineLaunchDialogProps['onSubmit']
+  fallbackError: string
+  setErrorMessage: (message: string | null) => void
+  setSubmittingMode: (mode: PipelineLaunchMode | null) => void
+  onOpenChange: (open: boolean) => void
+}): Promise<void> {
+  args.setErrorMessage(null)
+  args.setSubmittingMode(args.mode)
+  try {
+    await args.onSubmit(args.pipeline, args.values, args.mode)
+    args.onOpenChange(false)
+  } catch (error) {
+    args.setErrorMessage(error instanceof Error ? error.message : args.fallbackError)
+  } finally {
+    args.setSubmittingMode(null)
+  }
+}
+
 export function PipelineLaunchDialog({
   pipeline,
   open,
@@ -60,7 +82,7 @@ export function PipelineLaunchDialog({
     return () => window.clearTimeout(timer)
   }, [open, pipeline])
 
-  const handleAction = async (mode: PipelineLaunchMode): Promise<void> => {
+  const handleAction = (mode: PipelineLaunchMode): void => {
     if (!pipeline || submittingMode) {
       return
     }
@@ -79,20 +101,16 @@ export function PipelineLaunchDialog({
       return
     }
 
-    setErrorMessage(null)
-    setSubmittingMode(mode)
-    try {
-      await onSubmit(pipeline, values, mode)
-      onOpenChange(false)
-    } catch (error) {
-      setErrorMessage(
-        error instanceof Error
-          ? error.message
-          : t('pipelineLibrary.launch.renderFailed', 'Failed to prepare launch prompt.')
-      )
-    } finally {
-      setSubmittingMode(null)
-    }
+    void runLaunchDialogSubmit({
+      pipeline,
+      values,
+      mode,
+      onSubmit,
+      fallbackError: t('pipelineLibrary.launch.renderFailed', 'Failed to prepare launch prompt.'),
+      setErrorMessage,
+      setSubmittingMode,
+      onOpenChange
+    })
   }
 
   return (
@@ -137,7 +155,7 @@ export function PipelineLaunchDialog({
             className="flex flex-col gap-3 py-1"
             onSubmit={(event) => {
               event.preventDefault()
-              void handleAction('dispatch')
+              handleAction('dispatch')
             }}
           >
             {pipeline.slots.map((slot, index) => {
@@ -209,7 +227,7 @@ export function PipelineLaunchDialog({
               type="button"
               variant="secondary"
               disabled={submittingMode !== null}
-              onClick={() => void handleAction('insert')}
+              onClick={() => handleAction('insert')}
             >
               {submittingMode === 'insert' ? (
                 <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" />
@@ -222,7 +240,7 @@ export function PipelineLaunchDialog({
               type="button"
               variant="default"
               disabled={submittingMode !== null}
-              onClick={() => void handleAction('dispatch')}
+              onClick={() => handleAction('dispatch')}
             >
               {submittingMode === 'dispatch' ? (
                 <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" />

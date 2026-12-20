@@ -1,4 +1,3 @@
-import { mkdir, rm } from 'node:fs/promises'
 import {
   DEFAULT_PIPELINE_SCOPE,
   type PipelineApproveDraftInput,
@@ -21,28 +20,31 @@ import {
 import {
   resolvePipelineLibraryRoots,
   resolvePipelinePackageDir,
-  rootForPipelineState,
   type PipelineLibraryRootOptions,
   type ResolvedPipelineLibraryRoots
 } from './pipeline-library-paths'
 import {
+  ensureSafeStateRoot,
   matchesPipelineQuery,
   movePipelineDirectorySafely,
-  pipelinePathExists,
+  pipelinePackageExistsSafely,
   readPipelineEntry,
+  removePipelineDirectorySafely,
   scanPipelineState,
   writePipelineEntry
 } from './pipeline-library-fs'
 
 export type PipelineLibraryStoreOptions = PipelineLibraryRootOptions & {
   now?: () => Date
-  onActiveLibraryMutated?: () => void
+  onActiveLibraryMutated?: (activeEntries: readonly PipelineEntry[]) => void | Promise<void>
 }
 
 export class PipelineLibraryStore {
   readonly roots: ResolvedPipelineLibraryRoots
   private readonly now: () => Date
-  private readonly onActiveLibraryMutated: (() => void) | undefined
+  private readonly onActiveLibraryMutated:
+    | ((activeEntries: readonly PipelineEntry[]) => void | Promise<void>)
+    | undefined
 
   constructor(options: PipelineLibraryStoreOptions = {}) {
     this.roots = resolvePipelineLibraryRoots(options)
@@ -50,14 +52,23 @@ export class PipelineLibraryStore {
     this.onActiveLibraryMutated = options.onActiveLibraryMutated
   }
 
+  private async notifyActiveLibraryMutated(): Promise<void> {
+    if (!this.onActiveLibraryMutated) {
+      return
+    }
+    const activeEntries = await scanPipelineState(this.roots, 'active')
+    await this.onActiveLibraryMutated(activeEntries)
+  }
+
   private async allocateUniqueSlug(preferred: string): Promise<string> {
     const base = normalizePipelineSlug(preferred)
     for (let suffix = 1; suffix < 1000; suffix += 1) {
-      const candidate = suffix === 1 ? base : `${base.slice(0, 58)}-${suffix}`
+      const truncatedBase = base.slice(0, 58).replace(/-+$/, '') || 'pipeline'
+      const candidate = suffix === 1 ? base : `${truncatedBase}-${suffix}`
       const [inStaging, inActive, inDisabled] = await Promise.all([
-        pipelinePathExists(resolvePipelinePackageDir(this.roots, 'staging', candidate)),
-        pipelinePathExists(resolvePipelinePackageDir(this.roots, 'active', candidate)),
-        pipelinePathExists(resolvePipelinePackageDir(this.roots, 'disabled', candidate))
+        pipelinePackageExistsSafely(this.roots, 'staging', candidate),
+        pipelinePackageExistsSafely(this.roots, 'active', candidate),
+        pipelinePackageExistsSafely(this.roots, 'disabled', candidate)
       ])
       if (!inStaging && !inActive && !inDisabled) {
         return candidate
@@ -101,7 +112,10 @@ export class PipelineLibraryStore {
     if (!name) {
       throw new Error('Pipeline draft name is required.')
     }
-    const slug = await this.allocateUniqueSlug(input.slug?.trim() || name)
+    const slug =
+      input.slug !== undefined
+        ? await this.allocateUniqueSlug(assertSafePipelineSlug(input.slug))
+        : await this.allocateUniqueSlug(name)
     const nowIso = this.now().toISOString()
     const body = input.body.replace(/\r\n/g, '\n')
     const doc: ParsedPipelineSkillDocument = {
@@ -150,12 +164,14 @@ export class PipelineLibraryStore {
     if (!existing) {
       throw new Error(`Staging draft "${safeSlug}" was not found.`)
     }
-    return writePipelineEntry(
+    const updated = await writePipelineEntry(
       this.roots,
       'staging',
       safeSlug,
       this.buildUpdatedDoc(existing, input)
     )
+    await this.notifyActiveLibraryMutated()
+    return updated
   }
 
   async approveDraft(input: PipelineApproveDraftInput): Promise<PipelineEntry> {
@@ -167,8 +183,8 @@ export class PipelineLibraryStore {
 
     const targetState: PipelineState = input.enabled === false ? 'disabled' : 'active'
     const [activeExists, disabledExists] = await Promise.all([
-      pipelinePathExists(resolvePipelinePackageDir(this.roots, 'active', safeSlug)),
-      pipelinePathExists(resolvePipelinePackageDir(this.roots, 'disabled', safeSlug))
+      pipelinePackageExistsSafely(this.roots, 'active', safeSlug),
+      pipelinePackageExistsSafely(this.roots, 'disabled', safeSlug)
     ])
     if (activeExists || disabledExists) {
       throw new Error(`A published pipeline named "${safeSlug}" already exists.`)
@@ -177,12 +193,10 @@ export class PipelineLibraryStore {
     await writePipelineEntry(this.roots, 'staging', safeSlug, this.buildUpdatedDoc(existing, input))
     const sourceDir = resolvePipelinePackageDir(this.roots, 'staging', safeSlug)
     const targetDir = resolvePipelinePackageDir(this.roots, targetState, safeSlug)
-    await mkdir(rootForPipelineState(this.roots, targetState), { recursive: true })
+    await ensureSafeStateRoot(this.roots, targetState)
     await movePipelineDirectorySafely(sourceDir, targetDir)
 
-    if (targetState === 'active') {
-      this.onActiveLibraryMutated?.()
-    }
+    await this.notifyActiveLibraryMutated()
     const approved = await readPipelineEntry(this.roots, targetState, safeSlug)
     if (!approved) {
       throw new Error(`Failed to load approved pipeline "${safeSlug}".`)
@@ -192,25 +206,30 @@ export class PipelineLibraryStore {
 
   async discardDraft(slug: string): Promise<{ slug: string; discarded: boolean }> {
     const safeSlug = assertSafePipelineSlug(slug)
-    const sourceDir = resolvePipelinePackageDir(this.roots, 'staging', safeSlug)
-    if (!(await pipelinePathExists(sourceDir))) {
+    const removed = await removePipelineDirectorySafely(this.roots, 'staging', safeSlug)
+    if (!removed) {
       throw new Error(`Staging draft "${safeSlug}" was not found.`)
     }
-    await rm(sourceDir, { recursive: true, force: true })
     return { slug: safeSlug, discarded: true }
   }
 
   async setEnabled(input: PipelineSetEnabledInput): Promise<PipelineEntry> {
     const safeSlug = assertSafePipelineSlug(input.slug)
-    const [activeEntry, disabledEntry] = await Promise.all([
-      readPipelineEntry(this.roots, 'active', safeSlug),
-      readPipelineEntry(this.roots, 'disabled', safeSlug)
-    ])
-
     const targetState: PipelineState = input.enabled ? 'active' : 'disabled'
     const sourceState: PipelineState = input.enabled ? 'disabled' : 'active'
+    const [activeEntry, disabledEntry, sourceExists] = await Promise.all([
+      readPipelineEntry(this.roots, 'active', safeSlug),
+      readPipelineEntry(this.roots, 'disabled', safeSlug),
+      pipelinePackageExistsSafely(this.roots, sourceState, safeSlug)
+    ])
+
     const alreadyInTarget = input.enabled ? activeEntry : disabledEntry
     if (alreadyInTarget) {
+      // Remove any leftover dual-state copy in the opposite state directory so disk and UI stay consistent.
+      if (sourceExists) {
+        await removePipelineDirectorySafely(this.roots, sourceState, safeSlug)
+        await this.notifyActiveLibraryMutated()
+      }
       return alreadyInTarget
     }
     if (!(input.enabled ? disabledEntry : activeEntry)) {
@@ -219,9 +238,9 @@ export class PipelineLibraryStore {
 
     const sourceDir = resolvePipelinePackageDir(this.roots, sourceState, safeSlug)
     const targetDir = resolvePipelinePackageDir(this.roots, targetState, safeSlug)
-    await mkdir(rootForPipelineState(this.roots, targetState), { recursive: true })
+    await ensureSafeStateRoot(this.roots, targetState)
     await movePipelineDirectorySafely(sourceDir, targetDir)
-    this.onActiveLibraryMutated?.()
+    await this.notifyActiveLibraryMutated()
 
     const moved = await readPipelineEntry(this.roots, targetState, safeSlug)
     if (!moved) {
@@ -234,18 +253,15 @@ export class PipelineLibraryStore {
     slug: string
   ): Promise<{ slug: string; deleted: boolean; state: 'active' | 'disabled' }> {
     const safeSlug = assertSafePipelineSlug(slug)
-    const activeDir = resolvePipelinePackageDir(this.roots, 'active', safeSlug)
-    if (await pipelinePathExists(activeDir)) {
-      await rm(activeDir, { recursive: true, force: true })
-      this.onActiveLibraryMutated?.()
-      return { slug: safeSlug, deleted: true, state: 'active' }
+    const [activeRemoved, disabledRemoved] = await Promise.all([
+      removePipelineDirectorySafely(this.roots, 'active', safeSlug),
+      removePipelineDirectorySafely(this.roots, 'disabled', safeSlug)
+    ])
+    if (!activeRemoved && !disabledRemoved) {
+      throw new Error(`Pipeline "${safeSlug}" was not found in the library.`)
     }
-    const disabledDir = resolvePipelinePackageDir(this.roots, 'disabled', safeSlug)
-    if (await pipelinePathExists(disabledDir)) {
-      await rm(disabledDir, { recursive: true, force: true })
-      return { slug: safeSlug, deleted: true, state: 'disabled' }
-    }
-    throw new Error(`Pipeline "${safeSlug}" was not found in the library.`)
+    await this.notifyActiveLibraryMutated()
+    return { slug: safeSlug, deleted: true, state: activeRemoved ? 'active' : 'disabled' }
   }
 
   async renderLaunchPrompt(

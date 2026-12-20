@@ -409,6 +409,7 @@ export default function SkillsPage(): React.JSX.Element {
       </RailPageScroll>
 
       <SkillsPageDialogs
+        runtimeTarget={runtimeTarget}
         shareSkills={shareSkills}
         installLink={installLink}
         installOpen={installOpen}

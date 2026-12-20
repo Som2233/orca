@@ -22,6 +22,10 @@ import {
   stoppedWslRootsReadScopeKey,
   type StoppedWslRootsReadScope
 } from './skill-discovery-stopped-wsl-roots'
+import {
+  pipelineDiscoveryContextKey,
+  type PipelineDiscoveryContext
+} from '../../pipeline-library/pipeline-scope-filter'
 
 // Cache whole WSL results to amortize process boots; native roots already cache, so only coalesce concurrent targets.
 const WSL_RESULT_TTL_MS = 10_000
@@ -44,6 +48,8 @@ export type ResolvedSkillDiscoveryTarget =
       cwd: string | undefined
       /** The cwd is a bot's home: its linked-project skills folder is scanned too. */
       linkedSkillsFolder?: string
+      /** Session/bot/project context for pipeline scope isolation. */
+      pipelineContext?: PipelineDiscoveryContext
       names?: string[]
       sourceKinds?: SkillDiscoveryTarget['sourceKinds']
     }
@@ -155,6 +161,7 @@ function scanKey(
         'native',
         target.cwd ?? null,
         target.linkedSkillsFolder ?? null,
+        pipelineDiscoveryContextKey(target.pipelineContext),
         target.cwd ? null : repoDigest(repos),
         providerRoots,
         names,
@@ -202,6 +209,7 @@ export async function discoverSkillsOnTarget(
               ...(target.linkedSkillsFolder
                 ? { linkedSkillsFolder: target.linkedSkillsFolder }
                 : {}),
+              ...(target.pipelineContext ? { pipelineContext: target.pipelineContext } : {}),
               refresh,
               ...(target.names ? { names: target.names } : {}),
               ...(target.sourceKinds ? { sourceKinds: target.sourceKinds } : {}),
@@ -210,6 +218,7 @@ export async function discoverSkillsOnTarget(
             })
           : discoverSkills({
               repos: [...repos],
+              ...(target.pipelineContext ? { pipelineContext: target.pipelineContext } : {}),
               refresh,
               ...(target.names ? { names: target.names } : {}),
               ...(target.sourceKinds ? { sourceKinds: target.sourceKinds } : {}),

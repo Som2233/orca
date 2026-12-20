@@ -20,6 +20,7 @@ import {
 } from './bot-skill-copy-prepare'
 import { removeStagedDirContained } from './bot-skill-copy-staging-guard'
 import { readSkillTreeDigestFast } from './bot-skill-copy-stat-cache'
+import { indexByKey, mapInChunks } from './bot-skill-copy-batch-index'
 import {
   normalizeSkillEntryKey,
   relativeWithinSkillFolder,
@@ -31,31 +32,16 @@ import type { ScannedSkill } from './bot-skill-projects'
 export { prepareManagedSkillCopy, type PrepareManagedCopyResult } from './bot-skill-copy-prepare'
 export { recoverPendingSkillCopyBackups } from './bot-skill-copy-recovery'
 export { pruneOrphanedSkillCopies } from './bot-skill-copy-staging-guard'
+export {
+  syncManagedBotPipelineCopies,
+  type PipelineBotSyncTarget
+} from '../pipeline-library/pipeline-bot-sync'
 
 // Flushing once staged bytes reach 32 MiB keeps peak scratch <= 64 MiB (each valid skill <= 32 MiB)
 // while keeping normal launches at O(1) manifest writes.
 const MAX_STAGED_BATCH_BYTES = 64 * 1024 * 1024
 const FLUSH_STAGED_BATCH_THRESHOLD = MAX_STAGED_BATCH_BYTES - SKILL_COPY_LIMITS.maximumTotalBytes
 const SKILL_COPY_INSPECT_CONCURRENCY = 4
-
-async function* mapInChunks<T, R>(items: readonly T[], size: number, run: (item: T) => Promise<R>) {
-  for (let i = 0; i < items.length; i += size) {
-    const chunk = items.slice(i, i + size)
-    const results = await Promise.all(chunk.map(run))
-    for (let j = 0; j < chunk.length; j += 1) {
-      yield { item: chunk[j], result: results[j] }
-    }
-  }
-}
-
-function indexByKey<T>(
-  entries: Iterable<[string, T]>,
-  platform: NodeJS.Platform
-): Map<string, { name: string; record: T }> {
-  return new Map(
-    [...entries].map(([name, record]) => [normalizeSkillEntryKey(name, platform), { name, record }])
-  )
-}
 
 /** Coordinates batched staging, O(1) manifest persistence, and fallback linking for `.agents/skills`. */
 export async function syncManagedAgentSkillsFolder(args: {
@@ -71,8 +57,17 @@ export async function syncManagedAgentSkillsFolder(args: {
   createLink: (source: string, target: string, entry: string) => Promise<void>
   onIncomplete?: () => void
 }): Promise<void> {
-  const { home, realHome, folder, targetDir, skills, recorded, copyAgentsFolder, platform } = args
-  const { onIncomplete } = args
+  const {
+    home,
+    realHome,
+    folder,
+    targetDir,
+    skills,
+    recorded,
+    copyAgentsFolder,
+    platform,
+    onIncomplete
+  } = args
   let manifestDirty = args.manifestDirty
   const parentIdentity = await lstat(targetDir, { bigint: true })
     .then((stat) =>
