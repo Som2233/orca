@@ -17,7 +17,10 @@ function loadBuilderConfigWithEnv(overrides) {
     'ORCA_WIN_ADHOC',
     'ORCA_HOURLY_BUILD_VERSION',
     'ORCA_ADHOC_BUILD_VERSION',
-    'ORCA_WINDOWS_ARM64_BUILD'
+    'ORCA_WINDOWS_ARM64_BUILD',
+    'ORCA_CUSTOM_RELEASE',
+    'ORCA_CUSTOM_BUILD_VERSION',
+    'ORCA_LOCAL_BUILD_VERSION'
   ]) {
     saved.set(key, process.env[key])
     delete process.env[key]
@@ -97,5 +100,71 @@ describe('Windows package architecture', () => {
       expect(devConfig.win.signtoolOptions.publisherName).toBeUndefined()
       expect(devConfig.win.verifyUpdateCodeSignature).toBe(false)
     }
+  })
+
+  it('configures unsigned custom Windows releases targeting Som2233/orca while preserving app identity', () => {
+    const customConfig = loadBuilderConfigWithEnv({
+      ORCA_CUSTOM_RELEASE: '1',
+      ORCA_CUSTOM_BUILD_VERSION: '1.4.315-custom.1'
+    })
+
+    expect(customConfig.win.verifyUpdateCodeSignature).toBe(false)
+    expect(customConfig.win.signtoolOptions.publisherName).toBeUndefined()
+    expect(customConfig.publish).toEqual({
+      provider: 'github',
+      owner: 'Som2233',
+      repo: 'orca',
+      releaseType: 'release'
+    })
+    expect(customConfig.extraMetadata.version).toBe('1.4.315-custom.1')
+    expect(customConfig.appId).toBe('com.stablyai.orca')
+    expect(customConfig.productName).toBe('Orca')
+    expect(customConfig.win.executableName).toBe('Orca')
+
+    const upstreamConfig = loadBuilderConfigWithEnv({})
+    expect(upstreamConfig.publish).toEqual({
+      provider: 'github',
+      owner: 'stablyai',
+      repo: 'orca',
+      releaseType: 'draft'
+    })
+    expect(upstreamConfig.win.signtoolOptions.publisherName).toEqual([
+      'SignPath Foundation',
+      'Lovecast Inc. d/b/a Stably AI'
+    ])
+    expect(upstreamConfig.win.verifyUpdateCodeSignature).toBeUndefined()
+  })
+
+  it('fails fast on invalid ORCA_CUSTOM_BUILD_VERSION or conflicting dev channel flags', () => {
+    for (const invalidVersion of [
+      '1.4.315+custom.1',
+      '1.4.315.1',
+      '1.4.315-rc.1',
+      'v1.4.315-custom.1',
+      '1.4.315-custom.'
+    ]) {
+      expect(() =>
+        loadBuilderConfigWithEnv({
+          ORCA_CUSTOM_RELEASE: '1',
+          ORCA_CUSTOM_BUILD_VERSION: invalidVersion
+        })
+      ).toThrow(/Invalid ORCA_CUSTOM_BUILD_VERSION/)
+    }
+
+    expect(() =>
+      loadBuilderConfigWithEnv({
+        ORCA_CUSTOM_RELEASE: '1',
+        ORCA_WIN_HOURLY: '1',
+        ORCA_CUSTOM_BUILD_VERSION: '1.4.315-custom.1'
+      })
+    ).toThrow(/ORCA_CUSTOM_RELEASE=1 cannot be combined/)
+
+    expect(() =>
+      loadBuilderConfigWithEnv({
+        ORCA_CUSTOM_RELEASE: '1',
+        ORCA_WIN_ADHOC: '1',
+        ORCA_CUSTOM_BUILD_VERSION: '1.4.315-custom.1'
+      })
+    ).toThrow(/ORCA_CUSTOM_RELEASE=1 cannot be combined/)
   })
 })

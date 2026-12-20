@@ -8,7 +8,7 @@ vi.mock('../../network/http-client', () => ({
 import { fetchReleaseFeedTags } from './updater-release-feed-fetch'
 
 const ENTRY =
-  '<entry><updated>2026-12-01T10:00:00Z</updated><link href="https://github.com/stablyai/orca/releases/tag/v1.4.300"/></entry>'
+  '<entry><updated>2026-12-01T10:00:00Z</updated><link href="https://github.com/Som2233/orca/releases/tag/v1.4.300"/></entry>'
 const encoder = new TextEncoder()
 
 const FEED = ['<feed>', ENTRY, '</feed>']
@@ -117,6 +117,29 @@ describe('fetchReleaseFeedTags', () => {
     mainHttpFetchMock.mockResolvedValue(res)
     await expect(fetchReleaseFeedTags()).resolves.toBeNull()
     expect(mainHttpFetchMock).toHaveBeenCalledTimes(1)
+    expect(mainHttpFetchMock).toHaveBeenCalledWith(
+      'https://github.com/Som2233/orca/releases.atom',
+      expect.any(Object)
+    )
     expect(res.bodyUsed).toBe(true)
+  })
+
+  it('ignores upstream stablyai/orca entries and parses Som2233/orca custom tags', async () => {
+    const mixedFeed = [
+      '<feed>',
+      '<entry><updated>2026-12-02T10:00:00Z</updated><link href="https://github.com/stablyai/orca/releases/tag/v1.4.999"/></entry>',
+      '<entry><updated>2026-12-02T11:00:00Z</updated><link href="https://github.com/Som2233/orca/releases/tag/v1.4.315-custom.2"/></entry>',
+      '</feed>'
+    ]
+    mainHttpFetchMock.mockImplementation(feedResponse(mixedFeed, 50, 50))
+    const result = fetchReleaseFeedTags()
+    await vi.advanceTimersByTimeAsync(1_000)
+    await expect(result).resolves.toEqual([
+      {
+        tag: 'v1.4.315-custom.2',
+        version: '1.4.315-custom.2',
+        releasedAt: Date.parse('2026-12-02T11:00:00Z')
+      }
+    ])
   })
 })

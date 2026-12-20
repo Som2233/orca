@@ -20,9 +20,9 @@ vi.mock('../../network/http-client', () => ({
 }))
 
 import { setElectronProxyCredentialsForSession } from '../../network/electron-proxy-credentials'
-import { requestReleaseHead } from './updater-release-readiness'
+import { getReleaseDownloadUrl, requestReleaseHead } from './updater-release-readiness'
 
-const MANIFEST_URL = 'https://github.com/stablyai/orca/releases/download/v1.4.300/latest-linux.yml'
+const MANIFEST_URL = 'https://github.com/Som2233/orca/releases/download/v1.4.300/latest-linux.yml'
 
 describe('updater release HEAD probe proxy login', () => {
   beforeEach(() => {
@@ -62,5 +62,11 @@ describe('updater release HEAD probe proxy login', () => {
       { username: 'alice', password: 'secret' },
       { username: undefined, password: undefined }
     ])
+  })
+
+  it('builds release download URLs against Som2233/orca', () => {
+    expect(getReleaseDownloadUrl('v1.4.315-custom.1')).toBe(
+      'https://github.com/Som2233/orca/releases/download/v1.4.315-custom.1'
+    )
   })
 })

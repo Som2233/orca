@@ -14,7 +14,31 @@ export const RELEASE_CHANNEL_LABELS: Readonly<Record<ReleaseChannel, string>> = 
 /** Keep dev tags out of the 10-entry main releases feed, where hourlies would evict stable/RC updates. */
 export const HOURLY_RELEASE_REPO = 'stablyai/orca-hourly'
 export const ADHOC_RELEASE_REPO = 'stablyai/orca-adhoc'
-export const MAIN_RELEASE_REPO = 'stablyai/orca'
+export const MAIN_RELEASE_REPO = 'Som2233/orca'
+
+const CUSTOM_RELEASE_VERSION = /^\d+\.\d+\.\d+-custom\.\d+$/
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+const ESCAPED_MAIN_RELEASE_REPO = escapeRegExp(MAIN_RELEASE_REPO)
+
+export const MAIN_RELEASES_BASE_URL = `https://github.com/${MAIN_RELEASE_REPO}/releases`
+export const MAIN_RELEASES_LATEST_URL = `${MAIN_RELEASES_BASE_URL}/latest`
+export const MAIN_RELEASES_LATEST_DOWNLOAD_URL = `${MAIN_RELEASES_LATEST_URL}/download`
+export const MAIN_RELEASES_DOWNLOAD_BASE_URL = `${MAIN_RELEASES_BASE_URL}/download`
+export const MAIN_RELEASES_ATOM_FEED_URL = `${MAIN_RELEASES_BASE_URL}.atom`
+export const MAIN_RELEASE_TAG_HREF_RE = new RegExp(
+  `href="https://github\\.com/${ESCAPED_MAIN_RELEASE_REPO}/releases/tag/([^"]+)"`
+)
+export const MAIN_RELEASE_TAG_PATH_RE = new RegExp(
+  `^/${ESCAPED_MAIN_RELEASE_REPO}/releases/tag/([^/]+)$`
+)
+export const MAIN_RELEASE_DOWNLOAD_URL_PREFIX_RE = new RegExp(
+  `^https://github\\.com/${ESCAPED_MAIN_RELEASE_REPO}/releases/download/`,
+  'i'
+)
 
 /** The dev channels, each published to its own repo rather than the main one. */
 const DEDICATED_REPO_CHANNELS = ['hourly', 'adhoc'] as const
@@ -130,6 +154,10 @@ export function isHourlyVersion(version: string): boolean {
 
 export function isAdhocVersion(version: string): boolean {
   return ADHOC_VERSION.test(normalizeTagToVersion(version))
+}
+
+export function isCustomReleaseVersion(version: string): boolean {
+  return CUSTOM_RELEASE_VERSION.test(normalizeTagToVersion(version))
 }
 
 export function parseHourlyVersionStamp(version: string): Date | null {

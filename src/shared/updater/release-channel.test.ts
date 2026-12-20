@@ -1,13 +1,23 @@
 import { describe, expect, it } from 'vitest'
 import {
+  MAIN_RELEASES_ATOM_FEED_URL,
+  MAIN_RELEASES_BASE_URL,
+  MAIN_RELEASES_DOWNLOAD_BASE_URL,
+  MAIN_RELEASES_LATEST_DOWNLOAD_URL,
+  MAIN_RELEASES_LATEST_URL,
+  MAIN_RELEASE_DOWNLOAD_URL_PREFIX_RE,
   MAIN_RELEASE_REPO,
+  MAIN_RELEASE_TAG_HREF_RE,
+  MAIN_RELEASE_TAG_PATH_RE,
   WINDOWS_ARM64_UPDATE_CHANNEL,
   WINDOWS_X64_UPDATE_CHANNEL,
+  getReleaseNotesUrlForVersion,
   getReleaseRepoForChannel,
   getUpdateManifestNamesForPlatform,
   getVersionChannel,
   hasDedicatedReleaseRepo,
   hasInstallableArtifactForPlatform,
+  isCustomReleaseVersion,
   isReleaseChannel,
   parseDevBuildStamp
 } from './release-channel'
@@ -78,5 +88,62 @@ describe('Windows bridge update manifests', () => {
     ).toBe(true)
     expect(hasInstallableArtifactForPlatform('win32', ['latest.yml'], 'x64', 'hourly')).toBe(true)
     expect(hasInstallableArtifactForPlatform('win32', ['latest.yml'], 'x64', 'adhoc')).toBe(true)
+  })
+})
+
+describe('custom release source centralization', () => {
+  it('points all main release URLs and matchers to Som2233/orca', () => {
+    expect(MAIN_RELEASE_REPO).toBe('Som2233/orca')
+    expect(MAIN_RELEASES_BASE_URL).toBe('https://github.com/Som2233/orca/releases')
+    expect(MAIN_RELEASES_LATEST_URL).toBe('https://github.com/Som2233/orca/releases/latest')
+    expect(MAIN_RELEASES_LATEST_DOWNLOAD_URL).toBe(
+      'https://github.com/Som2233/orca/releases/latest/download'
+    )
+    expect(MAIN_RELEASES_DOWNLOAD_BASE_URL).toBe(
+      'https://github.com/Som2233/orca/releases/download'
+    )
+    expect(MAIN_RELEASES_ATOM_FEED_URL).toBe('https://github.com/Som2233/orca/releases.atom')
+    expect(getReleaseNotesUrlForVersion('1.4.315-custom.1')).toBe(
+      'https://github.com/Som2233/orca/releases/tag/v1.4.315-custom.1'
+    )
+    expect(getReleaseNotesUrlForVersion(null)).toBe('https://github.com/Som2233/orca/releases')
+
+    expect(
+      '<link href="https://github.com/Som2233/orca/releases/tag/v1.4.315-custom.1"/>'.match(
+        MAIN_RELEASE_TAG_HREF_RE
+      )?.[1]
+    ).toBe('v1.4.315-custom.1')
+    expect(
+      '<link href="https://github.com/stablyai/orca/releases/tag/v1.4.315"/>'.match(
+        MAIN_RELEASE_TAG_HREF_RE
+      )
+    ).toBeNull()
+    expect(
+      '/Som2233/orca/releases/tag/v1.4.315-custom.2'.match(MAIN_RELEASE_TAG_PATH_RE)?.[1]
+    ).toBe('v1.4.315-custom.2')
+    expect('/stablyai/orca/releases/tag/v1.4.315'.match(MAIN_RELEASE_TAG_PATH_RE)).toBeNull()
+    expect(
+      MAIN_RELEASE_DOWNLOAD_URL_PREFIX_RE.test(
+        'https://github.com/Som2233/orca/releases/download/v1.4.315-custom.1/orca-windows-setup.exe'
+      )
+    ).toBe(true)
+    expect(
+      MAIN_RELEASE_DOWNLOAD_URL_PREFIX_RE.test(
+        'https://github.com/stablyai/orca/releases/download/v1.4.315/orca-windows-setup.exe'
+      )
+    ).toBe(false)
+  })
+
+  it('recognizes only strict -custom.<n> versions as custom releases', () => {
+    expect(isCustomReleaseVersion('1.4.315-custom.1')).toBe(true)
+    expect(isCustomReleaseVersion('v1.4.315-custom.12')).toBe(true)
+    expect(isCustomReleaseVersion('1.4.315')).toBe(false)
+    expect(isCustomReleaseVersion('1.4.315-rc.1')).toBe(false)
+    expect(isCustomReleaseVersion('1.4.315-alpha.1')).toBe(false)
+    expect(isCustomReleaseVersion('1.4.315-beta.1')).toBe(false)
+    expect(isCustomReleaseVersion('1.4.315-hourly.202612110100')).toBe(false)
+    expect(isCustomReleaseVersion('1.4.315-adhoc.20261211010000')).toBe(false)
+    expect(isCustomReleaseVersion('1.4.315+custom.1')).toBe(false)
+    expect(isCustomReleaseVersion('1.4.315-custom.1-rc.1')).toBe(false)
   })
 })

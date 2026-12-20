@@ -1,5 +1,10 @@
 import { PROTOCOL_VERSION } from '../../daemon/protocol/daemon-protocol-version'
-import { normalizeTagToVersion } from '../../../shared/updater/release-channel'
+import {
+  isCustomReleaseVersion,
+  MAIN_RELEASES_LATEST_URL,
+  MAIN_RELEASE_TAG_PATH_RE,
+  normalizeTagToVersion
+} from '../../../shared/updater/release-channel'
 import { compareVersions, isPrereleaseVersion, isValidVersion } from './updater-fallback'
 import {
   getPlatformManifestStatus,
@@ -9,7 +14,6 @@ import {
 import { raceWithAbort } from './updater-release-delay'
 import { isHeldForDaemonProtocol } from './updater-daemon-protocol-hold'
 
-const LATEST_RELEASE_URL = 'https://github.com/stablyai/orca/releases/latest'
 let inFlightLatestReleaseTag: Promise<string | null> | null = null
 
 async function resolveLatestStableTagName(signal?: AbortSignal): Promise<string | null> {
@@ -23,18 +27,21 @@ async function resolveLatestStableTagName(signal?: AbortSignal): Promise<string 
   const load = (async (): Promise<string | null> => {
     try {
       // Resolve only the release-page redirect; installer redirects continue on to signed storage URLs.
-      const response = await requestReleaseHead(LATEST_RELEASE_URL, 'manual')
+      const response = await requestReleaseHead(MAIN_RELEASES_LATEST_URL, 'manual')
       if (!response?.redirectUrl || response.statusCode < 300 || response.statusCode >= 400) {
         return null
       }
-      const target = new URL(response.redirectUrl, LATEST_RELEASE_URL)
-      const match = target.pathname.match(/^\/stablyai\/orca\/releases\/tag\/([^/]+)$/)
+      const target = new URL(response.redirectUrl, MAIN_RELEASES_LATEST_URL)
+      const match = target.pathname.match(MAIN_RELEASE_TAG_PATH_RE)
       if (target.origin !== 'https://github.com' || !match) {
         return null
       }
       const tag = decodeURIComponent(match[1])
       const version = normalizeTagToVersion(tag)
-      return !isValidVersion(version) || isPrereleaseVersion(version) ? null : tag
+      return !isValidVersion(version) ||
+        (isPrereleaseVersion(version) && !isCustomReleaseVersion(version))
+        ? null
+        : tag
     } catch {
       return null
     }
