@@ -1,4 +1,5 @@
-import { compareVersions, isPrereleaseVersion } from './updater-fallback'
+import { isNonCustomPrereleaseVersion } from '../../../shared/updater/release-channel'
+import { compareVersions } from './updater-fallback'
 import { fetchReleaseFeedTags } from './updater-release-feed-fetch'
 import { getPlatformManifestStatus, type PlatformManifestStatus } from './updater-release-readiness'
 import { PROTOCOL_VERSION } from '../../daemon/protocol/daemon-protocol-version'
@@ -222,7 +223,7 @@ function selectChannelCandidates(
   }
   return includePrerelease
     ? tags.filter(({ tag }) => !isPerfPrereleaseTag(tag))
-    : tags.filter(({ version }) => !isPrereleaseVersion(version))
+    : tags.filter(({ version }) => !isNonCustomPrereleaseVersion(version))
 }
 
 async function resolveNewerReleaseTags(

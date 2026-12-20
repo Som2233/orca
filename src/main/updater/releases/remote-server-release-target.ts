@@ -1,9 +1,10 @@
 import {
   getVersionChannel,
   hasDedicatedReleaseRepo,
+  isNonCustomPrereleaseVersion,
   normalizeTagToVersion
 } from '../../../shared/updater/release-channel'
-import { compareVersions, isPrereleaseVersion, isValidVersion } from './updater-fallback'
+import { compareVersions, isValidVersion } from './updater-fallback'
 import { isPerfPrereleaseTag } from './updater-prerelease-feed'
 import { isTagOldEnoughForDelay, validatePinnedInstallPolicy } from './updater-pinned-remote-target'
 import { probeRemoteServerTagReadiness } from './updater-release-readiness'
@@ -60,7 +61,8 @@ export async function validateRemoteServerReleaseTarget(
   // A perf selection drops the member delay, so like the resolver's perf filter it admits only perf builds.
   const channelAllowed = isPerfPrereleaseTag(tag)
     ? selection.isPerfCheck
-    : !selection.isPerfCheck && (!isPrereleaseVersion(version) || selection.includePrerelease)
+    : !selection.isPerfCheck &&
+      (!isNonCustomPrereleaseVersion(version) || selection.includePrerelease)
   if (
     !channelAllowed ||
     (managesUpdates(effectiveTeam) &&

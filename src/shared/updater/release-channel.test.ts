@@ -18,6 +18,7 @@ import {
   hasDedicatedReleaseRepo,
   hasInstallableArtifactForPlatform,
   isCustomReleaseVersion,
+  isNonCustomPrereleaseVersion,
   isReleaseChannel,
   parseDevBuildStamp
 } from './release-channel'
@@ -134,16 +135,34 @@ describe('custom release source centralization', () => {
     ).toBe(false)
   })
 
-  it('recognizes only strict -custom.<n> versions as custom releases', () => {
-    expect(isCustomReleaseVersion('1.4.315-custom.1')).toBe(true)
-    expect(isCustomReleaseVersion('v1.4.315-custom.12')).toBe(true)
+  it('recognizes only strict -custom.<n> versions without leading zeros as stable custom releases', () => {
+    for (const valid of ['1.4.315-custom.1', 'v1.4.315-custom.10', '0.0.1-custom.1']) {
+      expect(isCustomReleaseVersion(valid)).toBe(true)
+      expect(isNonCustomPrereleaseVersion(valid)).toBe(false)
+      expect(getVersionChannel(valid)).toBe('stable')
+    }
+
     expect(isCustomReleaseVersion('1.4.315')).toBe(false)
-    expect(isCustomReleaseVersion('1.4.315-rc.1')).toBe(false)
-    expect(isCustomReleaseVersion('1.4.315-alpha.1')).toBe(false)
-    expect(isCustomReleaseVersion('1.4.315-beta.1')).toBe(false)
-    expect(isCustomReleaseVersion('1.4.315-hourly.202612110100')).toBe(false)
-    expect(isCustomReleaseVersion('1.4.315-adhoc.20261211010000')).toBe(false)
+    expect(isNonCustomPrereleaseVersion('1.4.315')).toBe(false)
+    expect(getVersionChannel('1.4.315')).toBe('stable')
+
+    for (const rejected of [
+      '1.4.315-rc.1',
+      '1.4.315-alpha.1',
+      '1.4.315-beta.1',
+      '1.4.315-hourly.202612110100',
+      '1.4.315-adhoc.20261211010000',
+      '1.4.315-custom.0',
+      '1.4.315-custom.01',
+      '01.4.315-custom.1',
+      '1.04.315-custom.1',
+      '1.4.0315-custom.1',
+      '1.4.315-custom.1-rc.1'
+    ]) {
+      expect(isCustomReleaseVersion(rejected)).toBe(false)
+      expect(isNonCustomPrereleaseVersion(rejected)).toBe(true)
+    }
+
     expect(isCustomReleaseVersion('1.4.315+custom.1')).toBe(false)
-    expect(isCustomReleaseVersion('1.4.315-custom.1-rc.1')).toBe(false)
   })
 })

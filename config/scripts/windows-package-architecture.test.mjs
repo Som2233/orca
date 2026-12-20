@@ -135,13 +135,39 @@ describe('Windows package architecture', () => {
     expect(upstreamConfig.win.verifyUpdateCodeSignature).toBeUndefined()
   })
 
-  it('fails fast on invalid ORCA_CUSTOM_BUILD_VERSION or conflicting dev channel flags', () => {
+  it('fails fast on missing/invalid ORCA_CUSTOM_BUILD_VERSION or conflicting dev channel flags', () => {
+    expect(() =>
+      loadBuilderConfigWithEnv({
+        ORCA_CUSTOM_RELEASE: '1'
+      })
+    ).toThrow(/ORCA_CUSTOM_RELEASE=1 requires ORCA_CUSTOM_BUILD_VERSION/)
+
+    expect(() =>
+      loadBuilderConfigWithEnv({
+        ORCA_CUSTOM_RELEASE: '1',
+        ORCA_CUSTOM_BUILD_VERSION: '   '
+      })
+    ).toThrow(/ORCA_CUSTOM_RELEASE=1 requires ORCA_CUSTOM_BUILD_VERSION/)
+
+    for (const validVersion of ['1.4.315-custom.1', '1.4.315-custom.10', '0.0.1-custom.1']) {
+      const cfg = loadBuilderConfigWithEnv({
+        ORCA_CUSTOM_RELEASE: '1',
+        ORCA_CUSTOM_BUILD_VERSION: validVersion
+      })
+      expect(cfg.extraMetadata.version).toBe(validVersion)
+    }
+
     for (const invalidVersion of [
       '1.4.315+custom.1',
       '1.4.315.1',
       '1.4.315-rc.1',
       'v1.4.315-custom.1',
-      '1.4.315-custom.'
+      '1.4.315-custom.',
+      '1.4.315-custom.0',
+      '1.4.315-custom.01',
+      '01.4.315-custom.1',
+      '1.04.315-custom.1',
+      '1.4.0315-custom.1'
     ]) {
       expect(() =>
         loadBuilderConfigWithEnv({

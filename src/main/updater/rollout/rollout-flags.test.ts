@@ -100,7 +100,10 @@ describe('mac-menu-bar-helper rollout', () => {
     const resolve = (config: ReturnType<typeof flags>, appVersion: string) =>
       resolveRolloutFlag('mac-menu-bar-helper', { config, appVersion, installId: 'install' })
     expect(resolve(null, '1.4.290')).toBe(false)
+    expect(resolve(null, '1.4.315-custom.1')).toBe(false)
     expect(resolve(null, '1.4.290-rc.3')).toBe(true)
+    expect(resolve(null, '1.4.315-alpha.1')).toBe(true)
+    expect(resolve(null, '1.4.315-custom.01')).toBe(true)
     expect(resolve(flags({ state: 'off' }), '1.4.290-rc.3')).toBe(false)
     expect(resolve(flags({ state: 'on', maxVersion: '1.4.289' }), '1.4.290')).toBe(false)
     expect(resolve(flags({ state: 'on' }), '1.4.290')).toBe(true)

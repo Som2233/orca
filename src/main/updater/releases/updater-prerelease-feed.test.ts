@@ -54,4 +54,34 @@ describe('fetchNewerReleaseTagsWithReadiness publishing window', () => {
     ])
     await expect(resolve('1.4.313')).resolves.toMatchObject({ state: 'no-newer' })
   })
+
+  it('admits -custom.<n> releases on the stable Atom channel while filtering other prereleases', async () => {
+    serveFeed([
+      { tag: 'v1.4.316-rc.1', updated: '2026-12-18T19:00:00Z' },
+      { tag: 'v1.4.316-alpha.1', updated: '2026-12-18T18:30:00Z' },
+      { tag: 'v1.4.316-beta.1', updated: '2026-12-18T18:00:00Z' },
+      { tag: 'v1.4.316-hourly.202612181700', updated: '2026-12-18T17:00:00Z' },
+      { tag: 'v1.4.316-adhoc.20261218160000', updated: '2026-12-18T16:00:00Z' },
+      { tag: 'v1.4.316-custom.01', updated: '2026-12-18T15:30:00Z' },
+      { tag: 'v1.4.315-custom.2', updated: '2026-12-18T15:00:00Z' }
+    ])
+    const readyProbe = async () => ({
+      readiness: 'ready' as const,
+      daemonProtocolVersion: null
+    })
+    await expect(
+      fetchNewerReleaseTagsWithReadiness('1.4.314', 1, {
+        includePrerelease: false,
+        now: NOW,
+        probeManifestStatus: readyProbe
+      })
+    ).resolves.toMatchObject({ state: 'ready', tags: ['v1.4.315-custom.2'] })
+    await expect(
+      fetchNewerReleaseTagsWithReadiness('1.4.315-custom.1', 1, {
+        includePrerelease: false,
+        now: NOW,
+        probeManifestStatus: readyProbe
+      })
+    ).resolves.toMatchObject({ state: 'ready', tags: ['v1.4.315-custom.2'] })
+  })
 })

@@ -164,14 +164,19 @@ if (isCustomRelease && isWinDevChannel) {
     'ORCA_CUSTOM_RELEASE=1 cannot be combined with ORCA_WIN_HOURLY=1 or ORCA_WIN_ADHOC=1'
   )
 }
-const CUSTOM_RELEASE_VERSION_RE = /^\d+\.\d+\.\d+-custom\.\d+$/
+const CUSTOM_RELEASE_VERSION_RE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-custom\.[1-9]\d*$/
 const rawCustomBuildVersion = process.env.ORCA_CUSTOM_BUILD_VERSION?.trim()
-if (rawCustomBuildVersion && !CUSTOM_RELEASE_VERSION_RE.test(rawCustomBuildVersion)) {
+if (isCustomRelease && !rawCustomBuildVersion) {
   throw new Error(
-    `Invalid ORCA_CUSTOM_BUILD_VERSION "${rawCustomBuildVersion}"; expected <major>.<minor>.<patch>-custom.<n>`
+    'ORCA_CUSTOM_RELEASE=1 requires ORCA_CUSTOM_BUILD_VERSION (<major>.<minor>.<patch>-custom.<n>)'
   )
 }
-const customBuildVersion = isCustomRelease ? rawCustomBuildVersion || undefined : undefined
+if (rawCustomBuildVersion && !CUSTOM_RELEASE_VERSION_RE.test(rawCustomBuildVersion)) {
+  throw new Error(
+    `Invalid ORCA_CUSTOM_BUILD_VERSION "${rawCustomBuildVersion}"; expected <major>.<minor>.<patch>-custom.<n> without leading zeros`
+  )
+}
+const customBuildVersion = isCustomRelease ? rawCustomBuildVersion : undefined
 const isUnsignedWinBuild = isWinDevChannel || isCustomRelease
 const isLinuxHourly = process.env.ORCA_LINUX_HOURLY === '1'
 const isLinuxAdhoc = process.env.ORCA_LINUX_ADHOC === '1'

@@ -48,8 +48,8 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          if [[ ! "$CUSTOM_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-custom\.[0-9]+$ ]]; then
-            echo "::error::Invalid version '$CUSTOM_VERSION'; expected <major>.<minor>.<patch>-custom.<n>."
+          if [[ ! "$CUSTOM_VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-custom\.[1-9][0-9]*$ ]]; then
+            echo "::error::Invalid version '$CUSTOM_VERSION'; expected <major>.<minor>.<patch>-custom.<n> without leading zeros."
             exit 1
           fi
           TAG="v$CUSTOM_VERSION"
@@ -93,6 +93,29 @@ jobs:
           node-version-file: package.json
           package-manager-cache: false
 
+      - name: Verify custom version exceeds baseline package.json
+        shell: bash
+        env:
+          CUSTOM_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          node --input-type=module -e "
+            import { assertVersionGreaterThanBaseline, readBaselinePackageVersion } from './config/scripts/release/custom-win-publish.mjs';
+            const baseline = readBaselinePackageVersion('package.json');
+            const target = assertVersionGreaterThanBaseline(process.env.CUSTOM_VERSION, baseline);
+            console.log('Baseline version check passed:', target, '>', baseline);
+          "
+
+      - name: Ensure Rust toolchain for Windows native helpers
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v cargo >/dev/null 2>&1; then
+            rustup toolchain install stable --profile minimal
+            rustup default stable
+          fi
+          cargo --version
+
       - name: Resolve electron-builder download versions
         id: eb-versions
         shell: bash
@@ -115,7 +138,7 @@ jobs:
       - name: Install dependencies
         uses: nick-fields/retry@v4
         with:
-          timeout_minutes: 10
+          timeout_minutes: 15
           max_attempts: 3
           retry_wait_seconds: 30
           command: pnpm install --frozen-lockfile

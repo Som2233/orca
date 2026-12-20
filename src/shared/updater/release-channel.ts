@@ -1,4 +1,8 @@
-import { compareAppVersions, isValidAppVersion } from '../app-lifecycle/identity/app-version'
+import {
+  compareAppVersions,
+  isPrereleaseAppVersion,
+  isValidAppVersion
+} from '../app-lifecycle/identity/app-version'
 
 export type ReleaseChannel = 'stable' | 'rc' | 'hourly' | 'adhoc'
 
@@ -16,7 +20,7 @@ export const HOURLY_RELEASE_REPO = 'stablyai/orca-hourly'
 export const ADHOC_RELEASE_REPO = 'stablyai/orca-adhoc'
 export const MAIN_RELEASE_REPO = 'Som2233/orca'
 
-const CUSTOM_RELEASE_VERSION = /^\d+\.\d+\.\d+-custom\.\d+$/
+const CUSTOM_RELEASE_VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-custom\.[1-9]\d*$/
 
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -160,6 +164,11 @@ export function isCustomReleaseVersion(version: string): boolean {
   return CUSTOM_RELEASE_VERSION.test(normalizeTagToVersion(version))
 }
 
+export function isNonCustomPrereleaseVersion(version: string): boolean {
+  const normalized = normalizeTagToVersion(version)
+  return isPrereleaseAppVersion(normalized) && !isCustomReleaseVersion(normalized)
+}
+
 export function parseHourlyVersionStamp(version: string): Date | null {
   return parseStampedVersion(version, HOURLY_VERSION)
 }
@@ -183,6 +192,9 @@ export function getVersionChannel(version: string): ReleaseChannel | null {
   }
   if (isAdhocVersion(normalized)) {
     return 'adhoc'
+  }
+  if (isCustomReleaseVersion(normalized)) {
+    return 'stable'
   }
   // Why the dev channels are tested first: they are prereleases too, so this
   // catch-all would otherwise file every one of them under rc.

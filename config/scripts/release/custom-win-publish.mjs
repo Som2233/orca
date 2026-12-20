@@ -1,15 +1,21 @@
 #!/usr/bin/env node
 
 import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { copyFileSync, existsSync, readFileSync, statSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { resolvePnpmCliInvocation } from '../tool-invocation/pnpm-cli-invocation.mjs'
 
-export const CUSTOM_RELEASE_VERSION_RE = /^\d+\.\d+\.\d+-custom\.\d+$/
+export const CUSTOM_RELEASE_VERSION_RE =
+  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-custom\.[1-9]\d*$/
 export const DEFAULT_CUSTOM_RELEASE_REPO = 'Som2233/orca'
 export const DEFAULT_DIST_DIR = 'dist'
+export const DEFAULT_PACKAGE_JSON_PATH = resolve(import.meta.dirname, '../../../package.json')
 const REPO_SLUG_RE = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/
+const TARGET_REF_RE = /^[0-9A-Za-z._/-]+$/
+const SEMVER_RE =
+  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/
 
 export function isValidCustomReleaseVersion(version) {
   return typeof version === 'string' && CUSTOM_RELEASE_VERSION_RE.test(version.trim())
@@ -18,10 +24,105 @@ export function isValidCustomReleaseVersion(version) {
 export function assertValidCustomReleaseVersion(version) {
   if (typeof version !== 'string' || !CUSTOM_RELEASE_VERSION_RE.test(version.trim())) {
     throw new Error(
-      `Invalid custom release version "${String(version ?? '')}"; expected <major>.<minor>.<patch>-custom.<n>`
+      `Invalid custom release version "${String(version ?? '')}"; expected <major>.<minor>.<patch>-custom.<n> without leading zeros`
     )
   }
   return version.trim()
+}
+
+export function parseSemver(version) {
+  if (typeof version !== 'string') {
+    throw new Error(`Invalid SemVer "${String(version ?? '')}"`)
+  }
+  const match = SEMVER_RE.exec(version.trim())
+  if (!match) {
+    throw new Error(`Invalid SemVer "${version}"`)
+  }
+  return {
+    major: BigInt(match[1]),
+    minor: BigInt(match[2]),
+    patch: BigInt(match[3]),
+    prerelease: match[4] ? match[4].split('.') : []
+  }
+}
+
+function compareSemverIdentifier(left, right) {
+  const leftNumeric = /^(0|[1-9]\d*)$/.test(left)
+  const rightNumeric = /^(0|[1-9]\d*)$/.test(right)
+  if (leftNumeric && rightNumeric) {
+    const a = BigInt(left)
+    const b = BigInt(right)
+    return a < b ? -1 : a > b ? 1 : 0
+  }
+  if (leftNumeric) {
+    return -1
+  }
+  if (rightNumeric) {
+    return 1
+  }
+  return left < right ? -1 : left > right ? 1 : 0
+}
+
+export function compareSemver(left, right) {
+  const a = parseSemver(left)
+  const b = parseSemver(right)
+  for (const field of ['major', 'minor', 'patch']) {
+    if (a[field] !== b[field]) {
+      return a[field] < b[field] ? -1 : 1
+    }
+  }
+  if (a.prerelease.length === 0 && b.prerelease.length === 0) {
+    return 0
+  }
+  if (a.prerelease.length === 0) {
+    return 1
+  }
+  if (b.prerelease.length === 0) {
+    return -1
+  }
+  const length = Math.max(a.prerelease.length, b.prerelease.length)
+  for (let index = 0; index < length; index += 1) {
+    const leftId = a.prerelease[index]
+    const rightId = b.prerelease[index]
+    if (leftId === undefined) {
+      return -1
+    }
+    if (rightId === undefined) {
+      return 1
+    }
+    const cmp = compareSemverIdentifier(leftId, rightId)
+    if (cmp !== 0) {
+      return cmp
+    }
+  }
+  return 0
+}
+
+export function readBaselinePackageVersion(packageJsonPath = DEFAULT_PACKAGE_JSON_PATH) {
+  const pkg = JSON.parse(readFileSync(packageJsonPath, 'utf8'))
+  if (typeof pkg.version !== 'string' || !pkg.version.trim()) {
+    throw new Error(`Missing version field in ${packageJsonPath}`)
+  }
+  return pkg.version.trim()
+}
+
+export function assertVersionGreaterThanBaseline(version, baselineVersion) {
+  const validated = assertValidCustomReleaseVersion(version)
+  if (compareSemver(validated, baselineVersion) <= 0) {
+    throw new Error(
+      `Custom release version "${validated}" must be strictly greater than baseline package.json version "${baselineVersion}" (in SemVer, X.Y.Z-custom.N < X.Y.Z)`
+    )
+  }
+  return validated
+}
+
+export function assertValidTargetRef(target) {
+  if (typeof target !== 'string' || !TARGET_REF_RE.test(target) || target.startsWith('-')) {
+    throw new Error(
+      `Invalid --target "${String(target ?? '')}"; must match ^[0-9A-Za-z._/-]+$ and not start with "-"`
+    )
+  }
+  return target
 }
 
 function unquoteYamlScalar(rawValue) {
@@ -40,18 +141,44 @@ export function parseWindowsUpdateManifest(manifestText) {
     throw new Error('Windows update manifest (latest.yml) is empty')
   }
   const fields = {}
+  const firstFile = {}
+  let inFiles = false
+  let fileEntryCount = 0
   const normalizedText = manifestText.replace(/^\uFEFF/, '')
   for (const rawLine of normalizedText.split(/\r?\n/)) {
-    if (!rawLine || /^\s/.test(rawLine) || rawLine.startsWith('#')) {
+    if (!rawLine || rawLine.startsWith('#')) {
       continue
     }
-    const match = /^([A-Za-z0-9_-]+):\s*(.*)$/.exec(rawLine)
-    if (!match) {
+    if (!/^\s/.test(rawLine)) {
+      const topMatch = /^([A-Za-z0-9_-]+):\s*(.*)$/.exec(rawLine)
+      inFiles = topMatch?.[1] === 'files'
+      if (
+        topMatch &&
+        (topMatch[1] === 'version' || topMatch[1] === 'path' || topMatch[1] === 'sha512')
+      ) {
+        fields[topMatch[1]] = unquoteYamlScalar(topMatch[2])
+      }
       continue
     }
-    const [, key, rawValue] = match
-    if (key === 'version' || key === 'path' || key === 'sha512') {
-      fields[key] = unquoteYamlScalar(rawValue)
+    if (!inFiles) {
+      continue
+    }
+    const itemMatch = /^\s*-\s*(.*)$/.exec(rawLine)
+    if (itemMatch) {
+      fileEntryCount += 1
+      if (fileEntryCount === 1 && itemMatch[1]) {
+        const inlineField = /^([A-Za-z0-9_-]+):\s*(.*)$/.exec(itemMatch[1])
+        if (inlineField && (inlineField[1] === 'url' || inlineField[1] === 'sha512')) {
+          firstFile[inlineField[1]] = unquoteYamlScalar(inlineField[2])
+        }
+      }
+      continue
+    }
+    if (fileEntryCount === 1) {
+      const nestedField = /^\s+([A-Za-z0-9_-]+):\s*(.*)$/.exec(rawLine)
+      if (nestedField && (nestedField[1] === 'url' || nestedField[1] === 'sha512')) {
+        firstFile[nestedField[1]] = unquoteYamlScalar(nestedField[2])
+      }
     }
   }
   if (!fields.version) {
@@ -63,16 +190,34 @@ export function parseWindowsUpdateManifest(manifestText) {
   if (!fields.sha512) {
     throw new Error('Windows update manifest (latest.yml) is missing top-level "sha512"')
   }
+  if (!firstFile.url) {
+    throw new Error('Windows update manifest (latest.yml) is missing "files[0].url"')
+  }
+  if (firstFile.url !== fields.path) {
+    throw new Error(
+      `latest.yml files[0].url mismatch: expected "${fields.path}", found "${firstFile.url}"`
+    )
+  }
+  if (firstFile.sha512 && firstFile.sha512 !== fields.sha512) {
+    throw new Error('latest.yml files[0].sha512 does not match top-level "sha512"')
+  }
   return {
     version: fields.version,
     path: fields.path,
-    sha512: fields.sha512
+    sha512: fields.sha512,
+    firstFileUrl: firstFile.url,
+    ...(firstFile.sha512 ? { firstFileSha512: firstFile.sha512 } : {})
   }
+}
+
+export function computeFileSha512Base64(filePath) {
+  return createHash('sha512').update(readFileSync(filePath)).digest('base64')
 }
 
 function assertSafeInstallerFilename(installerName) {
   if (
     !installerName ||
+    /\s/.test(installerName) ||
     installerName.includes('/') ||
     installerName.includes('\\') ||
     installerName.includes('..') ||
@@ -80,7 +225,7 @@ function assertSafeInstallerFilename(installerName) {
     !/\.exe$/i.test(installerName)
   ) {
     throw new Error(
-      `Invalid installer filename "${installerName}" in latest.yml; expected a plain .exe filename`
+      `Invalid installer filename "${installerName}" in latest.yml; expected a plain .exe filename without whitespace`
     )
   }
 }
@@ -126,11 +271,19 @@ export function prepareAndVerifyCustomWinAssets({ distDir = DEFAULT_DIST_DIR, ex
     return { name, path: filePath, size }
   })
 
+  const installerPath = join(resolvedDistDir, manifest.path)
+  const actualSha512 = computeFileSha512Base64(installerPath)
+  if (actualSha512 !== manifest.sha512) {
+    throw new Error(
+      `Installer SHA-512 mismatch for ${manifest.path}: manifest declares "${manifest.sha512}", actual file hash is "${actualSha512}"`
+    )
+  }
+
   return {
     tag: `v${version}`,
     version,
     installerName: manifest.path,
-    sha512: manifest.sha512,
+    sha512: actualSha512,
     assets
   }
 }
@@ -158,10 +311,11 @@ export function buildGhReleaseCreateArgs({
     repo,
     '--title',
     `Orca ${tag}`,
+    '--latest',
     '--generate-notes'
   ]
-  if (target) {
-    args.push('--target', target)
+  if (target !== undefined) {
+    args.push('--target', assertValidTargetRef(target))
   }
   return args
 }
@@ -183,7 +337,7 @@ export function parseArgs(argv) {
         return arg.slice(equalsIndex + 1)
       }
       const next = argv[index + 1]
-      if (next === undefined || next.startsWith('--')) {
+      if (next === undefined) {
         throw new Error(`Missing value for ${flagName}`)
       }
       index += 1
@@ -203,7 +357,7 @@ export function parseArgs(argv) {
     } else if (arg === '--repo' || arg.startsWith('--repo=')) {
       repo = readValue('--repo')
     } else if (arg === '--target' || arg.startsWith('--target=')) {
-      target = readValue('--target')
+      target = assertValidTargetRef(readValue('--target'))
     } else {
       throw new Error(`Unknown argument: ${arg}`)
     }
@@ -227,7 +381,7 @@ export function parseArgs(argv) {
     skipBuild,
     distDir,
     repo,
-    ...(target ? { target } : {})
+    ...(target !== undefined ? { target } : {})
   }
 }
 
@@ -264,8 +418,13 @@ export function runCustomWinBuild({ version, cwd = process.cwd(), env = process.
   )
 }
 
-export function main(argv = process.argv.slice(2)) {
+export function main(
+  argv = process.argv.slice(2),
+  { packageJsonPath = DEFAULT_PACKAGE_JSON_PATH } = {}
+) {
   const options = parseArgs(argv)
+  const baselineVersion = readBaselinePackageVersion(packageJsonPath)
+  assertVersionGreaterThanBaseline(options.version, baselineVersion)
   if (!options.skipBuild) {
     runCustomWinBuild({ version: options.version })
   }

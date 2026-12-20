@@ -7,6 +7,7 @@ import {
   requiredMinimumVersion,
   requiresTeamRelease,
   teamAllowsUpdate,
+  validatePinnedInstallPolicy,
   type TeamUpdateApproval
 } from './updater-release-policy'
 
@@ -160,4 +161,42 @@ it('lets a required minimumVersion update through disableUpdates and keeps lesse
   // The exemption does not bypass the pinned team approval.
   expect(teamAllowsUpdate(policy, null, '1.9.0', '2.0.0', true)).toBe(false)
   expect(teamAllowsUpdate(policy, approval, '1.9.0', '2.0.0', false)).toBe(false)
+})
+
+it('treats -custom.<n> builds as stable in releaseSelectionPolicy and pinned install policy', () => {
+  expect(
+    releaseSelectionPolicy({
+      team: undefined,
+      variant: 'default',
+      version: '1.4.315-custom.1',
+      includePrerelease: false,
+      ignoreDelay: false,
+      getUpdateDelayDays: null
+    }).includePrerelease
+  ).toBe(false)
+
+  expect(
+    releaseSelectionPolicy({
+      team: undefined,
+      variant: 'default',
+      version: '1.4.315-rc.1',
+      includePrerelease: false,
+      ignoreDelay: false,
+      getUpdateDelayDays: null
+    }).includePrerelease
+  ).toBe(true)
+
+  const stableTeam = {
+    teamPolicy: { orgIds: ['org_a'], updateChannel: 'stable' as const },
+    emergencyFloor: null
+  }
+  expect(validatePinnedInstallPolicy('1.4.315-custom.1', '1.4.315-custom.2', stableTeam)).toBe(
+    'allow'
+  )
+  expect(validatePinnedInstallPolicy('1.4.315-custom.1', '1.4.316-rc.1', stableTeam)).toBe(
+    'policy-blocked'
+  )
+  expect(validatePinnedInstallPolicy('1.4.315-custom.1', '1.4.316-custom.01', stableTeam)).toBe(
+    'policy-blocked'
+  )
 })

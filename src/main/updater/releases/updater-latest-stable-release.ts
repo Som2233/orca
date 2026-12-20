@@ -1,11 +1,11 @@
 import { PROTOCOL_VERSION } from '../../daemon/protocol/daemon-protocol-version'
 import {
-  isCustomReleaseVersion,
+  isNonCustomPrereleaseVersion,
   MAIN_RELEASES_LATEST_URL,
   MAIN_RELEASE_TAG_PATH_RE,
   normalizeTagToVersion
 } from '../../../shared/updater/release-channel'
-import { compareVersions, isPrereleaseVersion, isValidVersion } from './updater-fallback'
+import { compareVersions, isValidVersion } from './updater-fallback'
 import {
   getPlatformManifestStatus,
   requestReleaseHead,
@@ -38,10 +38,7 @@ async function resolveLatestStableTagName(signal?: AbortSignal): Promise<string 
       }
       const tag = decodeURIComponent(match[1])
       const version = normalizeTagToVersion(tag)
-      return !isValidVersion(version) ||
-        (isPrereleaseVersion(version) && !isCustomReleaseVersion(version))
-        ? null
-        : tag
+      return !isValidVersion(version) || isNonCustomPrereleaseVersion(version) ? null : tag
     } catch {
       return null
     }

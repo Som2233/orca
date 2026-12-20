@@ -34,7 +34,7 @@ describe('fetchLatestStableReleaseTag custom release fallback', () => {
     netRequestMock.mockReset()
   })
 
-  it.each(['v1.4.315', 'v1.4.315-custom.1', 'v1.4.315-custom.12'])(
+  it.each(['v1.4.315', 'v1.4.315-custom.1', 'v1.4.315-custom.10', 'v0.0.1-custom.1'])(
     'resolves %s from Som2233/orca latest redirect',
     async (tag) => {
       const requestedUrls = stubLatestRedirect(
@@ -55,6 +55,10 @@ describe('fetchLatestStableReleaseTag custom release fallback', () => {
     'v1.4.315-beta.1',
     'v1.4.315-hourly.202612110100',
     'v1.4.315-adhoc.20261211010000',
+    'v1.4.315-custom.0',
+    'v1.4.315-custom.01',
+    'v01.4.315-custom.1',
+    'v1.04.315-custom.1',
     'v1.4.315-custom.1-rc.1'
   ])('still rejects non-custom prerelease tag %s', async (tag) => {
     stubLatestRedirect(`https://github.com/Som2233/orca/releases/tag/${tag}`)
