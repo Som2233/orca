@@ -29,8 +29,7 @@ import { useSharedBotRequests } from '@/runtime/hosts/shared-bot-hosts/shared-bo
 import { useBotGroupDelete } from './use-bot-group-delete'
 import { findBotGroupRoom, type BotGroup } from '../../../../shared/bots/bot-group'
 import { BotSidebarSectionHeader } from './BotSidebarSectionHeader'
-
-import { LazyBotGroupMembersDialog, LazyBotCreationDialog } from './lazy-bot-dialogs'
+import { LazySidebarBotDialogs } from './lazy-bot-dialogs'
 import { summarizeBotPreview } from '../../../../shared/bots/bot-collapsed-preview'
 import { BotSidebarSearchHost } from './BotSidebarSearch'
 import { observeBotActiveLine } from './bot-auto-unfold-memory'
@@ -126,7 +125,6 @@ export function SidebarBotsSectionContent({
     foldersEnabled
   )
   const { entries, arranged, grouped, rows, facts, layout } = list
-  // Only the saved order can be dragged, as for workspaces; pinned entries reorder across all sorts.
   const canReorder = list.manual && !searchOpen
   const draggable = canReorder || (!searchOpen && layout.folders.length > 0)
   const pinnedDraggable = !searchOpen && list.pinnedIdSet.size > 1
@@ -159,13 +157,14 @@ export function SidebarBotsSectionContent({
     listRef,
     canReorder,
     grouped && draggable ? { layout, savedEntries, selectedEntries, clearSelection } : undefined,
-    pinnedDraggable
+    pinnedDraggable,
+    list.primaryEntryKey
   )
   const draggingId = drag.state.draggingGroupId
   const showNoFolder = Boolean(
     draggingId &&
     grouped &&
-    !list.pinnedIdSet.has(draggingId) &&
+    !list.topIdSet.has(draggingId) &&
     drag.draggedKeys.some((key) => grouped.byKey.has(key))
   )
   const listShown = !collapsed && rows.length > 0
@@ -301,32 +300,36 @@ export function SidebarBotsSectionContent({
                         if (entry.kind === 'pin-divider') {
                           return <BotSidebarPinDivider />
                         }
-                        const onPointerDown = (event: React.PointerEvent<HTMLElement>) =>
-                          drag.onHandlePointerDown(event, entry.id)
                         if (entry.kind === 'folder') {
                           return (
                             <BotFolderRow
                               row={entry}
                               permissions={list.permissions}
                               onReview={review}
-                              filtered={entry.folder.keys.some(
-                                (key) => list.savedIds.has(key) && !list.pinnedIdSet.has(key)
-                              )}
+                              filtered={list.isFolderFiltered(entry.folder.keys)}
                               showFilterHint={arranged.length > 0}
                               dragging={draggingId === entry.id}
-                              onPointerDown={canDragFolders ? onPointerDown : undefined}
+                              onPointerDown={
+                                canDragFolders
+                                  ? (e) => drag.onHandlePointerDown(e, entry.id)
+                                  : undefined
+                              }
                             />
                           )
                         }
                         const rowRef = focusRequest?.refFor(entry.id) ?? previewRef
-                        const isPinnedEntry = list.pinnedIdSet.has(entry.id)
-                        const rowDraggable = isPinnedEntry ? pinnedDraggable : draggable
+                        const isPrimaryEntry = entry.id === list.primaryEntryKey
+                        const rowDraggable =
+                          !isPrimaryEntry &&
+                          (list.pinnedIdSet.has(entry.id) ? pinnedDraggable : draggable)
                         const entryDrag =
-                          rowDraggable || (windowDrag && entry.kind === 'bot')
+                          !isPrimaryEntry && (rowDraggable || (windowDrag && entry.kind === 'bot'))
                             ? drag.entryDragFor(entry.id, index)
                             : undefined
                         const rename = renameProps(entry.id)
-                        const folder = !isPinnedEntry ? grouped?.byKey.get(entry.id) : undefined
+                        const folder = list.topIdSet.has(entry.id)
+                          ? undefined
+                          : grouped?.byKey.get(entry.id)
                         const wrap = (child: React.ReactNode) =>
                           folder ? (
                             <div data-bot-parent-folder={folder.id} className="pl-3">
@@ -398,21 +401,15 @@ export function SidebarBotsSectionContent({
             </div>
           </BotsRevealProvider>
         </BotSidebarSearchHost>
-        {creation ? (
-          <LazyBotCreationDialog
-            mode={creation}
-            onClose={() => setCreation(null)}
-            onCreated={onOpenBot}
-            onImport={() => setCreation('import')}
-          />
-        ) : null}
-        {editingGroup ? (
-          <LazyBotGroupMembersDialog
-            group={editingGroup === 'new' ? undefined : editingGroup}
-            availableBots={windowScoped ? bots : undefined}
-            onClose={() => setEditingGroup(null)}
-          />
-        ) : null}
+        <LazySidebarBotDialogs
+          creation={creation}
+          onCloseCreation={() => setCreation(null)}
+          onCreated={onOpenBot}
+          onImport={() => setCreation('import')}
+          editingGroup={editingGroup}
+          availableBots={windowScoped ? bots : undefined}
+          onCloseGroup={() => setEditingGroup(null)}
+        />
       </div>
     </BotFolderProvider>
   )

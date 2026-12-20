@@ -85,6 +85,7 @@ import { cn } from '@/lib/class-names'
 import { useTranslate } from '@/i18n/use-translate'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { isBotPinned } from '../../../../shared/bots/bot-sidebar-pin'
+import { primaryBotEntryKey } from '../../../../shared/bots/bot-primary'
 import type { BotFolder, FolderLayout } from './bot-sidebar-folders'
 
 const folderIcons = {
@@ -211,11 +212,14 @@ export function MoveToBotFolder({ keys }: { keys: readonly string[] }) {
   const menu = useContext(FolderMenuContext)
   const t = useTranslate()
   const pinnedBotIds = useAppStoreKey('pinnedBotIds')
-  if (!menu) {
+  const configuredPrimaryBotId = useAppStoreKey('primaryBotId')
+  const primaryKey = primaryBotEntryKey(configuredPrimaryBotId)
+  const movableKeys = primaryKey ? keys.filter((key) => key !== primaryKey) : keys
+  if (!menu || movableKeys.length === 0) {
     return null
   }
-  const selected = new Set(keys)
-  const anyPinned = keys.some((key) => isBotPinned(pinnedBotIds ?? [], key))
+  const selected = new Set(movableKeys)
+  const anyPinned = movableKeys.some((key) => isBotPinned(pinnedBotIds ?? [], key))
   const inFolder = menu.layout.folders.some((f) => f.keys.some((key) => selected.has(key)))
   return (
     <ContextMenuSub>
@@ -225,12 +229,12 @@ export function MoveToBotFolder({ keys }: { keys: readonly string[] }) {
       </ContextMenuSubTrigger>
       <ContextMenuSubContent className="w-52">
         <div className="scrollbar-sleek max-h-80 overflow-y-auto">
-          <ContextMenuItem onSelect={() => menu.edit({ kind: 'new', keys })}>
+          <ContextMenuItem onSelect={() => menu.edit({ kind: 'new', keys: movableKeys })}>
             <FolderPlus />
             {t('bots.folders.new', 'New folder')}
           </ContextMenuItem>
           {inFolder && (
-            <ContextMenuItem onSelect={() => menu.move(keys, null)}>
+            <ContextMenuItem onSelect={() => menu.move(movableKeys, null)}>
               <FolderMinus />
               {t('bots.folders.none', 'No folder')}
             </ContextMenuItem>
@@ -238,9 +242,13 @@ export function MoveToBotFolder({ keys }: { keys: readonly string[] }) {
           {menu.layout.folders.length > 0 && <ContextMenuSeparator className="mx-0" />}
           {menu.layout.folders.map((f) => {
             const current =
-              !anyPinned && f.keys.filter((key) => selected.has(key)).length === keys.length
+              !anyPinned && f.keys.filter((key) => selected.has(key)).length === movableKeys.length
             return (
-              <ContextMenuItem key={f.id} disabled={current} onSelect={() => menu.move(keys, f.id)}>
+              <ContextMenuItem
+                key={f.id}
+                disabled={current}
+                onSelect={() => menu.move(movableKeys, f.id)}
+              >
                 <FolderGlyph folder={f} />
                 <span className="min-w-0 flex-1 truncate" title={f.name}>
                   {f.name}

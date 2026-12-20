@@ -20,6 +20,7 @@ import {
   isPersonWorkspaceKey
 } from '../../../../shared/workspace/identity/person-workspace-key'
 import { useAppStore } from '@/store'
+import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { toast } from 'sonner'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useBotUpNextUnseen } from '@/lib/bot-up-next-unseen'
@@ -45,6 +46,8 @@ import { revealBotUpNext } from './bot-up-next-reveal'
 import { setBotPurpose } from './bot-purpose-cache'
 import { botSidebarEntryKey } from './bot-sidebar-entry-keys'
 import { BotShareMark, useBotShareLine } from './sharing/BotShareMark'
+import { BotPrimaryBadge } from './BotPrimaryControls'
+import { isBotPrimary } from '../../../../shared/bots/bot-primary'
 import { useSharedBotHostOf } from '@/runtime/hosts/shared-bot-hosts/shared-bot-host-catalog'
 import { BotTeamShareDialogHost } from './team-share/BotTeamShareDialogHost'
 import { useBotPanelSharing } from './team-share/use-bot-panel-sharing'
@@ -97,6 +100,8 @@ export function BotRow({
   const opening = !isMarker && pendingOpen?.hostId === bot.hostId && pendingOpen.botId === bot.id
   // A teammate's agent: its owner's computer runs it, named by the share mark, and only the owner manages it.
   const shared = useSharedBotHostOf(bot.hostId) !== null
+  const configuredPrimaryBotId = useAppStoreKey('primaryBotId')
+  const isPrimary = !shared && isBotPrimary(configuredPrimaryBotId, bot)
   const hostPill = hostLabel && !shared ? <BotRowHostIcon label={hostLabel} /> : null
   // The Bots search matches purposes from what each listed row shows; it never reads SOUL.md.
   const purposeKey = botSidebarEntryKey(bot)
@@ -127,7 +132,14 @@ export function BotRow({
         entryKey={purposeKey}
         avatar={<BotAvatar bot={bot} className="size-8 rounded-md text-sm" />}
         name={bot.name}
-        nameMark={shareLine ? <BotShareMark line={shareLine} /> : null}
+        nameMark={
+          isPrimary || shareLine ? (
+            <span className="inline-flex shrink-0 items-center gap-1">
+              {isPrimary ? <BotPrimaryBadge /> : null}
+              {shareLine ? <BotShareMark line={shareLine} /> : null}
+            </span>
+          ) : null
+        }
         windowBadge={
           isMarker && windowMarkerKey ? (
             <WindowMarkerBadge windowKey={windowMarkerKey} variant="icon" />

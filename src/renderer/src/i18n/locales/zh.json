@@ -29474,6 +29474,7 @@
   },
   "keybindings": {
     "title": {
+      "botPrimaryOpenHome": "打开主 Bot 主对话",
       "worktreePalette": "全局搜索",
       "worktreeNavigateUp": "上一个工作树",
       "worktreeNavigateDown": "下一个工作树",
@@ -31894,7 +31895,16 @@
       "delete": "删除 bot",
       "settings": "Bot 设置…",
       "share": "共享…",
-      "permissionNeeded": "需要权限"
+      "permissionNeeded": "需要权限",
+      "pin": "置顶",
+      "unpin": "取消置顶",
+      "primaryBadge": "主 Bot",
+      "setPrimary": "设为主 Bot",
+      "unsetPrimary": "取消主 Bot"
+    },
+    "primary": {
+      "notFound": "主 Bot 当前不可用。",
+      "hostOffline": "主 Bot 所在主机已离线。"
     },
     "panel": {
       "needYou_other": "{{count}} 个需要你",

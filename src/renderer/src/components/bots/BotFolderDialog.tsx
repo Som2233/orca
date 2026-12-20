@@ -15,6 +15,8 @@ import { ImeInput } from '@/lib/text-input/ime/ime-text-field'
 import { cn } from '@/lib/class-names'
 import { useTranslate } from '@/i18n/use-translate'
 import { appStoreActions } from '@/store/actions'
+import { useAppStoreKey } from '@/store/use-app-store-keys'
+import { primaryBotEntryKey } from '../../../../shared/bots/bot-primary'
 import { BotFolderIconPicker } from './BotFolderIconPicker'
 import { BotFolderIconPopover } from './BotFolderIconPopover'
 import { BARE_HEADING_CLASS } from './new-bot-bare-fields'
@@ -43,6 +45,8 @@ export function BotFolderDialog({
   onSaved: (folderId: string | null) => void
 }) {
   const t = useTranslate()
+  const configuredPrimaryBotId = useAppStoreKey('primaryBotId')
+  const primaryKey = primaryBotEntryKey(configuredPrimaryBotId)
   const folder = action.kind === 'new' ? null : action.folder
   const nameRef = useRef<HTMLInputElement>(null)
   const [name, setName] = useState(folder?.name ?? '')
@@ -51,7 +55,13 @@ export function BotFolderDialog({
     color: folder?.color
   })
   const [loading, setLoading] = useState(false)
-  const [keys, setKeys] = useState<readonly string[]>(action.kind === 'new' ? action.keys : [])
+  const [keys, setKeys] = useState<readonly string[]>(
+    action.kind === 'new'
+      ? primaryKey
+        ? action.keys.filter((key) => key !== primaryKey)
+        : action.keys
+      : []
+  )
   const [saving, setSaving] = useState(false)
   const [stale, setStale] = useState(false)
   const adding = action.kind === 'add'
@@ -71,10 +81,13 @@ export function BotFolderDialog({
     }
     const parents = new Map(layout.folders.flatMap((f) => f.keys.map((key) => [key, f] as const)))
     return entries.flatMap((entry) => {
+      if (entry.id === primaryKey) {
+        return []
+      }
       const parent = parents.get(entry.id)
       return parent?.id === folder?.id ? [] : [{ entry, parent }]
     })
-  }, [adding, layout.folders, entries, folder?.id])
+  }, [adding, layout.folders, entries, folder?.id, primaryKey])
   const selected = useMemo(() => new Set(keys), [keys])
   const chosen = adding
     ? eligible.filter(({ entry }) => selected.has(entry.id)).map(({ entry }) => entry.id)

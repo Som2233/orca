@@ -42,12 +42,17 @@ export function useBotSidebarReorder(
   listRef: React.RefObject<HTMLDivElement | null>,
   canReorder: boolean,
   folderDrag?: FolderDrag,
-  canReorderPinned = canReorder
+  canReorderPinned = canReorder,
+  primaryEntryKey?: string | null
 ) {
   const pinnedBotIds = useAppStoreKey('pinnedBotIds') ?? EMPTY_PINNED_IDS
+  const reorderableEntries = useMemo(
+    () => (primaryEntryKey ? entries.filter(({ id }) => id !== primaryEntryKey) : entries),
+    [entries, primaryEntryKey]
+  )
   const dragDomains = useMemo(
-    () => getBotSidebarDragDomains(entries, pinnedBotIds),
-    [entries, pinnedBotIds]
+    () => getBotSidebarDragDomains(reorderableEntries, pinnedBotIds),
+    [reorderableEntries, pinnedBotIds]
   )
   const pinnedStateRef = useRef({ all: pinnedBotIds, visible: dragDomains.pinnedIds })
   useLayoutEffect(() => {
@@ -80,7 +85,7 @@ export function useBotSidebarReorder(
       items.set(BOT_SIDEBAR_PINNED_DRAG_PARENT_ID, { parentGroupId: null, tabOrder: -1 })
     }
     const pinnedIndexById = new Map(dragDomains.pinnedIds.map((id, index) => [id, index]))
-    for (const entry of entries) {
+    for (const entry of reorderableEntries) {
       const pinnedIndex = pinnedIndexById.get(entry.id)
       // An entry never placed takes no order, so the first drop writes one for every entry.
       items.set(
@@ -97,9 +102,12 @@ export function useBotSidebarReorder(
       items.set(`folder:${folder.id}`, { parentGroupId: null, tabOrder: -1 })
     }
     return items
-  }, [entries, folders, dragDomains])
+  }, [reorderableEntries, folders, dragDomains])
   const commitOrder = useCallback(
     (id: string, sidebarOrder: number) => {
+      if (id === primaryEntryKey) {
+        return
+      }
       if (dragDomains.pinnedSet.has(id)) {
         let pending = pendingPinnedSlotsRef.current
         if (!pending) {
@@ -135,7 +143,7 @@ export function useBotSidebarReorder(
           : updateBot(entry.bot, { sidebarOrder })
       saved.catch((error: unknown) => toast.error(botErrorMessage(error)))
     },
-    [dragDomains.pinnedSet, entries]
+    [dragDomains.pinnedSet, entries, primaryEntryKey]
   )
   function outside(event: PointerEvent, id: string) {
     return dropOutsideWindow(event, (target, dropPoint) => {
@@ -196,11 +204,14 @@ export function useBotSidebarReorder(
                   folderDrag,
                   [id],
                   canReorder,
-                  pinnedStateRef.current
+                  pinnedStateRef.current,
+                  primaryEntryKey
                 )
                 return true
               }
-              const keys = batch.keys.filter((key) => !dragDomains.pinnedSet.has(key))
+              const keys = batch.keys.filter(
+                (key) => key !== primaryEntryKey && !dragDomains.pinnedSet.has(key)
+              )
               if (
                 batch.clearSelection &&
                 keys.length > 0 &&
@@ -213,7 +224,8 @@ export function useBotSidebarReorder(
                   { ...folderDrag, clearSelection: batch.clearSelection },
                   keys,
                   canReorder,
-                  pinnedStateRef.current
+                  pinnedStateRef.current,
+                  primaryEntryKey
                 )
               }
               return true
@@ -228,16 +240,27 @@ export function useBotSidebarReorder(
     folderDrag ? drag.state.draggingGroupId : null,
     drag.sessionRef,
     canReorder,
-    dragDomains.pinnedSet
+    dragDomains.pinnedSet,
+    primaryEntryKey
   )
   function onHandlePointerDown(event: React.PointerEvent<HTMLElement>, id: string) {
+    if (id === primaryEntryKey) {
+      return
+    }
     const isPinned = dragDomains.pinnedSet.has(id)
     const selected = folderDrag?.selectedEntries
-    const keys = isPinned
-      ? [id]
-      : selected?.some((entry) => entry.id === id)
-        ? selected.filter((entry) => !dragDomains.pinnedSet.has(entry.id)).map((entry) => entry.id)
-        : [id]
+    const keys = (
+      isPinned
+        ? [id]
+        : selected?.some((entry) => entry.id === id)
+          ? selected
+              .filter((entry) => !dragDomains.pinnedSet.has(entry.id))
+              .map((entry) => entry.id)
+          : [id]
+    ).filter((key) => key !== primaryEntryKey)
+    if (keys.length === 0) {
+      return
+    }
     const session = drag.onHandlePointerDown(event, id, keys.length, listRef.current)
     if (session) {
       setBatch({ keys, clearSelection: isPinned ? undefined : folderDrag?.clearSelection })

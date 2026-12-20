@@ -6,6 +6,7 @@ import { useTerminalAttentionDeprecationNotice } from '../components/terminal-pa
 import { useLegacyChatRenameMigration } from '../runtime/native-chat/naming/legacy-chat-rename-migration'
 import { useBrowserClientHostedDownloadNotices } from '../components/browser-pane/navigate/browser-client-hosted-download-notices'
 import { useBotFollowUpsChangeNotice } from '../components/bots/bot-follow-ups-change-notice'
+import { usePrimaryBotStartupLanding } from '../components/bots/use-primary-bot-startup-landing'
 import { useCodexTerminalServerIsolationNotice } from '../components/terminal-pane/provider-notices/codex-server-isolation/codex-terminal-server-isolation-notice'
 import { useClaudeThemeSyncOffer } from '../components/terminal-pane/provider-notices/claude-theme-sync/claude-theme-sync-offer'
 import { usePerfNotices } from '../components/perf-notices/use-perf-notices'
@@ -27,6 +28,7 @@ export default function AppShellDeferredServices(): null {
   useBrowserClientHostedDownloadNotices()
   useCodexTerminalServerIsolationNotice()
   useBotFollowUpsChangeNotice()
+  usePrimaryBotStartupLanding()
   useClaudeThemeSyncOffer()
   usePerfNotices()
   return null

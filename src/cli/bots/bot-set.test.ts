@@ -416,7 +416,7 @@ it('uploads square PNG avatars alone or with setupEdit, pre-flight validates bef
       error: {
         code: 'invalid_argument',
         message:
-          'Nothing to update. Pass at least one of --name, --avatar, --agent, --model, or --effort.'
+          'Nothing to update. Pass at least one of --name, --avatar, --agent, --model, --effort, --primary, or --clear-primary.'
       }
     })
     for (const args of [['--avatar'], ['--avatar', ''], ['--avatar', '   ']]) {
@@ -690,7 +690,7 @@ it('combines --name and --avatar with strict preflight order, no same-name skip,
       error: {
         code: 'invalid_argument',
         message:
-          'Nothing to update. Pass at least one of --name, --avatar, --agent, --model, or --effort.'
+          'Nothing to update. Pass at least one of --name, --avatar, --agent, --model, --effort, --primary, or --clear-primary.'
       }
     })
     expect(rpcCalls).toEqual([])

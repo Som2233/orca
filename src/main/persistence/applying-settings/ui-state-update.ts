@@ -18,6 +18,7 @@ import { normalizeStatusBarUsageFormat } from '../../../shared/status-bar/status
 import { clampMarkdownTocPanelWidth } from '../../../shared/editor/markdown/markdown-toc-panel-width'
 import { normalizeSidebarBotsHeight } from '../../../shared/sidebar-bots-height'
 import { normalizePinnedBotIds } from '../../../shared/bots/bot-sidebar-pin'
+import { normalizePrimaryBotId } from '../../../shared/bots/bot-primary'
 import { clampCombinedDiffFileTreeWidth } from '../../../shared/source-control/diff/combined-diff-file-tree-width'
 import {
   normalizeExecutionHostScope,
@@ -167,6 +168,10 @@ export function updatePersistedUI(
           ? sanitizedUpdates.sidebarBotsHeight
           : operations.state.ui?.sidebarBotsHeight
       ) ?? undefined,
+    primaryBotId:
+      sanitizedUpdates.primaryBotId !== undefined
+        ? normalizePrimaryBotId(sanitizedUpdates.primaryBotId)
+        : normalizePrimaryBotId(operations.state.ui?.primaryBotId),
     sidebarProjectsFirst:
       (sanitizedUpdates.sidebarProjectsFirst ?? operations.state.ui?.sidebarProjectsFirst) === true,
     pinnedBotIds: normalizePinnedBotIds(

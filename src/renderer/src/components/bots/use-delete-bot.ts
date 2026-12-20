@@ -8,6 +8,7 @@ import { useAppStore } from '@/store'
 import { appStoreActions } from '@/store/actions'
 import { selectFolderWorkspaceOnHost } from '@/store/folder-workspaces/folder-workspace-record-index'
 import type { Bot } from '../../../../shared/bot-types'
+import { toPrimaryBotId } from '../../../../shared/bots/bot-primary'
 import { botErrorMessage, botFolderDisplay } from './bot-presentation'
 import { botSidebarEntryKey } from './bot-sidebar-entry-keys'
 
@@ -23,6 +24,7 @@ export async function deleteConfirmedBot(bot: Bot): Promise<boolean> {
       // No home record here (its folder workspace isn't loaded): the bot alone is removed.
       await deleteBot(bot)
       appStoreActions.unpinBotIds([botSidebarEntryKey(bot)])
+      appStoreActions.clearPrimaryBotIdIfMatches(toPrimaryBotId(bot))
       return true
     }
     // The folder-workspace path guards unsaved files and clears the home's tabs; the bot owns the removal.
@@ -45,9 +47,9 @@ export async function deleteConfirmedBot(bot: Bot): Promise<boolean> {
     )
     if (deleted === false) {
       toast.error(botErrorMessage(removeError))
-    }
-    if (deleted === true) {
+    } else if (deleted === true) {
       appStoreActions.unpinBotIds([botSidebarEntryKey(bot)])
+      appStoreActions.clearPrimaryBotIdIfMatches(toPrimaryBotId(bot))
     }
     return deleted === true
   } catch (error) {

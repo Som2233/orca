@@ -5,6 +5,7 @@ import {
 } from '../../shared/connector-action-contract'
 import type { CommandSpec } from '../discovery/command-spec'
 import { CLI_GLOBAL_FLAGS as GLOBAL_FLAGS } from '../../shared/cli/cli-argument-boundary'
+import { BOT_SET_COMMAND_SPEC } from './bot-set'
 import { SLACK_MARKDOWN, SLACK_MENTION, TEXT_FILE } from './slack'
 
 const BOT_NOTES = ['A bot lives on the computer that runs the command, in ~/.orca/bots/<name>.']
@@ -53,22 +54,7 @@ export const BOT_COMMAND_SPECS: CommandSpec[] = [
       "It also lists paired servers' bots (`--on <server>`) and, on a paired server, its connected paired computers with the bots each lets this Orca ask (`--on-client <computer>`)."
     ]
   },
-  {
-    path: ['bot', 'set'],
-    summary:
-      'Set an existing bot’s display name, picture, or default agent, model, or reasoning effort for future chats and automations',
-    usage:
-      'orca bot set --bot <name-or-id> [--name <new-name>] [--agent <agent>] [--model <id|default>] [--effort <level|default>] [--avatar <path-to-png>] [--json]',
-    allowedFlags: [...GLOBAL_FLAGS, 'bot', 'name', 'agent', 'model', 'effort', 'avatar'],
-    notes: [
-      'Pass --name, --avatar, --agent, --model, --effort, or a combination. A choice you leave out keeps its current value unless --agent switches to another agent (which clears the old agent’s model and options) or --model switches to a model that does not support the saved effort (which clears that effort).',
-      '--name trims leading and trailing whitespace, allows up to 64 characters (Unicode supported, no newlines or control characters), rejects names already used by another bot (case-insensitive), and is a no-op when the trimmed name is unchanged.',
-      'Pass --model default to reset the saved model and options back to defaults (applying any --effort passed in the same call), or --effort default to clear only the saved effort.',
-      'The bot’s host validates the target agent, model, and effort before saving. Use `orca agent models --agent <agent>` to list valid model IDs.',
-      'Changes the bot’s default agent, model, or reasoning effort for future chats and automations. On hosts that sync bot settings to open chats, chats using the bot’s defaults also switch on their next turn.',
-      '--avatar takes a square PNG file (512 to 2000 px, at most 572 KB) and sets it as the bot’s picture on its host.'
-    ]
-  },
+  BOT_SET_COMMAND_SPEC,
   {
     path: ['bot', 'chats'],
     summary:

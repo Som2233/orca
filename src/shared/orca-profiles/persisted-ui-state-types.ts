@@ -122,6 +122,8 @@ export type PersistedUIState = {
   botSidebarFolders?: BotFolderMirror
   /** Ordered IDs of bots and bot groups pinned to the top of the Bots sidebar. Absent means none. */
   pinnedBotIds?: string[]
+  /** Canonical primary bot ID (`<botId>` for local, `<hostId>/<botId>` for paired remote); null/absent means none. */
+  primaryBotId?: string | null
   /** The Bots section's host filter; null means all hosts. Separate from the projects' and Agents'. */
   botsVisibleHostIds?: VisibleWorkspaceHostIds
   /** A bot chat's manual fold in Activity and the sidebar, by `botChatFoldKey`. Absent means none. */

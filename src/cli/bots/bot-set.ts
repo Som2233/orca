@@ -25,6 +25,12 @@ import {
   parseBotSetNameFlag,
   resolveBotForSet
 } from './bot-set-name'
+import {
+  applyPrimaryBotFlag,
+  clearPrimaryBotWithoutTarget,
+  formatBotPrimaryStatusLine,
+  parseBotSetPrimaryFlags
+} from './bot-set-primary'
 
 const defaultToNull = (value: string) => (value.toLowerCase() === 'default' ? null : value)
 function invalid(message: string): never {
@@ -63,10 +69,26 @@ export const BOT_SET_HANDLERS: Record<string, CommandHandler> = {
     const name = parseBotSetNameFlag(flags)
     const setupEdit = parseBotSetSetupEdit(flags)
     const avatarPath = getAvatarFlag(flags)
-    if (name === undefined && setupEdit === undefined && avatarPath === undefined) {
+    const primaryAction = parseBotSetPrimaryFlags(flags)
+    if (
+      name === undefined &&
+      setupEdit === undefined &&
+      avatarPath === undefined &&
+      primaryAction === undefined
+    ) {
       invalid(
-        'Nothing to update. Pass at least one of --name, --avatar, --agent, --model, or --effort.'
+        'Nothing to update. Pass at least one of --name, --avatar, --agent, --model, --effort, --primary, or --clear-primary.'
       )
+    }
+    if (
+      name === undefined &&
+      setupEdit === undefined &&
+      avatarPath === undefined &&
+      primaryAction === 'clear' &&
+      !flags.has('bot')
+    ) {
+      await clearPrimaryBotWithoutTarget(client, json)
+      return
     }
     const selector = getRequiredStringFlag(flags, 'bot')
     const avatarPng = avatarPath !== undefined ? await readBotAvatarPng(avatarPath, cwd) : undefined
@@ -75,7 +97,12 @@ export const BOT_SET_HANDLERS: Record<string, CommandHandler> = {
     if (renameRequested) {
       assertBotNameAvailableInList(bots, name, bot.id)
     }
-    if (!renameRequested && setupEdit === undefined && avatarPng === undefined) {
+    if (
+      !renameRequested &&
+      setupEdit === undefined &&
+      avatarPng === undefined &&
+      primaryAction === undefined
+    ) {
       printResult(buildBotSetNoopEnvelope(listResponse, bot), json, (value) =>
         formatBotSetOutput(value, { hasNameFlag: true, hasSetupFlags: false, hasAvatarFlag: false })
       )
@@ -110,18 +137,56 @@ export const BOT_SET_HANDLERS: Record<string, CommandHandler> = {
         throw mapBotAvatarUploadError(error)
       }
     }
-    const finalResponse = (avatarResult ?? updateResult)!
+    const baseResponse = avatarResult ?? updateResult
+    const finalBot = baseResponse ? baseResponse.result.bot : bot
+    if (primaryAction === undefined) {
+      printResult(
+        buildBotSetResultEnvelope(baseResponse!, bot, finalBot, {
+          avatarUpdated: avatarResult !== undefined
+        }),
+        json,
+        (value) =>
+          formatBotSetOutput(value, {
+            hasNameFlag: name !== undefined,
+            hasSetupFlags: setupEdit !== undefined,
+            hasAvatarFlag: avatarResult !== undefined
+          })
+      )
+      return
+    }
+    const primaryOutcome = await applyPrimaryBotFlag(client, finalBot, primaryAction)
+    const baseEnvelope = baseResponse
+      ? buildBotSetResultEnvelope(baseResponse, bot, finalBot, {
+          avatarUpdated: avatarResult !== undefined
+        })
+      : buildBotSetNoopEnvelope(listResponse, finalBot)
+    const envelopeMeta = baseResponse ?? primaryOutcome.envelope
     printResult(
-      buildBotSetResultEnvelope(finalResponse, bot, finalResponse.result.bot, {
-        avatarUpdated: avatarResult !== undefined
-      }),
+      {
+        ...envelopeMeta,
+        result: {
+          ...baseEnvelope.result,
+          primaryBotId: primaryOutcome.primaryBotId,
+          previousPrimaryBotId: primaryOutcome.previousPrimaryBotId,
+          isPrimary: primaryOutcome.isPrimary,
+          primaryChanged: primaryOutcome.primaryChanged,
+          changed: baseEnvelope.result.changed || primaryOutcome.primaryChanged
+        }
+      },
       json,
-      (value) =>
-        formatBotSetOutput(value, {
+      (value) => {
+        const lines: string[] = []
+        const baseText = formatBotSetOutput(value, {
           hasNameFlag: name !== undefined,
           hasSetupFlags: setupEdit !== undefined,
           hasAvatarFlag: avatarResult !== undefined
         })
+        if (baseText) {
+          lines.push(baseText)
+        }
+        lines.push(formatBotPrimaryStatusLine(value.bot.name, primaryAction, primaryOutcome))
+        return lines.join('\n')
+      }
     )
   }
 }

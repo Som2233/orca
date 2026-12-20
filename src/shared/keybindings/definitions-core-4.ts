@@ -219,6 +219,20 @@ export const KEYBINDING_DEFINITION_CORE_4: readonly KeybindingDefinition[] = [
     defaultBindings: platformBindings(['Mod+Alt+ArrowDown'])
   },
   {
+    id: 'bot.primary.openHome',
+    title: 'Open Primary Bot Home Chat',
+    group: 'Global',
+    scope: 'global',
+    searchKeywords: ['shortcut', 'global', 'bot', 'primary', 'home', 'chat', 'default'],
+    defaultBindings: {
+      darwin: ['Mod+Shift+H'],
+      linux: ['Alt+Shift+P'],
+      win32: ['Alt+Shift+P']
+    },
+    allowInTerminal: true,
+    runsInChatPrompt: true
+  },
+  {
     id: 'editor.navigateBack',
     title: 'Navigate Back',
     group: 'Editors',

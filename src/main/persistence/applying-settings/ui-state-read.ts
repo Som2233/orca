@@ -16,6 +16,7 @@ import { normalizeStatusBarUsageFormat } from '../../../shared/status-bar/status
 import { clampMarkdownTocPanelWidth } from '../../../shared/editor/markdown/markdown-toc-panel-width'
 import { normalizeSidebarBotsHeight } from '../../../shared/sidebar-bots-height'
 import { normalizePinnedBotIds } from '../../../shared/bots/bot-sidebar-pin'
+import { normalizePrimaryBotId } from '../../../shared/bots/bot-primary'
 import { clampCombinedDiffFileTreeWidth } from '../../../shared/source-control/diff/combined-diff-file-tree-width'
 import {
   normalizeVisibleExecutionHostIds,
@@ -60,6 +61,7 @@ export function getPersistedUI(
     workspaceBoardOpacity: clampWorkspaceBoardOpacity(state.ui?.workspaceBoardOpacity),
     workspaceBoardColumnWidth: clampWorkspaceBoardColumnWidth(state.ui?.workspaceBoardColumnWidth),
     sidebarBotsHeight: normalizeSidebarBotsHeight(state.ui?.sidebarBotsHeight) ?? undefined,
+    primaryBotId: normalizePrimaryBotId(state.ui?.primaryBotId),
     sidebarProjectsFirst: state.ui?.sidebarProjectsFirst === true,
     pinnedBotIds: normalizePinnedBotIds(state.ui?.pinnedBotIds),
     syncTaskStatusFromWorkspaceBoard: state.ui?.syncTaskStatusFromWorkspaceBoard === true,

@@ -18,6 +18,8 @@ import {
   groupDialogLayout,
   type BotDialogDismissRef
 } from './bot-dialog-layout'
+import type { Bot } from '../../../../shared/bot-types'
+import type { BotGroup } from '../../../../shared/bots/bot-group'
 import type { BotAppsStep } from './apps/BotAppsCatalog'
 import type { BotGroupMembersDialog } from './BotGroupMembersDialog'
 import type { AddConnectorDialogBody } from './AddConnectorDialog'
@@ -250,5 +252,43 @@ export function LazyAddConnectorDialog(
         />
       )}
     </BotDialogShell>
+  )
+}
+
+export function LazySidebarBotDialogs({
+  creation,
+  onCloseCreation,
+  onCreated,
+  onImport,
+  editingGroup,
+  availableBots,
+  onCloseGroup
+}: {
+  creation: 'new' | 'import' | null
+  onCloseCreation: () => void
+  onCreated: () => void
+  onImport: () => void
+  editingGroup: BotGroup | 'new' | null
+  availableBots?: readonly Bot[]
+  onCloseGroup: () => void
+}): React.JSX.Element {
+  return (
+    <>
+      {creation ? (
+        <LazyBotCreationDialog
+          mode={creation}
+          onClose={onCloseCreation}
+          onCreated={onCreated}
+          onImport={onImport}
+        />
+      ) : null}
+      {editingGroup ? (
+        <LazyBotGroupMembersDialog
+          group={editingGroup === 'new' ? undefined : editingGroup}
+          availableBots={availableBots}
+          onClose={onCloseGroup}
+        />
+      ) : null}
+    </>
   )
 }

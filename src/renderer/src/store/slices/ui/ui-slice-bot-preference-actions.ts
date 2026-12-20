@@ -7,6 +7,7 @@ import {
   togglePinnedBotId,
   unpinBotIds
 } from '../../../../../shared/bots/bot-sidebar-pin'
+import { normalizePrimaryBotId } from '../../../../../shared/bots/bot-primary'
 import { normalizeVisibleExecutionHostIds } from '../../../../../shared/execution-host/execution-host'
 import { botChatFoldKey, withBotChatFold } from '../../../../../shared/bots/bot-chat-tree'
 import { BOT_ITEM_ACTIVITY_MARKS_MAX } from '../../../../../shared/bots/bot-item-activity-marks'
@@ -53,6 +54,20 @@ export function createUiBotPreferenceActions(set: UISliceSet, get: UISliceGet): 
       }
       set({ pinnedBotIds })
       window.api.ui.set({ pinnedBotIds }).catch(console.error)
+    },
+    primaryBotId: null,
+    setPrimaryBotId: (primaryBotId) => {
+      const normalized = normalizePrimaryBotId(primaryBotId)
+      set({ primaryBotId: normalized })
+      window.api.ui.set({ primaryBotId: normalized }).catch(console.error)
+    },
+    clearPrimaryBotIdIfMatches: (primaryBotId) => {
+      const normalized = normalizePrimaryBotId(primaryBotId)
+      if (!normalized || normalizePrimaryBotId(get().primaryBotId) !== normalized) {
+        return
+      }
+      set({ primaryBotId: null })
+      window.api.ui.set({ primaryBotId: null }).catch(console.error)
     },
     botsVisibleHostIds: null,
     setBotsVisibleHostIds: (ids) => {

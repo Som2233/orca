@@ -17,13 +17,17 @@ export type FolderDrag = {
   clearSelection: () => void
 }
 
-function targetAt(
+export function resolveBotFolderDropTarget(
   list: HTMLElement,
   point: { clientX: number; clientY: number },
   dragId: string,
   manual: boolean,
-  pinnedSet?: ReadonlySet<string>
+  pinnedSet?: ReadonlySet<string>,
+  primaryEntryKey?: string | null
 ) {
+  if (primaryEntryKey && dragId === primaryEntryKey) {
+    return null
+  }
   const draggingPinned = pinnedSet?.has(dragId) === true
   const el = document.elementFromPoint(point.clientX, point.clientY)
   const rootTarget = el?.closest<HTMLElement>(
@@ -60,7 +64,7 @@ function targetAt(
     return draggingPinned ? null : { element, folder }
   }
   const relativeTo = element.dataset.botSidebarEntry
-  if (!relativeTo || relativeTo === dragId) {
+  if (!relativeTo || relativeTo === dragId || (primaryEntryKey && relativeTo === primaryEntryKey)) {
     return null
   }
   if (pinnedSet && isCrossGroupBotDrag(dragId, relativeTo, pinnedSet)) {
@@ -83,7 +87,8 @@ export function useBotFolderDrag(
   id: string | null,
   sessionRef: RefObject<DragPointerSession | null>,
   manual: boolean,
-  pinnedSet?: ReadonlySet<string>
+  pinnedSet?: ReadonlySet<string>,
+  primaryEntryKey?: string | null
 ) {
   useLayoutEffect(() => {
     const list = listRef.current
@@ -104,7 +109,14 @@ export function useBotFolderDrag(
       if (!list || !id || !pointer) {
         return
       }
-      const target = targetAt(list, pointer, id, manual, pinnedSet)
+      const target = resolveBotFolderDropTarget(
+        list,
+        pointer,
+        id,
+        manual,
+        pinnedSet,
+        primaryEntryKey
+      )
       const position = target?.after === undefined ? 'inside' : target.after ? 'after' : 'before'
       if (marked && marked === target?.element && marked.dataset.botFolderDrop === position) {
         return
@@ -142,7 +154,7 @@ export function useBotFolderDrag(
       window.removeEventListener('pointerup', release, true)
       list.removeEventListener('scroll', scheduleDraw)
     }
-  }, [id, listRef, manual, pinnedSet, sessionRef])
+  }, [id, listRef, manual, pinnedSet, primaryEntryKey, sessionRef])
 }
 
 export function dropInBotFolders(
@@ -152,13 +164,14 @@ export function dropInBotFolders(
   drag: FolderDrag,
   keys: readonly string[],
   manual: boolean,
-  pinnedState?: { all: readonly string[]; visible: readonly string[] }
+  pinnedState?: { all: readonly string[]; visible: readonly string[] },
+  primaryEntryKey?: string | null
 ): void {
   if (!list) {
     return
   }
   const pinnedSet = pinnedState?.visible.length ? new Set(pinnedState.visible) : undefined
-  const target = targetAt(list, event, id, manual, pinnedSet)
+  const target = resolveBotFolderDropTarget(list, event, id, manual, pinnedSet, primaryEntryKey)
   if (!target) {
     return
   }
@@ -183,12 +196,12 @@ export function dropInBotFolders(
     }
     return
   }
-  const unpinnedKeys = pinnedSet ? keys.filter((key) => !pinnedSet.has(key)) : keys
-  if (unpinnedKeys.length === 0) {
+  const movableKeys = keys.filter((key) => key !== primaryEntryKey && !pinnedSet?.has(key))
+  if (movableKeys.length === 0) {
     return
   }
   const { relativeTo, after } = target
-  if (relativeTo && unpinnedKeys.includes(relativeTo)) {
+  if (relativeTo && (movableKeys.includes(relativeTo) || relativeTo === primaryEntryKey)) {
     return
   }
   const folder =
@@ -198,7 +211,7 @@ export function dropInBotFolders(
   void saveFolders((layout) =>
     moveToFolder(
       layout,
-      unpinnedKeys,
+      movableKeys,
       { folder, relativeTo, after },
       drag.savedEntries.map((e) => e.id)
     )

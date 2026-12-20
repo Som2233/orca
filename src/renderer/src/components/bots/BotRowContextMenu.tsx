@@ -51,6 +51,7 @@ import { folderWorkspaceKey } from '../../../../shared/workspace/identity/worksp
 import { formatBotClaimRefusal } from '@/runtime/window-ownership/window-ownership-toast-labels'
 import { copyPathText } from '@/lib/clipboard/copy-path-text'
 import { botErrorMessage } from './bot-presentation'
+import { BotPrimaryMenuItem } from './BotPrimaryControls'
 import { openBotSettings } from './bot-settings-open'
 import { BotSidebarPinMenuItem } from './BotSidebarPinControls'
 import { useBotGroupDelete } from './use-bot-group-delete'
@@ -222,6 +223,7 @@ export function BotRowMenuItems({
   }
   return (
     <>
+      <BotPrimaryMenuItem bot={bot} />
       <ContextMenuItem onSelect={() => openBotSettings(bot.id)}>
         <Settings className="size-3.5" />
         {t('bots.row.settings', 'Bot settings…')}
