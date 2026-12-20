@@ -139,6 +139,8 @@ export type NativeChatComposerHandle = {
   contains: (node: Node | null) => boolean
   /** Sends the draft as Enter would, for a send control outside the composer. */
   submit?: () => void
+  /** Dispatches an exact prompt directly without reading or mutating the unsent draft. */
+  submitPrompt?: (text: string) => boolean | Promise<boolean>
   /** Why notes can't go with the current draft now: this box is editing a queued message, is setting
    *  a goal (which takes no images), or Enter would run the draft as a command. Null when Enter would
    *  send it to the agent as a message. */

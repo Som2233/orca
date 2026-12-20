@@ -32,6 +32,7 @@ export type SkillFileWalkOptions = {
 function entersDirectory(name: string, options: SkillFileWalkOptions): boolean {
   return (
     name !== SKILL_FILE_NAME &&
+    name !== '.disabled' &&
     !isSkillStagingEntryName(name) &&
     !isClaudeSyncScratchDirectory(name) &&
     !(options.skipHiddenDirectories && name.startsWith('.'))

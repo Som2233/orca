@@ -32,6 +32,7 @@ import {
   discoverSkillsOnTarget,
   type ResolvedSkillDiscoveryTarget
 } from '../../../../skills/discovery/skill-discovery-target'
+import type { PipelineDiscoveryContext } from '../../../../pipeline-library/pipeline-scope-filter'
 import { SKILL_INSTALL_RESULT_V2_CAPABILITY } from '../../../../../shared/skills/capabilities/skill-install-capability'
 import type { OrcaRuntimeService } from '../../../orca-runtime'
 import { parseExecutionHostId } from '../../../../../shared/execution-host/execution-host'
@@ -60,11 +61,17 @@ async function withWorkspaceCwd(
 // A bot's chats also load its linked projects' skills, so its home lists them as chat does.
 function withBotLinkedSkills(
   target: ResolvedSkillDiscoveryTarget,
-  linkedSkillsFolder: string | null
+  linkedSkillsFolder: string | null,
+  pipelineContext?: PipelineDiscoveryContext
 ): ResolvedSkillDiscoveryTarget {
-  return linkedSkillsFolder && target.kind === 'native-host'
-    ? { ...target, linkedSkillsFolder }
-    : target
+  if (target.kind !== 'native-host') {
+    return target
+  }
+  return {
+    ...target,
+    ...(linkedSkillsFolder ? { linkedSkillsFolder } : {}),
+    ...(pipelineContext ? { pipelineContext } : {})
+  }
 }
 
 function skillDeleteDependencies(
@@ -86,11 +93,21 @@ export const SKILL_METHODS = [
     handler: async (params, { runtime, clientKind }) => {
       const result = await unavailableWhileWslDistroStopped(async () => {
         // Resolve WSL preferences on the executing host; remote clients provide workspace identity, not trusted runtime absence.
+        const rawTarget = await resolveDiscoveryTarget(
+          await withWorkspaceCwd(params, runtime),
+          runtime,
+          { refuseStoppedWslDistro: true }
+        )
         const resolvedTarget = withBotLinkedSkills(
-          await resolveDiscoveryTarget(await withWorkspaceCwd(params, runtime), runtime, {
-            refuseStoppedWslDistro: true
-          }),
-          runtime.botLinkedSkillsFolderOfHome(params.worktreeId)
+          rawTarget,
+          runtime.botLinkedSkillsFolderOfHome(params.worktreeId),
+          rawTarget.kind === 'native-host'
+            ? runtime.resolvePipelineDiscoveryContext(
+                params.worktreeId,
+                rawTarget.cwd,
+                params.agent ?? null
+              )
+            : undefined
         )
         return discoverSkillsOnTarget(resolvedTarget, runtime.listRepos(), {
           providerRootOverrides: await runtime.resolveSkillDiscoveryProviderRoots(resolvedTarget),

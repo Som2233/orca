@@ -34,14 +34,23 @@ export function createSkillDiscovery(store: Store, runtime?: OrcaRuntimeService)
   // Passive UI mounts discovery, so it must not start a stopped WSL distro.
   const discover = async (target?: SkillDiscoveryTarget): Promise<SkillDiscoveryResult> => {
     const parsedTarget = target ? SkillDiscoveryTargetSchema.parse(target) : undefined
-    return unavailableWhileWslDistroStopped(
-      async () =>
-        discoverResolved(
-          await resolveSkillDiscoveryTarget(parsedTarget, { refuseStoppedWslDistro: true }),
-          parsedTarget?.refresh === true
-        ),
-      parsedTarget?.sourceKinds
-    )
+    return unavailableWhileWslDistroStopped(async () => {
+      const resolved = await resolveSkillDiscoveryTarget(parsedTarget, {
+        refuseStoppedWslDistro: true
+      })
+      const targetWithContext =
+        resolved.kind === 'native-host' && runtime
+          ? {
+              ...resolved,
+              pipelineContext: runtime.resolvePipelineDiscoveryContext(
+                parsedTarget?.worktreeId,
+                resolved.cwd,
+                parsedTarget?.agent ?? null
+              )
+            }
+          : resolved
+      return discoverResolved(targetWithContext, parsedTarget?.refresh === true)
+    }, parsedTarget?.sourceKinds)
   }
   // Share is a click on named skills: it may start their distro, as any user act may.
   const discoverForUserAct = async (

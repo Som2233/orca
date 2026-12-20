@@ -4,7 +4,6 @@ import { homedir } from 'node:os'
 import { basename, dirname, relative, sep } from 'node:path'
 import type { Repo } from '../../../shared/repository/repo-types'
 import type {
-  DiscoveredSkill,
   SkillDiscoveryResult,
   SkillDiscoverySource,
   SkillSourceKind
@@ -48,6 +47,13 @@ import {
   bundledSkillNames,
   requestedBundledSkillName
 } from '../../../shared/skills/bundled/bundled-skill-names'
+import { PIPELINE_DISCOVERY_ROOT_ID } from '../../pipeline-library/pipeline-library-paths'
+import {
+  readPipelineScopePolicy,
+  type PipelineDiscoveryContext,
+  type PipelineScopePolicy
+} from '../../pipeline-library/pipeline-scope-filter'
+import { collectMergedDiscoveredSkills, type ScannedSkill } from './skill-native-merge'
 
 // Share fixed home-root scans across workspace panes to bound repeated filesystem walks.
 export const SKILL_ROOT_SCAN_TTL_MS = 10_000
@@ -100,8 +106,6 @@ function readLastKnownRootScan(key: string): ScannedSkill[] {
   return retained.skills
 }
 
-type ScannedSkill = DiscoveredSkill & { canonicalSkillFilePath: string }
-
 async function scanRoot(
   root: SkillScanRoot,
   signal: AbortSignal,
@@ -126,6 +130,14 @@ async function scanRoot(
       if (!summary) {
         return null
       }
+      let pipelinePolicy: PipelineScopePolicy | undefined
+      if (root.id === PIPELINE_DISCOVERY_ROOT_ID) {
+        const policy = await readPipelineScopePolicy(skillFilePath)
+        if (!policy) {
+          return null
+        }
+        pipelinePolicy = policy
+      }
       const sourceKind = sourceKindForSkill(root, skillFilePath, { relative, sep })
       return {
         id: stablePathId(canonicalSkillFilePath),
@@ -142,7 +154,8 @@ async function scanRoot(
         skillFilePath,
         installed: true,
         updatedAt: summary.updatedAt,
-        canonicalSkillFilePath
+        canonicalSkillFilePath,
+        ...(pipelinePolicy ? { pipelinePolicy } : {})
       } satisfies ScannedSkill
     })
   )
@@ -185,39 +198,6 @@ async function scanRootShared(
   }
 }
 
-function mergeScannedSkill(seen: Map<string, DiscoveredSkill>, skill: ScannedSkill): void {
-  // Deduplicate canonical files but retain every contributing root for per-agent visibility.
-  const existing = seen.get(skill.canonicalSkillFilePath)
-  if (!existing) {
-    const { canonicalSkillFilePath, ...publicSkill } = skill
-    // Cached scan objects are shared; copy their arrays into each caller's result.
-    seen.set(canonicalSkillFilePath, {
-      ...publicSkill,
-      providers: [...publicSkill.providers],
-      rootPaths: [skill.rootPath]
-    })
-    return
-  }
-  if (existing.rootPaths && !existing.rootPaths.includes(skill.rootPath)) {
-    existing.rootPaths.push(skill.rootPath)
-  }
-  if (
-    basename(skill.directoryPath) === skill.name &&
-    bundledSkillNames(existing.name).slice(1).includes(basename(existing.directoryPath))
-  ) {
-    existing.directoryPath = skill.directoryPath
-    existing.skillFilePath = skill.skillFilePath
-  }
-  // Merge all provider tags for visibility, using a fresh array so cached roots and sibling skills stay unchanged.
-  const mergedProviders = [...existing.providers]
-  for (const provider of skill.providers) {
-    if (!mergedProviders.includes(provider)) {
-      mergedProviders.push(provider)
-    }
-  }
-  existing.providers = mergedProviders
-}
-
 export async function discoverSkills(args: {
   signal?: AbortSignal
   repos?: Repo[]
@@ -226,6 +206,7 @@ export async function discoverSkills(args: {
   includeCwd?: boolean
   providerRootOverrides?: SkillProviderRootOverrides
   linkedSkillsFolder?: string
+  pipelineContext?: PipelineDiscoveryContext
   refresh?: boolean
   names?: string[]
   sourceKinds?: SkillSourceKind[]
@@ -302,24 +283,15 @@ export async function discoverSkills(args: {
     ?.flatMap((name) => bundledSkillNames(name.trim().toLowerCase()))
     .filter(Boolean)
   const expectedNames = normalizedNames?.length ? new Set(normalizedNames) : undefined
-  const seen = new Map<string, DiscoveredSkill>()
-  for (const { value } of scans) {
-    for (const skill of value.skills) {
-      if (args.sourceKinds?.length && !args.sourceKinds.includes(skill.sourceKind)) {
-        continue
-      }
-      if (
-        expectedNames &&
-        !expectedNames.has(skill.name.trim().toLowerCase()) &&
-        !expectedNames.has(basename(skill.directoryPath).trim().toLowerCase())
-      ) {
-        continue
-      }
-      mergeScannedSkill(seen, skill)
-    }
-  }
+  const merged = collectMergedDiscoveredSkills({
+    roots,
+    scans,
+    sourceKinds: args.sourceKinds,
+    expectedNames,
+    pipelineContext: args.pipelineContext
+  })
   const skills = sortDiscoveredSkills(
-    (await withoutBundledSkillCompatibilityCopies(Array.from(seen.values()))).map((skill) => ({
+    (await withoutBundledSkillCompatibilityCopies(merged)).map((skill) => ({
       ...skill,
       name: requestedBundledSkillName(skill.name, args.names)
     }))

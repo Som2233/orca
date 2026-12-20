@@ -1,4 +1,4 @@
-import { Download, History, Link2, Share2, Trash2 } from 'lucide-react'
+import { Download, History, Layers, Link2, Share2, Trash2 } from 'lucide-react'
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import {
@@ -26,7 +26,8 @@ export function SkillsPageHeader({
   onStartDelete,
   onInstallFromLink,
   onManageInstalls,
-  onOpenSharedLinks
+  onOpenSharedLinks,
+  onOpenPipelineLibrary
 }: {
   skillCount: number | null
   refreshing: boolean
@@ -43,6 +44,7 @@ export function SkillsPageHeader({
   onInstallFromLink: () => void
   onManageInstalls: () => void
   onOpenSharedLinks: () => void
+  onOpenPipelineLibrary?: () => void
 }): React.JSX.Element {
   const t = useTranslate()
   const installLabel = t('auto.components.skills.SkillsPage.aee7b99cc6', 'Install from link')
@@ -50,6 +52,7 @@ export function SkillsPageHeader({
     'auto.components.skills.SkillShareSelectionControls.01c5a15e02',
     'Share skills'
   )
+  const pipelineLibraryLabel = t('pipelineLibrary.trigger.label', 'Pipelines')
   return (
     <RailPageHeader
       title={t('auto.components.skills.SkillsPage.f43ad6edf3', 'Skills')}
@@ -78,6 +81,14 @@ export function SkillsPageHeader({
             busy={refreshing}
             onRefresh={onRefresh}
           />
+          {onOpenPipelineLibrary ? (
+            <RailPageSecondaryButton
+              icon={<Layers className="size-3.5" />}
+              label={pipelineLibraryLabel}
+              aria-label={pipelineLibraryLabel}
+              onClick={onOpenPipelineLibrary}
+            />
+          ) : null}
           <RailPageSecondaryButton
             icon={<Share2 className="size-3.5" />}
             label={shareLabel}

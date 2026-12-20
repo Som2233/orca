@@ -6,6 +6,11 @@ import { useNativeChatViewState } from '../../pane/ownership/native-chat-view-me
 import { translate } from '@/i18n/i18n'
 import type { NativeChatPickerItem } from '../../../../../../shared/native-chat/input/composer/native-chat-picker-items'
 import type { NativeChatComposerSendIntent } from './native-chat-composer-send-intent'
+import {
+  dispatchDirectComposerPrompt,
+  isNativeChatComposerMessageDelivery,
+  type NativeChatDirectPtySend
+} from './native-chat-direct-prompt-send'
 import type { NativeChatStructuredComposerTransport } from './native-chat-structured-composer-transport'
 import type { NativeChatStructuredComposerSend } from './use-native-chat-structured-composer-send'
 import type { NativeChatComposerImageAttachment } from '../../attachments/chips/native-chat-image-attachment'
@@ -14,17 +19,13 @@ import {
   clearNativeChatComposerDraftIfUnchanged,
   readNativeChatComposerDraft
 } from '../../drafts/native-chat-composer-draft-store'
-import {
-  isBareStructuredAgentSessionGoalCommand,
-  isStructuredAgentSessionHostCommand
-} from '../../../../../../shared/agent-session/view/structured-agent-session-composer'
+import { isBareStructuredAgentSessionGoalCommand } from '../../../../../../shared/agent-session/view/structured-agent-session-composer'
 import {
   structuredAgentSessionGoalObjective,
   structuredAgentSessionModePickDraft,
   structuredAgentSessionPickEntersGoalMode
 } from '../../../../../../shared/agent-session/view/structured-agent-session-goal-mode'
 import { agentSessionInteractionCommand } from '../../../../../../shared/agent-session/options/permissions/agent-session-interaction-mode'
-import { promptHasInteractionModeSkill } from '../editor/native-chat-prompt-document'
 import type { NativeChatResumeCommand } from '../pickers/use-native-chat-resume-command'
 import { runSessionOptionSurfaceCall } from '../../session/options/controls/native-chat-session-option-surface-call'
 import {
@@ -32,10 +33,7 @@ import {
   type NativeChatComposerInput
 } from '../editor/native-chat-composer-input'
 
-import {
-  admitNativeChatPastedText,
-  resolveNativeChatPastedText
-} from '../../paste/native-chat-composer-pasted-text-references'
+import { admitNativeChatPastedText } from '../../paste/native-chat-composer-pasted-text-references'
 
 export type NativeChatComposerGoalMode = {
   /** True while the draft is an objective rather than a message. */
@@ -63,7 +61,7 @@ export function useNativeChatComposerSubmit(args: {
   heldReason?: string
   /** An optional-prompt action still passes the shared paste and attachment admission. */
   submitEmpty?: () => void
-  sendPty: () => void
+  sendPty: NativeChatDirectPtySend
   sendStructured: NativeChatStructuredComposerSend
   /** Commands Orca owns, like `/resume`; `consume` true means the draft never reaches the agent. */
   orcaCommands?: Pick<NativeChatResumeCommand, 'consume' | 'matchesDraft'>
@@ -71,6 +69,7 @@ export function useNativeChatComposerSubmit(args: {
   setCaret: (caret: number) => void
 }): {
   send: (intent?: NativeChatComposerSendIntent) => void
+  sendPrompt: (text: string) => boolean | Promise<boolean>
   goalMode: NativeChatComposerGoalMode
   messageDelivery: boolean
   orcaCommand: boolean
@@ -283,30 +282,31 @@ export function useNativeChatComposerSubmit(args: {
     ]
   )
 
+  const sendPrompt = useCallback(
+    (text: string): boolean | Promise<boolean> =>
+      dispatchDirectComposerPrompt({
+        text,
+        disabled,
+        held,
+        heldReason,
+        structuredTransport,
+        reportedMentionHold,
+        sendPty,
+        sendStructured
+      }),
+    [disabled, held, heldReason, sendPty, sendStructured, structuredTransport]
+  )
+
   const exit = useCallback(() => setEntered(false), [setEntered])
   const goalMode = useMemo(() => ({ active, exit, interceptPick }), [active, exit, interceptPick])
-  const commandText = structuredTransport
-    ? resolveNativeChatPastedText(draftScopeKey, draft)
-    : draft
   const orcaCommand = orcaCommands?.matchesDraft(draft) === true
-  const messageDelivery =
-    !(active && threadGoal !== undefined) &&
-    !orcaCommand &&
-    !(
-      structuredTransport &&
-      !promptHasInteractionModeSkill(
-        args.agent ?? '',
-        commandText,
-        readNativeChatComposerDraft(draftScopeKey).document
-      ) &&
-      isStructuredAgentSessionHostCommand(
-        commandText,
-        threadGoal !== undefined,
-        args.agent,
-        structuredTransport.optionSnapshot,
-        structuredTransport.mcpPanel !== undefined,
-        structuredTransport
-      )
-    )
-  return { send, goalMode, messageDelivery, orcaCommand }
+  const messageDelivery = isNativeChatComposerMessageDelivery({
+    agent: args.agent,
+    active,
+    orcaCommand,
+    draft,
+    draftScopeKey,
+    structuredTransport
+  })
+  return { send, sendPrompt, goalMode, messageDelivery, orcaCommand }
 }
