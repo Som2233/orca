@@ -130,7 +130,12 @@ export function BotRow({
     <>
       <BotSidebarRow
         entryKey={purposeKey}
-        avatar={<BotAvatar bot={bot} className="size-8 rounded-md text-sm" />}
+        avatar={
+          <BotAvatar
+            bot={bot}
+            className={isPrimary ? 'size-11 rounded-lg text-base' : 'size-8 rounded-md text-sm'}
+          />
+        }
         name={bot.name}
         nameMark={
           isPrimary || shareLine ? (
@@ -157,6 +162,7 @@ export function BotRow({
         }
         isUnread={isUnread}
         isActive={isMarker ? false : isActive || opening}
+        isPrimary={isPrimary}
         expanded={fold ? !fold.folded : undefined}
         dimmed={bot.paused || offline}
         actionsDisabled={offline || shared}

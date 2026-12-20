@@ -33,7 +33,7 @@ export function BotPrimaryBadge(): React.JSX.Element {
           data-bot-primary-badge=""
           className="inline-flex shrink-0 items-center text-status-warning"
         >
-          <Crown className="size-3" aria-hidden />
+          <Crown className="size-3.5" aria-hidden />
         </span>
       </TooltipTrigger>
       <TooltipContent side="top">{label}</TooltipContent>

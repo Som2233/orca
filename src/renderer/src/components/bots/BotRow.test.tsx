@@ -6,6 +6,7 @@ import { ConfirmationDialogProvider } from '@/components/dismiss/confirmation/co
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { installSharedBotHostCatalog } from '@/runtime/hosts/shared-bot-hosts/shared-bot-host-catalog'
 import { makeFolderWorkspace } from '@/store/folder-workspaces/folder-workspace.test-fixture'
+import { useAppStore } from '@/store'
 import type { Bot } from '../../../../shared/bot-types'
 import { BotRow } from './BotRow'
 
@@ -36,6 +37,7 @@ let uninstall = (): void => {}
 
 afterEach(() => {
   cleanup()
+  useAppStore.setState({ primaryBotId: null })
   vi.useRealTimers()
   vi.restoreAllMocks()
   uninstall()
@@ -156,5 +158,56 @@ describe('BotRow popped-out window marker icon', () => {
     expect(document.querySelector('[data-slot="tooltip-content"]')?.textContent).toBe(
       'In another window'
     )
+  })
+})
+
+describe('BotRow primary bot visual elevation', () => {
+  it('renders data-primary-bot, enlarged avatar, accent ring, and elevated styling only on the primary bot', () => {
+    const secondaryBot: Bot = {
+      ...bot,
+      id: 'grace',
+      name: 'Grace',
+      folder: 'grace',
+      folderWorkspaceId: 'fw-grace'
+    }
+    useAppStore.setState({ primaryBotId: 'ada' })
+    render(
+      <ConfirmationDialogProvider>
+        <TooltipProvider>
+          <BotRow
+            bot={bot}
+            home={makeFolderWorkspace({ id: 'fw-ada', folderPath: '/bots/ada' })}
+            isActive={false}
+            onOpen={() => {}}
+          />
+          <BotRow
+            bot={secondaryBot}
+            home={makeFolderWorkspace({ id: 'fw-grace', folderPath: '/bots/grace' })}
+            isActive={false}
+            onOpen={() => {}}
+          />
+        </TooltipProvider>
+      </ConfirmationDialogProvider>
+    )
+
+    const surfaces = document.querySelectorAll('[data-worktree-card-surface="true"]')
+    expect(surfaces).toHaveLength(2)
+
+    const primarySurface = surfaces[0]!
+    expect(primarySurface.getAttribute('data-primary-bot')).toBe('true')
+    expect(primarySurface.className).toContain('py-2')
+    expect(primarySurface.className).toContain('mb-1.5')
+    expect(primarySurface.querySelector('.size-11')).not.toBeNull()
+    expect(primarySurface.querySelector('.ring-status-warning\\/50')).not.toBeNull()
+    expect(screen.getByText('Ada').className).toContain('font-semibold')
+    expect(screen.getByText('Ada').className).toContain('text-sm')
+
+    const normalSurface = surfaces[1]!
+    expect(normalSurface.getAttribute('data-primary-bot')).toBeNull()
+    expect(normalSurface.className).not.toContain('py-2')
+    expect(normalSurface.querySelector('.size-8')).not.toBeNull()
+    expect(normalSurface.querySelector('.size-11')).toBeNull()
+    expect(normalSurface.querySelector('.ring-status-warning\\/50')).toBeNull()
+    expect(screen.getByText('Grace').className).toContain('text-[13px]')
   })
 })

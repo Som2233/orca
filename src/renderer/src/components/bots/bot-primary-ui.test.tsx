@@ -122,6 +122,12 @@ describe('Primary bot badge and context menus', () => {
     )
 
     expect(document.querySelector('[data-bot-primary-badge]')).toBeNull()
+    const initialSurface = document.querySelector('[data-worktree-card-surface="true"]')
+    expect(initialSurface?.getAttribute('data-primary-bot')).toBeNull()
+    expect(initialSurface?.className).not.toContain('py-2')
+    expect(initialSurface?.querySelector('.size-8')).not.toBeNull()
+    expect(initialSurface?.querySelector('.size-11')).toBeNull()
+    expect(initialSurface?.querySelector('.ring-status-warning\\/50')).toBeNull()
 
     fireEvent.contextMenu(screen.getByText('Alpha'))
     fireEvent.click(screen.getByRole('menuitem', { name: 'Set as Primary Bot' }))
@@ -129,6 +135,14 @@ describe('Primary bot badge and context menus', () => {
     expect(useAppStore.getState().primaryBotId).toBe('alpha')
     expect(uiSetMock).toHaveBeenCalledWith({ primaryBotId: 'alpha' })
     expect(document.querySelector('[data-bot-primary-badge]')).not.toBeNull()
+    const primarySurface = document.querySelector('[data-worktree-card-surface="true"]')
+    expect(primarySurface?.getAttribute('data-primary-bot')).toBe('true')
+    expect(primarySurface?.className).toContain('py-2')
+    expect(primarySurface?.className).toContain('mb-1.5')
+    expect(primarySurface?.querySelector('.size-11')).not.toBeNull()
+    expect(primarySurface?.querySelector('.ring-status-warning\\/50')).not.toBeNull()
+    expect(screen.getByText('Alpha').className).toContain('font-semibold')
+    expect(screen.getByText('Alpha').className).toContain('text-sm')
 
     fireEvent.contextMenu(screen.getByText('Alpha'))
     fireEvent.click(screen.getByRole('menuitem', { name: 'Unset Primary Bot' }))
@@ -136,6 +150,10 @@ describe('Primary bot badge and context menus', () => {
     expect(useAppStore.getState().primaryBotId).toBeNull()
     expect(uiSetMock).toHaveBeenCalledWith({ primaryBotId: null })
     expect(document.querySelector('[data-bot-primary-badge]')).toBeNull()
+    const unsetSurface = document.querySelector('[data-worktree-card-surface="true"]')
+    expect(unsetSurface?.getAttribute('data-primary-bot')).toBeNull()
+    expect(unsetSurface?.querySelector('.size-8')).not.toBeNull()
+    expect(unsetSurface?.querySelector('.size-11')).toBeNull()
   })
 
   it('excludes BotGroup rows and shared external bots from primary bot menu items', () => {
