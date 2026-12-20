@@ -1,5 +1,15 @@
 // A bot's home folder: what it is (SOUL.md), what it remembers (MEMORY.md, memory/) and the files that point its agent at both.
-import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import {
+  lstat,
+  mkdir,
+  readdir,
+  readFile,
+  realpath,
+  rename,
+  rm,
+  stat,
+  writeFile
+} from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { getAppEnvironment } from '../../shared/app-lifecycle/app-environment'
@@ -39,6 +49,14 @@ export type BotHomeFilesystem = {
   reserveDirectory(path: string): Promise<boolean>
   makeDirectory(path: string): Promise<void>
   removeTree(path: string): Promise<void>
+  renamePath?(from: string, to: string): Promise<void>
+  lstatEntry?(path: string): Promise<{
+    isSymbolicLink: boolean
+    isFile: boolean
+    isDirectory: boolean
+    size: number
+  } | null>
+  realpath?(path: string): Promise<string | null>
 }
 
 export const localBotHomeFilesystem: BotHomeFilesystem = {
@@ -85,7 +103,19 @@ export const localBotHomeFilesystem: BotHomeFilesystem = {
   makeDirectory: async (path) => {
     await mkdir(path, { recursive: true })
   },
-  removeTree: (path) => rm(path, { recursive: true, force: true })
+  removeTree: (path) => rm(path, { recursive: true, force: true }),
+  renamePath: (from, to) => rename(from, to),
+  lstatEntry: (path) =>
+    lstat(path).then(
+      (s) => ({
+        isSymbolicLink: s.isSymbolicLink(),
+        isFile: s.isFile(),
+        isDirectory: s.isDirectory(),
+        size: s.size
+      }),
+      () => null
+    ),
+  realpath: (path) => realpath(path).catch(() => null)
 }
 
 export type BotsRootPaths = ProfileStatePaths

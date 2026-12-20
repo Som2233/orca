@@ -34,6 +34,7 @@ import { BOT_ASKS_METHOD } from './bots-asks'
 import { BOT_CHAT_TREE_METHODS } from './bots-chat-tree'
 import { BOT_MEMORY_METHODS } from './bots-memory'
 import { BOT_KICKOFF_METHODS } from './bots-kickoff'
+import { BOT_AVATAR_RIG_METHODS } from './bots-avatar-rig'
 import { newHomeChatOf } from './bots-caller-home'
 import { createChatOrcaSessionIdResolver } from '../../orchestration/addressing/session-lineage/canonical-orca-session-id'
 import { namedOrCallerBot } from './bots-caller-bot'
@@ -197,6 +198,7 @@ export const BOT_METHODS = [
       )
     })
   }),
+  ...BOT_AVATAR_RIG_METHODS,
   defineMethod({
     name: 'bots.activity',
     permission: 'workspace',
