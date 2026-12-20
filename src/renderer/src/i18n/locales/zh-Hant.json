@@ -35959,5 +35959,119 @@
   "forms": {
     "required": "此欄位為必填。",
     "port": "請輸入 1 到 65535 之間的連接埠號碼。"
+  },
+  "pipelineLibrary": {
+    "scope": {
+      "primaryBot": "主機器人（推薦）",
+      "specificBots": "指定機器人",
+      "project": "專案範圍",
+      "global": "全域範圍"
+    },
+    "scopeShort": {
+      "primaryBot": "主機器人",
+      "specificBots": "指定機器人",
+      "project": "專案",
+      "global": "全域"
+    },
+    "launch": {
+      "missingRequired": "請填寫必填參數：{{slots}}",
+      "renderFailed": "準備啟動提示詞失敗。",
+      "titleWithName": "啟動 {{name}}",
+      "title": "啟動流程",
+      "description": "填寫下方參數槽位後，可填入聊天輸入框或立即派發。",
+      "noSlotsDescription": "此流程沒有參數槽位。可填入聊天輸入框或立即派發。",
+      "defaultPlaceholder": "預設值：{{value}}",
+      "valuePlaceholder": "輸入 {{name}} 的值",
+      "readyNoParameters": "無需參數，可直接啟動。",
+      "fillIntoChat": "填入聊天輸入框",
+      "dispatchNow": "立即派發",
+      "copiedFallback": "找不到可用的聊天輸入框，啟動提示詞已複製到剪貼簿。"
+    },
+    "slots": {
+      "required": "必填",
+      "optional": "選填"
+    },
+    "errors": {
+      "loadFailed": "載入流程庫失敗。",
+      "createFailed": "建立流程草稿失敗。",
+      "updateFailed": "儲存草稿變更失敗。",
+      "approveFailed": "審批草稿失敗。",
+      "discardFailed": "捨棄草稿失敗。",
+      "toggleFailed": "更新流程狀態失敗。",
+      "deleteFailed": "刪除流程失敗。"
+    },
+    "newDraft": {
+      "defaultTitle": "未命名流程",
+      "defaultDescription": "封裝為參數化技能的可重複使用工作流"
+    },
+    "drawer": {
+      "title": "流程庫",
+      "newDraft": "新增草稿",
+      "refresh": "重新整理流程",
+      "description": "審核暫存 SOP 草稿、校準參數槽位並一鍵啟動已發佈流程。"
+    },
+    "budget": {
+      "activeSummary": "已啟用：{{activeCount}} · 索引預算：約 {{tokens}} tokens",
+      "isolatedZeroTokens": "草稿 ({{staging}}) 與已停用 ({{disabled}})：0 tokens"
+    },
+    "tabs": {
+      "pendingReview": "待審核 ({{count}})",
+      "library": "流程庫 ({{count}})"
+    },
+    "search": {
+      "placeholder": "搜尋流程…",
+      "ariaLabel": "搜尋流程"
+    },
+    "review": {
+      "emptyTitle": "暫無待審核草稿",
+      "emptyDescription": "暫存草稿與活躍技能目錄實體隔離，在審批通過前消耗 0 上下文 tokens。",
+      "cancelDiscard": "取消",
+      "selectTextFirst": "請先在 Markdown 編輯器中選取文字，再將其轉換為參數槽位。",
+      "stagingBadge": "暫存中 · 0 tokens",
+      "estimatedIndexTokens": "啟用後索引：約 {{count}} tokens",
+      "sourceBadge": "來源：{{source}}",
+      "saveDraft": "儲存草稿",
+      "nameLabel": "流程名稱",
+      "scopeLabel": "注入範圍",
+      "targetBotsLabel": "目標機器人 ID（逗號分隔）",
+      "targetBotsPlaceholder": "bot-a, bot-b",
+      "targetProjectsLabel": "目標專案（逗號分隔）",
+      "targetProjectsPlaceholder": "project-alpha, project-beta",
+      "descriptionLabel": "索引摘要",
+      "descriptionPlaceholder": "啟用此流程時注入上下文的簡明摘要",
+      "localPathsDetected": "偵測到 {{count}} 處硬編碼本機路徑",
+      "replaceLocalPaths": "一鍵替換為 [target_path]",
+      "slotsHeading": "參數槽位 ({{count}})",
+      "convertSelection": "將選取文字轉為 [槽位]",
+      "noSlotsHint": "在 Markdown 中使用 [parameter_name] 或選取文字以擷取可重複使用參數槽位。",
+      "slotDefaultPlaceholder": "預設值",
+      "slotDefaultAria": "{{name}} 的預設值",
+      "slotDescriptionPlaceholder": "槽位說明",
+      "slotDescriptionAria": "{{name}} 的說明",
+      "sopBodyHeading": "流程步驟說明",
+      "viewCards": "SOP 卡片",
+      "viewMarkdown": "Markdown",
+      "markdownEditorAria": "流程 Markdown 內文",
+      "emptySteps": "尚未偵測到步驟。",
+      "confirmDiscard": "確認捨棄",
+      "discard": "捨棄",
+      "saveWithoutEnabling": "暫存但不啟用",
+      "approveAndEnable": "通過並啟用"
+    },
+    "library": {
+      "emptyTitle": "暫無已發佈流程",
+      "emptyDescription": "從待審核中審批草稿即可發佈到此處。已停用流程會保留在磁碟中且消耗 0 上下文 tokens。",
+      "slotCount": "{{count}} 個槽位",
+      "activeTokens": "約 {{count}} tok",
+      "disabledZeroTokens": "0 tok · 已停用",
+      "toggleAria": "切換 {{name}} 啟用狀態",
+      "usageCount": "執行：{{count}} 次",
+      "confirmDelete": "刪除",
+      "deleteAria": "刪除 {{name}}",
+      "launch": "啟動"
+    },
+    "trigger": {
+      "label": "流程庫"
+    }
   }
 }

@@ -92,6 +92,7 @@ export default function SkillsPage(): React.JSX.Element {
   const [installOpen, setInstallOpen] = useState(false)
   const [installLink, setInstallLink] = useState('')
   const [managementOpen, setManagementOpen] = useState(false)
+  const [pipelineDrawerOpen, setPipelineDrawerOpen] = useState(false)
   const [filters, setFilters] = useState<SkillsFilterState>(NO_FILTERS)
   const [view, setView] = useState<SkillsPageView>('skills')
   const ownedShares = useOwnedSkillShares()
@@ -325,6 +326,7 @@ export default function SkillsPage(): React.JSX.Element {
           onInstallFromLink={openInstallDialog}
           onManageInstalls={() => setManagementOpen(true)}
           onOpenSharedLinks={openSharedLinks}
+          onOpenPipelineLibrary={() => setPipelineDrawerOpen(true)}
         />
       )}
       <SkillsFilterToolbar
@@ -411,9 +413,12 @@ export default function SkillsPage(): React.JSX.Element {
         installLink={installLink}
         installOpen={installOpen}
         managementOpen={managementOpen}
+        pipelineDrawerOpen={pipelineDrawerOpen}
         onCloseShare={closeShare}
         onInstallOpenChange={changeInstallOpen}
         onManagementOpenChange={setManagementOpen}
+        onPipelineDrawerOpenChange={setPipelineDrawerOpen}
+        onPipelineLibraryChanged={() => void loadSkills(true)}
       />
     </RailPage>
   )

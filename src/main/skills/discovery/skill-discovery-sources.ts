@@ -26,20 +26,19 @@ import {
   resolveEnvironmentSkillProviderRoots,
   resolveQwenCodeSkillsRoot
 } from '../providers/skill-provider-runtime-roots'
+import { activePipelineDiscoveryRoot } from '../../pipeline-library/pipeline-library-paths'
 
 export type SkillScanRoot = Omit<SkillDiscoverySource, 'exists' | 'skippedReason'>
 type SkillDiscoveryPathApi = Pick<typeof posix, 'basename' | 'join'>
 
-function source(
+const source = (
   id: string,
   label: string,
   path: string,
   sourceKind: SkillSourceKind,
   providers: SkillProvider[],
   owner: AgentType | null
-): SkillScanRoot {
-  return { id, label, path, sourceKind, providers, owner }
-}
+): SkillScanRoot => ({ id, label, path, sourceKind, providers, owner })
 
 // Why: Claude has its own SkillProvider tag; every other agent shares agent-skills.
 function skillProvidersFor(id: SkillInstallProviderId): SkillProvider[] {
@@ -253,7 +252,8 @@ export function buildSkillDiscoverySources(
       'home',
       ['agent-skills'],
       'antigravity'
-    )
+    ),
+    activePipelineDiscoveryRoot(home, pathApi.join)
   ]
 
   const projectPaths = new Set<string>()

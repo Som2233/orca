@@ -866,6 +866,16 @@ import {
   PairedServerSetAccessParams
 } from './paired-server-asks-params'
 import {
+  PipelineLibraryApproveDraftParams,
+  PipelineLibraryCreateDraftParams,
+  PipelineLibraryDeleteParams,
+  PipelineLibraryDiscardDraftParams,
+  PipelineLibraryListParams,
+  PipelineLibraryRenderLaunchPromptParams,
+  PipelineLibrarySetEnabledParams,
+  PipelineLibraryUpdateDraftParams
+} from './pipeline-library/pipeline-library-params'
+import {
   PluginCatalogAddParams,
   PluginCatalogRemoveParams,
   PluginDevEmitParams,
@@ -2351,6 +2361,14 @@ export const RPC_PARAMS_BY_METHOD = {
   'pairing.provisionRelay': PairingProvisionRelayParamsSchema,
   'pairing.registerDeviceKey': RegisterDeviceKeyParamsSchema,
   'pairing.revokeDevice': PairingRevokeDeviceParamsSchema,
+  'pipelineLibrary.approveDraft': PipelineLibraryApproveDraftParams,
+  'pipelineLibrary.createDraft': PipelineLibraryCreateDraftParams,
+  'pipelineLibrary.deletePipeline': PipelineLibraryDeleteParams,
+  'pipelineLibrary.discardDraft': PipelineLibraryDiscardDraftParams,
+  'pipelineLibrary.list': PipelineLibraryListParams,
+  'pipelineLibrary.renderLaunchPrompt': PipelineLibraryRenderLaunchPromptParams,
+  'pipelineLibrary.setEnabled': PipelineLibrarySetEnabledParams,
+  'pipelineLibrary.updateDraft': PipelineLibraryUpdateDraftParams,
   'plugins.catalogAdd': PluginCatalogAddParams,
   'plugins.catalogList': null,
   'plugins.catalogRemove': PluginCatalogRemoveParams,

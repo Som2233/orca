@@ -35973,5 +35973,119 @@
   "forms": {
     "required": "This field is required.",
     "port": "Enter a port from 1 to 65535."
+  },
+  "pipelineLibrary": {
+    "scope": {
+      "primaryBot": "Primary bot (Recommended)",
+      "specificBots": "Specific bots",
+      "project": "Project",
+      "global": "Global"
+    },
+    "scopeShort": {
+      "primaryBot": "Primary bot",
+      "specificBots": "Specific bots",
+      "project": "Project",
+      "global": "Global"
+    },
+    "launch": {
+      "missingRequired": "Fill required parameters: {{slots}}",
+      "renderFailed": "Failed to prepare launch prompt.",
+      "titleWithName": "Launch {{name}}",
+      "title": "Launch pipeline",
+      "description": "Fill the parameter slots below, then insert into chat input or dispatch immediately.",
+      "noSlotsDescription": "This pipeline has no parameter slots. Insert into chat input or dispatch immediately.",
+      "defaultPlaceholder": "Default: {{value}}",
+      "valuePlaceholder": "Enter value for {{name}}",
+      "readyNoParameters": "Ready to launch with no parameters.",
+      "fillIntoChat": "Fill into chat input",
+      "dispatchNow": "Dispatch now",
+      "copiedFallback": "No active chat input found. Launch prompt copied to clipboard."
+    },
+    "slots": {
+      "required": "Required",
+      "optional": "Optional"
+    },
+    "errors": {
+      "loadFailed": "Failed to load pipeline library.",
+      "createFailed": "Failed to create pipeline draft.",
+      "updateFailed": "Failed to save draft changes.",
+      "approveFailed": "Failed to approve draft.",
+      "discardFailed": "Failed to discard draft.",
+      "toggleFailed": "Failed to update pipeline state.",
+      "deleteFailed": "Failed to delete pipeline."
+    },
+    "newDraft": {
+      "defaultTitle": "Untitled pipeline",
+      "defaultDescription": "Reusable workflow packaged as a parameterized skill"
+    },
+    "drawer": {
+      "title": "Pipeline Library",
+      "newDraft": "New draft",
+      "refresh": "Refresh pipelines",
+      "description": "Review staged SOP drafts, calibrate parameter slots, and launch published pipelines."
+    },
+    "budget": {
+      "activeSummary": "Active: {{activeCount}} · Index budget: ~{{tokens}} tokens",
+      "isolatedZeroTokens": "Drafts ({{staging}}) & disabled ({{disabled}}): 0 tokens"
+    },
+    "tabs": {
+      "pendingReview": "Pending Review ({{count}})",
+      "library": "Library ({{count}})"
+    },
+    "search": {
+      "placeholder": "Search pipelines…",
+      "ariaLabel": "Search pipelines"
+    },
+    "review": {
+      "emptyTitle": "No drafts awaiting review",
+      "emptyDescription": "Staged drafts are stored outside active skill discovery and consume 0 context tokens until approved.",
+      "cancelDiscard": "Cancel",
+      "selectTextFirst": "Select text in the Markdown editor to convert it into a parameter slot.",
+      "stagingBadge": "Staging · 0 tokens",
+      "estimatedIndexTokens": "Active index: ~{{count}} tokens",
+      "sourceBadge": "Source: {{source}}",
+      "saveDraft": "Save draft",
+      "nameLabel": "Pipeline name",
+      "scopeLabel": "Injection scope",
+      "targetBotsLabel": "Target bot IDs (comma-separated)",
+      "targetBotsPlaceholder": "bot-a, bot-b",
+      "targetProjectsLabel": "Target projects (comma-separated)",
+      "targetProjectsPlaceholder": "project-alpha, project-beta",
+      "descriptionLabel": "Index summary",
+      "descriptionPlaceholder": "Concise summary injected when this pipeline is active",
+      "localPathsDetected": "Detected {{count}} hardcoded local path(s)",
+      "replaceLocalPaths": "Replace with [target_path]",
+      "slotsHeading": "Parameter slots ({{count}})",
+      "convertSelection": "Convert selection to [slot]",
+      "noSlotsHint": "Use [parameter_name] or select text in Markdown to extract reusable parameter slots.",
+      "slotDefaultPlaceholder": "Default value",
+      "slotDefaultAria": "Default value for {{name}}",
+      "slotDescriptionPlaceholder": "Slot hint",
+      "slotDescriptionAria": "Description for {{name}}",
+      "sopBodyHeading": "Pipeline instructions",
+      "viewCards": "SOP cards",
+      "viewMarkdown": "Markdown",
+      "markdownEditorAria": "Pipeline Markdown body",
+      "emptySteps": "No steps detected yet.",
+      "confirmDiscard": "Confirm discard",
+      "discard": "Discard",
+      "saveWithoutEnabling": "Save without enabling",
+      "approveAndEnable": "Approve & enable"
+    },
+    "library": {
+      "emptyTitle": "No published pipelines yet",
+      "emptyDescription": "Approve a draft from Pending Review to publish it here. Disabled pipelines stay saved on disk with 0 context tokens.",
+      "slotCount": "{{count}} slots",
+      "activeTokens": "~{{count}} tok",
+      "disabledZeroTokens": "0 tok · disabled",
+      "toggleAria": "Toggle {{name}}",
+      "usageCount": "Runs: {{count}}",
+      "confirmDelete": "Delete",
+      "deleteAria": "Delete {{name}}",
+      "launch": "Launch"
+    },
+    "trigger": {
+      "label": "Pipelines"
+    }
   }
 }

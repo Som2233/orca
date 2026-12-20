@@ -269,6 +269,10 @@ export const DEFAULT_LAZY_RPC_METHOD_GROUPS: readonly LazyRpcMethodGroup[] = [
     async () => (await import('./window-ownership/window-ownership')).WINDOW_OWNERSHIP_METHODS
   ),
   group(
+    ['pipelineLibrary.'],
+    async () => (await import('./pipeline-library/pipeline-library')).PIPELINE_LIBRARY_METHODS
+  ),
+  group(
     ['ui.', 'settings.'],
     async () => (await import('./client-state/client-ui')).CLIENT_UI_METHODS
   )

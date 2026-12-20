@@ -257,6 +257,21 @@ export const HANDLER_GROUPS: readonly HandlerGroup[] = [
     load: async () => (await import('../skills/skills.js')).SKILL_HANDLERS
   },
   {
+    name: 'pipeline-library',
+    keys: [
+      'pipeline list',
+      'pipeline draft',
+      'pipeline approve',
+      'pipeline discard',
+      'pipeline enable',
+      'pipeline disable',
+      'pipeline delete',
+      'pipeline render'
+    ],
+    load: async () =>
+      (await import('../pipeline-library/pipeline-library.js')).PIPELINE_LIBRARY_HANDLERS
+  },
+  {
     name: 'search',
     keys: ['search'],
     load: async () => (await import('../session-search/search.js')).SEARCH_HANDLERS

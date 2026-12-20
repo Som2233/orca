@@ -35959,5 +35959,119 @@
   "forms": {
     "required": "此项为必填项。",
     "port": "请输入 1 到 65535 之间的端口号。"
+  },
+  "pipelineLibrary": {
+    "scope": {
+      "primaryBot": "主机器人（推荐）",
+      "specificBots": "指定机器人",
+      "project": "项目范围",
+      "global": "全局范围"
+    },
+    "scopeShort": {
+      "primaryBot": "主机器人",
+      "specificBots": "指定机器人",
+      "project": "项目",
+      "global": "全局"
+    },
+    "launch": {
+      "missingRequired": "请填写必填参数：{{slots}}",
+      "renderFailed": "准备启动提示词失败。",
+      "titleWithName": "启动 {{name}}",
+      "title": "启动流程",
+      "description": "填写下方参数槽位后，可填充至聊天输入框或立即派发。",
+      "noSlotsDescription": "此流程没有参数槽位。可填充至聊天输入框或立即派发。",
+      "defaultPlaceholder": "默认值：{{value}}",
+      "valuePlaceholder": "输入 {{name}} 的值",
+      "readyNoParameters": "无需参数，可直接启动。",
+      "fillIntoChat": "填充至聊天输入框",
+      "dispatchNow": "立即派发",
+      "copiedFallback": "未找到可用的聊天输入框，启动提示词已复制到剪贴板。"
+    },
+    "slots": {
+      "required": "必填",
+      "optional": "可选"
+    },
+    "errors": {
+      "loadFailed": "加载流程库失败。",
+      "createFailed": "创建流程草稿失败。",
+      "updateFailed": "保存草稿更改失败。",
+      "approveFailed": "审批草稿失败。",
+      "discardFailed": "丢弃草稿失败。",
+      "toggleFailed": "更新流程状态失败。",
+      "deleteFailed": "删除流程失败。"
+    },
+    "newDraft": {
+      "defaultTitle": "未命名流程",
+      "defaultDescription": "封装为参数化技能的可复用工作流"
+    },
+    "drawer": {
+      "title": "流程库",
+      "newDraft": "新建草稿",
+      "refresh": "刷新流程",
+      "description": "审核暂存 SOP 草稿、校准参数槽位并一键启动已发布流程。"
+    },
+    "budget": {
+      "activeSummary": "已启用：{{activeCount}} · 索引预算：约 {{tokens}} tokens",
+      "isolatedZeroTokens": "草稿 ({{staging}}) 与已停用 ({{disabled}})：0 tokens"
+    },
+    "tabs": {
+      "pendingReview": "待审核 ({{count}})",
+      "library": "流程库 ({{count}})"
+    },
+    "search": {
+      "placeholder": "搜索流程…",
+      "ariaLabel": "搜索流程"
+    },
+    "review": {
+      "emptyTitle": "暂无待审核草稿",
+      "emptyDescription": "暂存草稿与活跃技能目录物理隔离，在审批通过前消耗 0 上下文 tokens。",
+      "cancelDiscard": "取消",
+      "selectTextFirst": "请先在 Markdown 编辑器中选中文本，再将其转换为参数槽位。",
+      "stagingBadge": "暂存中 · 0 tokens",
+      "estimatedIndexTokens": "启用后索引：约 {{count}} tokens",
+      "sourceBadge": "来源：{{source}}",
+      "saveDraft": "保存草稿",
+      "nameLabel": "流程名称",
+      "scopeLabel": "注入范围",
+      "targetBotsLabel": "目标机器人 ID（逗号分隔）",
+      "targetBotsPlaceholder": "bot-a, bot-b",
+      "targetProjectsLabel": "目标项目（逗号分隔）",
+      "targetProjectsPlaceholder": "project-alpha, project-beta",
+      "descriptionLabel": "索引摘要",
+      "descriptionPlaceholder": "启用此流程时注入上下文的简明摘要",
+      "localPathsDetected": "检测到 {{count}} 处硬编码本地路径",
+      "replaceLocalPaths": "一键替换为 [target_path]",
+      "slotsHeading": "参数槽位 ({{count}})",
+      "convertSelection": "将选中文本转为 [槽位]",
+      "noSlotsHint": "在 Markdown 中使用 [parameter_name] 或选中文本以提取可复用参数槽位。",
+      "slotDefaultPlaceholder": "默认值",
+      "slotDefaultAria": "{{name}} 的默认值",
+      "slotDescriptionPlaceholder": "槽位说明",
+      "slotDescriptionAria": "{{name}} 的说明",
+      "sopBodyHeading": "流程步骤说明",
+      "viewCards": "SOP 卡片",
+      "viewMarkdown": "Markdown",
+      "markdownEditorAria": "流程 Markdown 正文",
+      "emptySteps": "暂未检测到步骤。",
+      "confirmDiscard": "确认丢弃",
+      "discard": "丢弃",
+      "saveWithoutEnabling": "暂存但不启用",
+      "approveAndEnable": "通过并启用"
+    },
+    "library": {
+      "emptyTitle": "暂无已发布流程",
+      "emptyDescription": "从待审核中审批草稿即可发布到此处。已停用流程会保留在磁盘中且消耗 0 上下文 tokens。",
+      "slotCount": "{{count}} 个槽位",
+      "activeTokens": "约 {{count}} tok",
+      "disabledZeroTokens": "0 tok · 已停用",
+      "toggleAria": "切换 {{name}} 启用状态",
+      "usageCount": "运行：{{count}} 次",
+      "confirmDelete": "删除",
+      "deleteAria": "删除 {{name}}",
+      "launch": "启动"
+    },
+    "trigger": {
+      "label": "流程库"
+    }
   }
 }
