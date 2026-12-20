@@ -19,6 +19,7 @@ const DESTINATION_VISIBLE: Record<
   (settings: AppState['settings']) => boolean
 > = {
   tasks: (settings) => settings?.showTasksButton !== false,
+  kanban: (settings) => settings?.showKanbanButton !== false,
   automations: shouldShowAutomationsButton,
   artifacts: shouldShowArtifactsButton,
   skills: shouldShowSkillsButton,
@@ -30,6 +31,7 @@ const DESTINATION_VISIBLE: Record<
 const DESTINATION_SETTING: Record<
   AppRailDestinationId,
   | 'showTasksButton'
+  | 'showKanbanButton'
   | 'showAutomationsButton'
   | 'showArtifactsButton'
   | 'showSkillsButton'
@@ -37,6 +39,7 @@ const DESTINATION_SETTING: Record<
   | 'showMobileButton'
 > = {
   tasks: 'showTasksButton',
+  kanban: 'showKanbanButton',
   automations: 'showAutomationsButton',
   artifacts: 'showArtifactsButton',
   skills: 'showSkillsButton',
@@ -51,6 +54,7 @@ export function setRailDestinationShown(id: AppRailDestinationId, shown: boolean
 
 const DESTINATION_OPEN: Record<AppRailDestinationId, (state: AppState) => void> = {
   tasks: (state) => state.openTaskPage(),
+  kanban: (state) => state.openKanbanPage(),
   automations: (state) => state.openAutomationsPage(),
   artifacts: (state) => state.openArtifactsPage(),
   skills: (state) => state.openSkillsPage(),
@@ -85,6 +89,28 @@ export function shownRailDestinationsFromKey(key: string): AppRailDestinationId[
 
 export const selectCurrentRailDestination = (s: AppState): AppRailDestinationId | null =>
   isRailDestinationId(s.activeView) ? s.activeView : null
+
+export function getRailDestinationLabel(
+  id: AppRailDestinationId,
+  t: (key: string, fallback: string) => string
+): string {
+  switch (id) {
+    case 'tasks':
+      return t('auto.components.sidebar.SidebarNav.fee535205b', 'Tasks')
+    case 'kanban':
+      return t('projectKanban.navTitle', 'Project Board')
+    case 'automations':
+      return t('auto.components.sidebar.SidebarNav.f323383e9a', 'Automations')
+    case 'artifacts':
+      return t('auto.components.sidebar.SidebarNav.artifacts', 'Artifacts')
+    case 'skills':
+      return t('auto.components.sidebar.SidebarNav.skills', 'Skills')
+    case 'plugins':
+      return t('auto.components.settings.PluginsSettingsSection.title', 'Plugins')
+    case 'mobile':
+      return t('auto.components.sidebar.SidebarNav.1b5c41caee', 'Orca Mobile')
+  }
+}
 
 /**
  * Open a rail destination. From Settings this runs only after its discard check approves, and Settings closes first so

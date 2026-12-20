@@ -290,6 +290,7 @@ export type BotItemRecord = {
   madeBy: BotItemMadeBy | null
   /** The teammates it is for, by Orca account, sorted; null: the owner's. */
   actsForAccounts: readonly string[] | null
+  projectId: string | null
   title: string
   description: string | null
   doneMeans: string | null

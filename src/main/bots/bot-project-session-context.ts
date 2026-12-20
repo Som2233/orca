@@ -8,7 +8,14 @@ import {
 import type { Project, ProjectHostSetup } from '../../shared/project/project-types'
 import type { Repo } from '../../shared/repository/repo-types'
 import { folderWorkspaceKey } from '../../shared/workspace/identity/workspace-scope'
-import { isCanonicalPathContained } from '../runtime/workspaces/task-folder/task-folder-symlink'
+import {
+  DEFAULT_PROJECT_MD_FILENAME,
+  readBoundedProjectContextFile
+} from '../project-kanban/project-md'
+import {
+  decodeUtf8BoundedSlice,
+  validateContainedProjectFilePath
+} from '../project-kanban/project-md-safe-io'
 import type { BotProjectRuntimeEnvStore } from './bot-project-runtime-env'
 
 const MAX_PROJECT_INSTRUCTIONS_BYTES = 32_768
@@ -188,23 +195,18 @@ async function readBoundedProjectInstructions(
   if (!canonicalRoot) {
     return null
   }
-  const candidatePath = path.resolve(canonicalRoot, trimmed)
-  const stat = await fs.lstat(candidatePath).catch(() => null)
-  if (!stat || stat.isSymbolicLink() || !stat.isFile()) {
+  const validated = await validateContainedProjectFilePath(canonicalRoot, trimmed)
+  if (!validated.ok || !validated.exists || !validated.canonicalFilePath) {
     return null
   }
-  const canonicalCandidate = await fs.realpath(candidatePath).catch(() => null)
-  if (!canonicalCandidate || !isCanonicalPathContained(canonicalCandidate, canonicalRoot)) {
-    return null
-  }
-  const fh = await fs.open(canonicalCandidate, 'r').catch(() => null)
+  const fh = await fs.open(validated.canonicalFilePath, 'r').catch(() => null)
   if (!fh) {
     return null
   }
   try {
     const buffer = Buffer.allocUnsafe(MAX_PROJECT_INSTRUCTIONS_BYTES)
     const { bytesRead } = await fh.read(buffer, 0, MAX_PROJECT_INSTRUCTIONS_BYTES, 0)
-    const text = buffer.subarray(0, bytesRead).toString('utf8').trim()
+    const text = decodeUtf8BoundedSlice(buffer, bytesRead).trim()
     return text.length > 0 ? text : null
   } catch {
     return null
@@ -253,16 +255,20 @@ export async function buildBotBoundProjectInstructions(
     sections.push(`Repositories & folders:\n${memberLines.join('\n')}`)
   }
 
-  const instructionsPath = project.config?.instructionsPath?.trim()
+  const configuredInstructionsPath = project.config?.instructionsPath?.trim() || null
   const primaryRoot =
     localRepos[0]?.path ??
     project.members?.find((member) => isLocalMemberSource(member))?.sourcePath ??
     null
-  if (instructionsPath && primaryRoot) {
-    const content = await readBoundedProjectInstructions(primaryRoot, instructionsPath)
-    if (content) {
+  if (primaryRoot) {
+    const resolvedRelativePath = configuredInstructionsPath ?? DEFAULT_PROJECT_MD_FILENAME
+    const loaded = configuredInstructionsPath
+      ? await readBoundedProjectInstructions(primaryRoot, configuredInstructionsPath)
+      : ((await readBoundedProjectContextFile(primaryRoot, DEFAULT_PROJECT_MD_FILENAME))?.content ??
+        null)
+    if (loaded) {
       sections.push(
-        `### Project Instructions (\`${instructionsPath}\`)\n<project-instructions>\n${content}\n</project-instructions>`
+        `### Project Instructions (\`${resolvedRelativePath}\`)\n<project-instructions>\n${loaded}\n</project-instructions>`
       )
     }
   }

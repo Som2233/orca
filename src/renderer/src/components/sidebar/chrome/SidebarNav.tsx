@@ -1,5 +1,13 @@
 import React from 'react'
-import { BookOpen, CalendarClock, EyeOff, Files, Search, Smartphone } from 'lucide-react'
+import {
+  BookOpen,
+  CalendarClock,
+  EyeOff,
+  Files,
+  KanbanSquare,
+  Search,
+  Smartphone
+} from 'lucide-react'
 import { useAppStore } from '@/store/index'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { cn } from '@/lib/class-names'
@@ -26,6 +34,12 @@ export function shouldShowMobileButton(
 ): boolean {
   // Default-off: existing profiles without a choice were migrated to an explicit true on load.
   return settings?.showMobileButton === true
+}
+
+export function shouldShowKanbanButton(
+  settings: Partial<Pick<GlobalSettings, 'showKanbanButton'>> | null | undefined
+): boolean {
+  return settings?.showKanbanButton !== false
 }
 
 export function shouldShowAutomationsButton(
@@ -79,6 +93,7 @@ const SidebarNav = React.memo(function SidebarNav({
     return findProjectWindowRepo(repos, projectClaim)?.displayName ?? projectClaim.repoId
   }, [projectClaim, projectScoped, repos])
   const worktreePaletteShortcutCombos = useShortcutKeyComboDetails('worktree.palette')
+  const openKanbanPage = appStoreActions.openKanbanPage
   const openAutomationsPage = appStoreActions.openAutomationsPage
   const openMobilePage = appStoreActions.openMobilePage
   const openArtifactsPage = appStoreActions.openArtifactsPage
@@ -88,6 +103,9 @@ const SidebarNav = React.memo(function SidebarNav({
   const activeView = useAppStoreKey('activeView')
   const showAgentDashboardButton = useAppStoreKey('settings', (settings) =>
     shouldShowAgentDashboardButton(settings)
+  )
+  const showKanbanButton = useAppStoreKey('settings', (settings) =>
+    shouldShowKanbanButton(settings)
   )
   const showAutomationsButton = useAppStoreKey('settings', (settings) =>
     shouldShowAutomationsButton(settings)
@@ -101,6 +119,7 @@ const SidebarNav = React.memo(function SidebarNav({
   const showSkillsButton = useAppStoreKey('settings', (settings) =>
     shouldShowSkillsButton(settings)
   )
+  const kanbanActive = activeView === 'kanban'
   const automationsActive = activeView === 'automations'
   // With the experimental rail on, Tasks, Automations, Artifacts, Skills and Orca Mobile live on the rail instead.
   const appRailVisible = useAppStore(selectAppRailVisible)
@@ -111,6 +130,9 @@ const SidebarNav = React.memo(function SidebarNav({
   const mobileOnboardingBadge = useMobileSidebarOnboardingBadge(
     !projectScoped && showMobileButton && !appRailVisible
   )
+  const hideKanbanButton = React.useCallback(() => {
+    void updateSettings({ showKanbanButton: false })
+  }, [updateSettings])
   const hideAutomationsButton = React.useCallback(() => {
     void updateSettings({ showAutomationsButton: false })
   }, [updateSettings])
@@ -180,6 +202,33 @@ const SidebarNav = React.memo(function SidebarNav({
               <LazySidebarTaskNavButton />
             </React.Suspense>
           )}
+          {showKanbanButton && !appRailVisible ? (
+            <ContextMenu>
+              <ContextMenuTrigger asChild>
+                <button
+                  type="button"
+                  onClick={openKanbanPage}
+                  aria-current={kanbanActive ? 'page' : undefined}
+                  className={cn(
+                    'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] font-medium tracking-tight transition-colors',
+                    kanbanActive
+                      ? 'bg-worktree-sidebar-accent text-worktree-sidebar-accent-foreground'
+                      : 'text-worktree-sidebar-foreground/60 hover:bg-worktree-sidebar-foreground/8'
+                  )}
+                >
+                  <KanbanSquare
+                    className={cn(
+                      'size-4 shrink-0',
+                      !kanbanActive && SIDEBAR_NAV_DIMMED_ICON_CLASS_NAME
+                    )}
+                    strokeWidth={kanbanActive ? 2.25 : 1.75}
+                  />
+                  <span className="flex-1">{t('projectKanban.navTitle', 'Project Board')}</span>
+                </button>
+              </ContextMenuTrigger>
+              <HideSidebarMenu onHide={hideKanbanButton} />
+            </ContextMenu>
+          ) : null}
           {showArtifactsButton && !appRailVisible ? (
             <ContextMenu>
               <ContextMenuTrigger asChild>

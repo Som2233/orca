@@ -19,6 +19,9 @@ function applyMainWindowViewRequest(request: OpenInMainWindowRequest): void {
     case 'tasks':
       store.openTaskPage()
       return
+    case 'kanban':
+      store.openKanbanPage()
+      return
     case 'automations':
       if (request.automationRunNavigation) {
         openBotAutomation(

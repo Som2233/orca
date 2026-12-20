@@ -62,6 +62,7 @@ const ITEM_FIELD_RULES: Record<keyof BotItem, ItemFieldEqual> = {
   number: (a, b) => a.number === b.number,
   owner: (a, b) => structuralValuesEqual(a.owner, b.owner),
   assignee: (a, b) => structuralValuesEqual(a.assignee, b.assignee),
+  projectId: (a, b) => a.projectId === b.projectId,
   title: (a, b) => a.title === b.title,
   description: skipped,
   doneMeans: skipped,

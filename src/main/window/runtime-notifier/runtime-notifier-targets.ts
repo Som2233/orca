@@ -7,7 +7,7 @@ import {
 } from '../../../shared/window-ownership/window-claims'
 import { getLoadedBrowserHub } from '../../browser/hub/browser-hub-loader'
 import type { OrcaRuntimeService } from '../../runtime/orca-runtime'
-import { appWindowByKey, fullAppWindows } from '../app-window-registry'
+import { appWindowByKey, appWindowOfKind, fullAppWindows } from '../app-window-registry'
 import type { RuntimeTrackedWindowSet } from '../runtime-tracked-windows'
 
 export type ProcessRuntimeNotifierState = {
@@ -41,6 +41,16 @@ export function createRuntimeNotifierTargets(
       }
     }
     return sent > 0
+  }
+
+  const sendToAllFullAndKanban = (channel: string, payload?: unknown): boolean => {
+    const sentFull = sendToAllFull(channel, payload)
+    const kanbanWin = appWindowOfKind('kanban')
+    if (kanbanWin && !kanbanWin.isDestroyed() && !kanbanWin.webContents.isDestroyed()) {
+      kanbanWin.webContents.send(channel, payload)
+      return true
+    }
+    return sentFull
   }
 
   const sendToMain = (channel: string, payload?: unknown): boolean =>
@@ -165,6 +175,7 @@ export function createRuntimeNotifierTargets(
     resolveLiveWindow,
     sendToWindow,
     sendToAllFull,
+    sendToAllFullAndKanban,
     resolveOwnerWindow,
     sendToWorkspaceOwner,
     sendToWorktreeOwner,

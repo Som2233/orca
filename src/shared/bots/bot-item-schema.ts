@@ -156,6 +156,7 @@ export const BotItemSchema: z.ZodType<BotItem, unknown> = lazyZodSchema(() =>
         z.looseObject({ kind: z.literal('owner') })
       ])
     ),
+    projectId: salvagedOptional('projectId', z.string().nullable()),
     title: z.string(),
     description: z.string().nullable(),
     doneMeans: z.string().nullable(),

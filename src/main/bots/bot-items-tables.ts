@@ -34,7 +34,7 @@ export class BotItemsTables {
   ) {}
 
   protected get columns() {
-    return itemColumns(this.canMutateSchema)
+    return itemColumns(this.canMutateSchema, this.db)
   }
 
   dispose(): void {

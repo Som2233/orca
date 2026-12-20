@@ -29889,7 +29889,8 @@
       "pageSearch": "Search this page",
       "editorNavigateBack": "Navigate back",
       "editorNavigateForward": "Navigate forward",
-      "editorGoToSymbolInWorkspace": "Go to symbol in workspace"
+      "editorGoToSymbolInWorkspace": "Go to symbol in workspace",
+      "viewKanban": "Toggle Project Board"
     },
     "group": {
       "global": "Global",
@@ -30199,7 +30200,8 @@
       "importGhosttyConfig": "Import Ghostty Config",
       "importKittyConfig": "Import Kitty Config",
       "pickAppIcon": "Choose app icon",
-      "appIconImage": "App icon image"
+      "appIconImage": "App icon image",
+      "projectKanbanTitle": "Orca Project Board"
     }
   },
   "taskProviders": {
@@ -35983,5 +35985,129 @@
   "forms": {
     "required": "This field is required.",
     "port": "Enter a port from 1 to 65535."
+  },
+  "projectKanban": {
+    "navTitle": "Project Board",
+    "createDialog": {
+      "created": "Added project {{name}}",
+      "title": "New Project",
+      "description": "Register any Git repository or plain operational folder as a long-term project.",
+      "directoryPath": "Directory path",
+      "directoryPlaceholder": "/path/to/project-folder",
+      "browse": "Browse",
+      "detecting": "Checking directory…",
+      "gitDetected": "Git repository detected",
+      "folderDetected": "Folder project",
+      "newFolder": "New folder project (will be created)",
+      "hint": "Works with Git repositories and non-Git folders alike.",
+      "displayName": "Display name",
+      "namePlaceholder": "Docs Project",
+      "initGit": "Initialize Git repository",
+      "keepProjectMd": "Keep existing PROJECT.md context file",
+      "createProjectMd": "Create PROJECT.md context template if missing",
+      "bindBot": "Primary bot (optional)",
+      "noBot": "None (bind later)",
+      "submit": "Create Project"
+    },
+    "headerBadge": {
+      "label": "Needs You {{needsYou}} · Running {{running}}",
+      "aria": "Project Board: {{label}}",
+      "tooltip": "Toggle Project Board ({{shortcut}})"
+    },
+    "columns": {
+      "needsYou": "Needs You",
+      "inProgress": "In Progress",
+      "queued": "Queued",
+      "doneAll": "Done (All)",
+      "recentDone": "Recent Done (24h)"
+    },
+    "empty": {
+      "title": "No matching items on the board",
+      "description": "Items created by bots or assigned to projects appear here automatically."
+    },
+    "idleBots": {
+      "summary": "{{count}} idle bots hidden (0 active items)"
+    },
+    "card": {
+      "snoozed": "Snoozed",
+      "archived": ">24h",
+      "snooze": "Snooze 2 hours",
+      "openChat": "Open chat",
+      "hide": "Hide from board",
+      "progressLabel": "{{completed}} of {{total}} stages"
+    },
+    "inspector": {
+      "savedProjectMd": "Saved {{file}}",
+      "close": "Close inspector",
+      "boundBots": "Bound bots:",
+      "none": "None",
+      "activeAutomations": "{{count}} active automations",
+      "openExternal": "Open in Editor",
+      "preview": "Preview",
+      "edit": "Edit",
+      "loading": "Loading context…",
+      "noLocalRoot": "This project has no local root folder on this machine.",
+      "mdPlaceholder": "# Project Goals\n\nDescribe persistent context, guidelines, and decisions for bots bound to this project.",
+      "save": "Save",
+      "missingMd": "No PROJECT.md found yet. Add persistent goals and guidelines so bound bots inherit project context automatically.",
+      "createMd": "Create PROJECT.md",
+      "snooze": "Snooze 2h",
+      "openChat": "Open Chat",
+      "needsYourDecision": "Needs your decision",
+      "replyPlaceholder": "Write a reply…",
+      "send": "Send",
+      "waitingOn": "Waiting on",
+      "description": "Description",
+      "doneMeans": "Done means",
+      "closeNote": "Close note",
+      "linkedWorkers": "Linked workers ({{count}})",
+      "deliverables": "Deliverables & links",
+      "loadFailed": "Failed to load PROJECT.md",
+      "saveFailed": "Failed to save PROJECT.md",
+      "sizeLimitKb": "{{used}} / {{max}} KB",
+      "truncatedNotice": "This file is {{total}} KB, which exceeds the {{max}} KB in-app preview limit. Saving here is disabled to avoid overwriting the full file — use \"Open in Editor\" to edit it safely."
+    },
+    "kind": {
+      "git": "Git",
+      "folder": "Folder"
+    },
+    "openChatUnavailable": "Chat session is not open on this host.",
+    "pageTitle": "Project Board",
+    "close": "Close Project Board",
+    "closeTooltip": "Return to previous view (Esc)",
+    "headerMeta": "{{projects}} projects · {{bots}} bots",
+    "refresh": "Refresh board",
+    "pipelines": "Pipelines",
+    "pipelinesSoon": "Multi-stage pipelines drawer slot",
+    "popOut": "Pop Out Window",
+    "newProject": "New Project",
+    "groupByLabel": "Group swimlanes",
+    "groupBy": {
+      "project": "By Project",
+      "bot": "By Bot"
+    },
+    "restoreHidden": "Show {{count}} hidden",
+    "showArchived": "Show >24h Archived",
+    "searchPlaceholder": "Filter items, projects, bots…",
+    "searchAria": "Filter project board",
+    "loading": "Loading project board…",
+    "independentLane": "Independent Short-Term Tasks",
+    "lane": {
+      "needsYouBadge": "{{count}} needs you"
+    },
+    "column": {
+      "emptyDash": "—"
+    },
+    "popoutError": {
+      "title": "Project Board hit an error.",
+      "description": "Retry to reload the Project Board window, or reopen it from Orca."
+    },
+    "errors": {
+      "popOutFailed": "Failed to open pop-out window.",
+      "loadFailed": "Failed to load project board.",
+      "sendResponseFailed": "Failed to send response.",
+      "snoozeFailed": "Failed to snooze item."
+    },
+    "projectMdLabel": "PROJECT.md"
   }
 }

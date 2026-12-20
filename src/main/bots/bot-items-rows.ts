@@ -1,7 +1,9 @@
 // Item rows as SQLite holds them, read loosely: a field a later build wrote, or one it can't read,
 // falls back instead of throwing.
 import { resolve } from 'node:path'
+import type SyncDatabase from '../sqlite/sync-database'
 import type { SqliteRow } from '../sqlite/sqlite-statement'
+import { hasItemsProjectIdColumn } from './bot-items-project-column'
 import {
   BOT_ITEM_EVENT_KINDS,
   BOT_ITEM_LINK_KINDS,
@@ -31,6 +33,7 @@ const ITEM_FIELDS = [
   'source',
   'made_by',
   'acts_for_accounts',
+  'project_id',
   'title',
   'description',
   'done_means',
@@ -59,8 +62,8 @@ const CURRENT_COLUMNS = {
 const NEWER_COLUMNS = { item: '*', items: 'items.*', joined: 'i.*', link: '*', event: '*' }
 
 // A newer build may have renamed a column. Keep reading the fields its rows still supply.
-export function itemColumns(currentSchema: boolean) {
-  return currentSchema ? CURRENT_COLUMNS : NEWER_COLUMNS
+export function itemColumns(currentSchema: boolean, db?: SyncDatabase) {
+  return currentSchema && (!db || hasItemsProjectIdColumn(db)) ? CURRENT_COLUMNS : NEWER_COLUMNS
 }
 
 export function text(row: SqliteRow, column: string): string {
@@ -161,6 +164,7 @@ export function itemRecordOf(row: SqliteRow): BotItemRecord {
     source: sourceOf(json(row, 'source')),
     madeBy: madeByOf(json(row, 'made_by')),
     actsForAccounts: accountsOf(json(row, 'acts_for_accounts')),
+    projectId: optionalText(row, 'project_id'),
     title: text(row, 'title'),
     description: optionalText(row, 'description'),
     doneMeans: optionalText(row, 'done_means'),

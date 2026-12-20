@@ -23,6 +23,7 @@ import { readNextWaitingCheckBackAt } from './bot-item-waiting-check-back-sql'
 import { readChatsHoldingItems, readOpenChatBotItems } from './bot-items-open-chat-read'
 import { readItemSlackOrigin } from './bot-item-slack-intents'
 
+import { readKanbanBotItems } from './bot-items-project-column'
 import { peopleScope, type BotItemListQuery } from './bot-items-list-read'
 
 export { peopleScope, type BotItemListQuery }
@@ -272,6 +273,10 @@ export class BotItemsReads extends BotItemsTables {
       }
     }
     return closes
+  }
+
+  listForKanban(options: Parameters<typeof readKanbanBotItems>[2]) {
+    return readKanbanBotItems(this.db, this.columns.items, options, itemRecordOf)
   }
 
   /** What item views need, for many items in one round trip: rows, links, Needs you questions, waits

@@ -48,6 +48,7 @@ export async function addItem(
     title: params.title,
     ...(params.description !== undefined ? { description: params.description } : {}),
     ...(params.doneMeans !== undefined ? { doneMeans: params.doneMeans } : {}),
+    ...(params.projectId !== undefined ? { projectId: params.projectId } : {}),
     status: params.status ?? 'planned',
     links,
     ...(startedIn ? { startedIn } : {}),

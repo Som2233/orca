@@ -4,6 +4,7 @@ import { isNonEmptyString, isPlainObject, parseExactHostId } from './window-clai
 export const MAIN_WINDOW_APP_VIEWS = [
   'settings',
   'tasks',
+  'kanban',
   'automations',
   'skills',
   'artifacts',

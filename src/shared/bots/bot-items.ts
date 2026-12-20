@@ -23,9 +23,8 @@ export const BOT_ITEM_OPEN_STATUSES: readonly BotItemStatus[] = [
 ]
 
 /** What the owner's status pickers offer: Waiting only where the item's host has it. */
-export function botItemPickerStatuses(waiting: boolean): readonly BotItemStatus[] {
-  return waiting ? BOT_ITEM_STATUSES : BOT_ITEM_STATUSES.filter((status) => status !== 'waiting')
-}
+export const botItemPickerStatuses = (waiting: boolean): readonly BotItemStatus[] =>
+  waiting ? BOT_ITEM_STATUSES : BOT_ITEM_STATUSES.filter((status) => status !== 'waiting')
 
 export const isOpenBotItemStatus = (status: BotItemStatus): boolean =>
   BOT_ITEM_OPEN_STATUSES.includes(status)
@@ -284,6 +283,7 @@ export type BotItem = {
   owner: { botId: string; name: string | null }
   /** Who is assigned to act on this item: the owning bot (default) or the human owner. Absent from older hosts. */
   assignee?: BotItemAssignee
+  projectId?: string | null
   title: string
   description: string | null
   doneMeans: string | null

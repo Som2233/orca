@@ -56,7 +56,7 @@ export function ensureProcessRuntimeNotifier(
     reposChanged: () => targets.sendToAllFull('repos:changed'),
     browserProfilesChanged: () => targets.sendToAllFull('browser:session:profilesChanged'),
     automationsChanged: (payload) => targets.sendToAllFull('automations:changed', payload),
-    botsChanged: (scope) => targets.sendToAllFull('bots:changed', scope),
+    botsChanged: (scope) => targets.sendToAllFullAndKanban('bots:changed', scope),
     orchestrationSessionWorkersChanged: (sessionId) =>
       targets.sendToAllFull('runtime:orchestrationSessionWorkersChanged', { sessionId }),
     peerMailReturned: () => targets.sendToAllFull('runtime:peerMailReturned'),

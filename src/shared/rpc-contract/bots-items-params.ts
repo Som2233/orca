@@ -41,6 +41,8 @@ export const BotItemsAdd = lazyZodSchema(() =>
     title: requiredString('Missing --title'),
     description: OptionalString,
     doneMeans: OptionalString,
+    /** Optional explicit project id (`--project`). */
+    projectId: OptionalPlainString,
     status: z.enum(['planned', 'working']).optional(),
     links: z.array(z.string()).optional(),
     /** `--for bot:<name>`: the item is made for that bot, through its request mail. */
@@ -59,6 +61,8 @@ export const BotItemsSet = lazyZodSchema(() =>
     title: OptionalString,
     description: OptionalPlainString,
     doneMeans: OptionalPlainString,
+    /** Optional explicit project id (`--project`); empty string clears it. */
+    projectId: OptionalPlainString,
     status: z.enum(BOT_ITEM_STATUSES).optional(),
     note: OptionalString,
     /** With `--status canceled`, or `--status done --force`. */
