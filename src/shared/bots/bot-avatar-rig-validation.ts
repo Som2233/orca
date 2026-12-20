@@ -31,6 +31,7 @@ export type AvatarRigValidationResult =
 
 const CHARACTER_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
 const EXPRESSION_KEY_RE = /^[A-Za-z0-9_-]{1,32}$/
+const FORBIDDEN_RECORD_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
 
 const OPTIONAL_LAYER_KEYS = [
   'cutoutOriginal',
@@ -129,10 +130,14 @@ function validateExpressions(raw: unknown): Record<string, AvatarRigExpressionSp
     return 'expressions may define at most 16 entries'
   }
   const out: Record<string, AvatarRigExpressionSpec> = {}
-  for (const [name, spec] of entries) {
-    if (!EXPRESSION_KEY_RE.test(name)) {
+  for (const name of Object.keys(raw)) {
+    if (!Object.hasOwn(raw, name)) {
+      continue
+    }
+    if (FORBIDDEN_RECORD_KEYS.has(name) || !EXPRESSION_KEY_RE.test(name)) {
       return `expressions.${name} has an invalid key`
     }
+    const spec = raw[name]
     if (!isRecord(spec) || !isSafeRigPngFilename(spec.file)) {
       return `expressions.${name}.file must be a safe relative .png filename`
     }
@@ -140,7 +145,12 @@ function validateExpressions(raw: unknown): Record<string, AvatarRigExpressionSp
     if (keeps === undefined) {
       return `expressions.${name}.keepsLiveEyes must be a boolean, 'left-only', or 'right-only'`
     }
-    out[name] = { file: spec.file, keepsLiveEyes: keeps }
+    Object.defineProperty(out, name, {
+      value: { file: spec.file, keepsLiveEyes: keeps },
+      enumerable: true,
+      writable: true,
+      configurable: true
+    })
   }
   return out
 }

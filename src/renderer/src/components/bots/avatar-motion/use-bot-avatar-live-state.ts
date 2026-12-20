@@ -18,6 +18,8 @@ type LiveStateBot = BotRef & {
   paused?: boolean
 }
 
+const MAX_REMOTE_CLOCK_SKEW_MS = 30_000
+
 // Encodes worktree agent state into a primitive string so the store selector never returns a fresh object.
 function encodeWorkspaceAgentSignal(
   map: AppState['agentStatusByPaneKey'],
@@ -50,13 +52,18 @@ function lastCompletedAtSentinel(
   return latest
 }
 
-export function useBotAvatarLiveState(
-  bot: LiveStateBot,
-  overrideState?: BotAvatarMotionState
-): BotAvatarMotionState {
-  const liveEnabled = overrideState === undefined
-  const workspaceId =
-    liveEnabled && bot.folderWorkspaceId ? folderWorkspaceKey(bot.folderWorkspaceId) : null
+/** Computes remaining celebration window while tolerating slight remote-host clock lead. */
+export function computeDoneCelebrationRemainingMs(completedAt: number, nowMs: number): number {
+  const rawElapsed = nowMs - completedAt
+  if (rawElapsed < -MAX_REMOTE_CLOCK_SKEW_MS || rawElapsed >= DONE_CELEBRATION_WINDOW_MS) {
+    return 0
+  }
+  const clampedElapsed = Math.max(0, rawElapsed)
+  return DONE_CELEBRATION_WINDOW_MS - clampedElapsed
+}
+
+export function useBotAvatarLiveState(bot: LiveStateBot): BotAvatarMotionState {
+  const workspaceId = bot.folderWorkspaceId ? folderWorkspaceKey(bot.folderWorkspaceId) : null
 
   const selectSignal = useCallback(
     (map: AppState['agentStatusByPaneKey']): string =>
@@ -69,7 +76,7 @@ export function useBotAvatarLiveState(
     selectSignal,
     'idle'
   )
-  const listedNeedsYou = useListedBotItemsNeedingOwner(liveEnabled ? bot : null)
+  const listedNeedsYou = useListedBotItemsNeedingOwner(bot)
   const publishedNeedsYou = usePublishedBotNeedsYou(bot)
   const waits = useBotWaits(bot)
 
@@ -79,28 +86,21 @@ export function useBotAvatarLiveState(
   const [celebratingAt, setCelebratingAt] = useState<number | null>(null)
 
   useEffect(() => {
-    if (!liveEnabled || completedAt === null || !Number.isFinite(completedAt)) {
+    if (completedAt === null || !Number.isFinite(completedAt)) {
       setCelebratingAt(null)
       return
     }
-    const elapsed = Date.now() - completedAt
-    if (elapsed < 0 || elapsed >= DONE_CELEBRATION_WINDOW_MS) {
+    const remaining = computeDoneCelebrationRemainingMs(completedAt, Date.now())
+    if (remaining <= 0) {
       setCelebratingAt(null)
       return
     }
     setCelebratingAt(completedAt)
-    const timer = window.setTimeout(
-      () => {
-        setCelebratingAt((current) => (current === completedAt ? null : current))
-      },
-      DONE_CELEBRATION_WINDOW_MS - elapsed + 20
-    )
+    const timer = window.setTimeout(() => {
+      setCelebratingAt((current) => (current === completedAt ? null : current))
+    }, remaining + 20)
     return () => window.clearTimeout(timer)
-  }, [liveEnabled, completedAt])
-
-  if (!liveEnabled) {
-    return overrideState
-  }
+  }, [completedAt])
 
   const needsYouCount = Math.max(listedNeedsYou ?? 0, publishedNeedsYou ?? 0)
   return deriveBotAvatarState({

@@ -155,7 +155,9 @@ export function drawFlagshipRigLayers(p: RigDrawParams): void {
     ctx.drawImage(baseImg, 0, 0, cw, ch)
   }
 
-  if (p.blinkStrength < 0.72) {
+  const blinkSpec = manifest.expressions.blink
+  const hasBlinkOverlay = Boolean(blinkSpec && images[blinkSpec.file])
+  if (!hasBlinkOverlay || p.blinkStrength < 0.72) {
     if (
       liveEyes.left &&
       manifest.layers.irisLeft &&
@@ -200,11 +202,10 @@ export function drawFlagshipRigLayers(p: RigDrawParams): void {
   if (exprSpec && images[exprSpec.file]) {
     ctx.drawImage(images[exprSpec.file], 0, 0, cw, ch)
   }
-  const blinkSpec = manifest.expressions.blink
   if (
     p.blinkStrength > 0.16 &&
+    hasBlinkOverlay &&
     blinkSpec &&
-    images[blinkSpec.file] &&
     p.effectiveExpr !== 'sleepy' &&
     p.effectiveExpr !== 'happy'
   ) {

@@ -217,14 +217,22 @@ export function drawFrameForegroundEffects(
   burstParticles: BurstParticle[],
   sizeCss: number,
   virtualSize: number,
-  reduced: boolean
+  reduced: boolean,
+  isStaticShell: boolean,
+  showBadge: boolean
 ): void {
   if (pose.waitDim > 0.02) {
     ctx.save()
-    ctx.globalCompositeOperation = 'source-atop'
+    ctx.globalCompositeOperation = isStaticShell ? 'source-over' : 'source-atop'
     ctx.fillStyle = effects.waitingTint
     ctx.globalAlpha = pose.waitDim
-    ctx.fillRect(0, 0, virtualSize, virtualSize)
+    if (isStaticShell) {
+      ctx.beginPath()
+      ctx.roundRect(0, 0, virtualSize, virtualSize, 64)
+      ctx.fill()
+    } else {
+      ctx.fillRect(0, 0, virtualSize, virtualSize)
+    }
     ctx.restore()
   }
   if (pose.ribbonWork > 0.02) {
@@ -264,7 +272,7 @@ export function drawFrameForegroundEffects(
     )
   }
   updateAndDrawClickBursts(ctx, burstParticles, dt)
-  if (sizeCss >= 22) {
+  if (showBadge && sizeCss >= 22) {
     drawStatusBadges(ctx, nowSec, seed, pose, effects, sizeCss, reduced)
   }
 }

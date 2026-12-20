@@ -11,8 +11,23 @@ type BotAvatarMotionCanvasProps = {
   staticSrc: string | null
   motionState: BotAvatarMotionState
   interactive?: boolean
+  showMotionBadge?: boolean
   className?: string
   style?: React.CSSProperties
+}
+
+function detectsExternalStatusBadge(container: HTMLElement, style?: React.CSSProperties): boolean {
+  if (style?.maskImage) {
+    return true
+  }
+  if (container.closest('[data-worktree-card-surface="true"]')) {
+    return true
+  }
+  const parent = container.parentElement
+  if (parent?.style.maskImage) {
+    return true
+  }
+  return Boolean(parent?.parentElement?.querySelector('[data-worktree-card-status-slot]'))
 }
 
 export function BotAvatarMotionCanvas({
@@ -21,6 +36,7 @@ export function BotAvatarMotionCanvas({
   staticSrc,
   motionState,
   interactive = true,
+  showMotionBadge,
   className,
   style
 }: BotAvatarMotionCanvasProps): React.JSX.Element {
@@ -42,18 +58,19 @@ export function BotAvatarMotionCanvas({
     }
     const engine = new BotAvatarMotionEngine(canvas, botKey)
     engineRef.current = engine
-    const measure = (): void => {
+    const syncLayout = (): void => {
       const rect = container.getBoundingClientRect()
       const side = Math.max(rect.width, rect.height)
       if (side > 0) {
         engine.setSizeCss(side)
       }
+      engine.setShowBadge(showMotionBadge ?? !detectsExternalStatusBadge(container, style))
     }
-    measure()
+    syncLayout()
     const resizeObserver =
       typeof ResizeObserver === 'function'
         ? new ResizeObserver(() => {
-            measure()
+            syncLayout()
             sharedAvatarMotionScheduler.requestImmediatePaint(container)
           })
         : null
@@ -68,11 +85,12 @@ export function BotAvatarMotionCanvas({
     return () => {
       unregister()
       resizeObserver?.disconnect()
+      engine.dispose()
       if (engineRef.current === engine) {
         engineRef.current = null
       }
     }
-  }, [botKey])
+  }, [botKey, showMotionBadge, style])
 
   useEffect(() => {
     const engine = engineRef.current
@@ -80,24 +98,28 @@ export function BotAvatarMotionCanvas({
     if (!engine || !container) {
       return
     }
+    engine.setShowBadge(showMotionBadge ?? !detectsExternalStatusBadge(container, style))
     engine.setState(motionState, performance.now() / 1000, rig)
     sharedAvatarMotionScheduler.requestImmediatePaint(container)
-  }, [motionState, rig, staticSrc])
+  }, [motionState, rig, staticSrc, showMotionBadge, style])
 
   const handleClick = (): void => {
     if (!interactive) {
       return
     }
     engineRef.current?.triggerWinkAndBounce(rigRef.current)
+    if (containerRef.current) {
+      sharedAvatarMotionScheduler.requestImmediatePaint(containerRef.current)
+    }
   }
 
   return (
     <span
       ref={containerRef}
-      aria-hidden
+      aria-hidden={interactive ? undefined : true}
       data-avatar-motion-state={motionState}
       data-avatar-rig={rig ? 'true' : undefined}
-      onClick={handleClick}
+      onClick={interactive ? handleClick : undefined}
       style={style}
       className={cn(
         'relative flex size-6 shrink-0 items-center justify-center overflow-hidden rounded-md',
@@ -107,6 +129,7 @@ export function BotAvatarMotionCanvas({
       {!rig && staticSrc ? (
         <img
           ref={staticImgRef}
+          aria-hidden
           src={staticSrc}
           alt=""
           decoding="async"
@@ -116,6 +139,7 @@ export function BotAvatarMotionCanvas({
       ) : null}
       <canvas
         ref={canvasRef}
+        aria-hidden
         className={rig ? 'block size-full' : 'pointer-events-none absolute inset-0 block size-full'}
       />
     </span>

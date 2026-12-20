@@ -299,7 +299,9 @@ beforeEach(() => {
         params: null,
         handler: ran
       }),
-      ...BOT_METHODS.filter((method) => method.name === 'bots.roster'),
+      ...BOT_METHODS.filter(
+        (method) => method.name === 'bots.roster' || method.name === 'bots.avatar.rig.read'
+      ),
       ...BOT_ITEMS_OWNER_METHODS,
       ...BOT_ITEMS_METHODS.filter((method) => method.name === 'bots.items.owner.reassign'),
       ...BOT_METHODS.filter((method) => method.name === 'bots.list'),
@@ -719,6 +721,7 @@ describe('the share guard', () => {
     expect(errorCode(await call('bots.chats', { botId: SHARED.id }))).toBeNull()
     expect(errorCode(await call('bots.chats', { botId: OTHER.id }))).toBe('not_found')
     expect(errorCode(await call('bots.chats', {}))).toBe('not_found')
+    expect(errorCode(await call('bots.avatar.rig.read', { botId: OTHER.id }))).toBe('not_found')
     expect(errorCode(await call('bots.chats.seen', undefined))).toBe('forbidden')
   })
 
@@ -808,6 +811,7 @@ describe('the share guard', () => {
         'agentSessionAttachment.uploadStream',
         'bots.agentChoices',
         'bots.avatar.read',
+        'bots.avatar.rig.read',
         'bots.chat.open',
         'bots.chat.reset',
         'bots.chatTree',

@@ -3,17 +3,19 @@ import type { Bot } from '../../shared/bot-types'
 import {
   BOT_AVATAR_RIG_DIR,
   BOT_AVATAR_RIG_MANIFEST,
-  BOT_AVATAR_RIG_MAX_FILE_BYTES,
   BOT_AVATAR_RIG_MAX_FILES,
   BOT_AVATAR_RIG_MAX_TOTAL_BYTES,
   isSafeRigPngFilename,
   type AvatarRigManifest
 } from '../../shared/bots/bot-avatar-rig-contract'
-import { validateAvatarRigManifest } from '../../shared/bots/bot-avatar-rig-validation'
-import { readPngDimensions } from '../../shared/file-preview/raster-image-dimensions'
 import type { FolderWorkspace } from '../../shared/folder-workspaces/folder-workspace-types'
-import { botForManualPicture, readBotHomePicture } from './bot-avatar-revision'
-import { decodeAndValidateAvatarRigPayload } from './bot-avatar-rig-codec'
+import { BotAvatarUploadGate, botForManualPicture, readBotHomePicture } from './bot-avatar-revision'
+import {
+  decodeAndValidateAvatarRigPayload,
+  readAvatarRigSnapshotFromDisk,
+  writeAvatarRigAtomically,
+  type DiskAvatarRigSnapshot
+} from './bot-avatar-rig-codec'
 import { type BotHomeFilesystem, botHomeFolder, writeBotHome } from './bot-home'
 
 type RigStoreHost = {
@@ -34,12 +36,21 @@ export type BotAvatarRigReadResult = {
 } | null
 export type BotAvatarRigFileReadResult = { file: string; png: string | null; revision: number }
 
-type CachedRig = {
-  revision: number
-  manifest: AvatarRigManifest | null
-  files: Map<string, Buffer>
-  inlineBase64: Record<string, string> | null
+export function createBotAvatarStores<S extends RigStoreHost>(
+  deps: Pick<AvatarRigDeps<S>, 'filesystem' | 'botsRoot' | 'notifyBotsWritten'>,
+  requireStore: () => S,
+  requireBot: (store: S, botId: string) => Bot,
+  serialize: <T>(work: () => Promise<T>) => Promise<T>
+): { avatarUploads: BotAvatarUploadGate<S>; avatarRigs: BotAvatarRigStore<S> } {
+  const full = { ...deps, requireStore, requireBot }
+  const avatarRigs = new BotAvatarRigStore(full, serialize)
+  const avatarUploads = new BotAvatarUploadGate(
+    { ...full, onAvatarImageReplaced: (bot) => avatarRigs.removeForAvatarChange(bot) },
+    serialize
+  )
+  return { avatarUploads, avatarRigs }
 }
+
 type StagedUpload = {
   botId: string
   createdAt: number
@@ -47,13 +58,14 @@ type StagedUpload = {
   approxBytes: number
 }
 
-const INLINE_BASE64_BUDGET_BYTES = Math.floor(2.4 * 1024 * 1024)
 const STAGE_TTL_MS = 5 * 60 * 1000
 const MAX_ACTIVE_STAGES = 8
 
 export class BotAvatarRigStore<S extends RigStoreHost> {
-  private readonly cache = new Map<string, CachedRig>()
+  private readonly cache = new Map<string, DiskAvatarRigSnapshot>()
   private readonly stages = new Map<string, StagedUpload>()
+  private readonly writing = new Map<string, Promise<void>>()
+  private readonly seq = new Map<string, number>()
 
   constructor(
     private readonly deps: AvatarRigDeps<S>,
@@ -84,6 +96,7 @@ export class BotAvatarRigStore<S extends RigStoreHost> {
     chunkIndex: number,
     chunkCount: number
   ): { staged: true } {
+    this.deps.requireBot(this.deps.requireStore(), botId)
     if (!isSafeRigPngFilename(file) || chunkIndex >= chunkCount) {
       throw new Error('bot_avatar_rig_stage_invalid')
     }
@@ -158,24 +171,21 @@ export class BotAvatarRigStore<S extends RigStoreHost> {
     } catch (error) {
       return Promise.reject(error)
     }
-    return this.serialize(async () => {
-      const { store, current, folder, rigDir } = await this.prepareWrite(botId)
-      await this.deps.filesystem.removeTree(rigDir)
-      await this.deps.filesystem.makeDirectory(rigDir)
-      await this.deps.filesystem.writeText(
-        join(rigDir, BOT_AVATAR_RIG_MANIFEST),
-        `${JSON.stringify(prepared.manifest, null, 2)}\n`
+    return this.runLockedWrite(botId, async () => {
+      const { store, current, folder } = await this.prepareWrite(botId)
+      await writeAvatarRigAtomically(
+        this.deps.filesystem,
+        folder,
+        prepared.manifest,
+        prepared.decoded
       )
-      for (const [file, bytes] of prepared.decoded.entries()) {
-        await this.deps.filesystem.writeBytes(join(rigDir, file), bytes)
-      }
       const next = await this.commitRevision(store, current, folder, botId)
       return { bot: next, fileCount: prepared.decoded.size }
     })
   }
 
   clear(botId: string): Promise<{ bot: Bot; cleared: boolean }> {
-    return this.serialize(async () => {
+    return this.runLockedWrite(botId, async () => {
       const { store, current, folder, rigDir } = await this.prepareWrite(botId)
       const existed =
         (await this.deps.filesystem.readText(join(rigDir, BOT_AVATAR_RIG_MANIFEST))) !== null
@@ -185,13 +195,48 @@ export class BotAvatarRigStore<S extends RigStoreHost> {
     })
   }
 
+  /** Removes a stale rig directory when the user replaces the bot's avatar with a static picture or mascot. */
+  async removeForAvatarChange(bot: Bot): Promise<void> {
+    this.bumpSeq(bot.id)
+    const rigDir = join(botHomeFolder(bot, this.deps.botsRoot()), BOT_AVATAR_RIG_DIR)
+    await this.deps.filesystem.removeTree(rigDir)
+    this.forget(bot.id)
+    this.bumpSeq(bot.id)
+  }
+
   forget(botId: string): void {
     this.cache.delete(botId)
+    this.seq.delete(botId)
     for (const [key, stage] of this.stages.entries()) {
       if (stage.botId === botId) {
         this.stages.delete(key)
       }
     }
+  }
+
+  private runLockedWrite<T>(botId: string, work: () => Promise<T>): Promise<T> {
+    return this.serialize(async () => {
+      let release!: () => void
+      const gate = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      this.writing.set(botId, gate)
+      this.bumpSeq(botId)
+      try {
+        return await work()
+      } finally {
+        this.cache.delete(botId)
+        this.bumpSeq(botId)
+        if (this.writing.get(botId) === gate) {
+          this.writing.delete(botId)
+        }
+        release()
+      }
+    })
+  }
+
+  private bumpSeq(botId: string): void {
+    this.seq.set(botId, (this.seq.get(botId) ?? 0) + 1)
   }
 
   private async prepareWrite(botId: string) {
@@ -221,59 +266,38 @@ export class BotAvatarRigStore<S extends RigStoreHost> {
     return next
   }
 
-  private async loadCached(botId: string): Promise<CachedRig> {
-    const store = this.deps.requireStore()
-    const bot = this.deps.requireBot(store, botId)
-    const revision = bot.avatarRevision ?? 0
-    const cached = this.cache.get(botId)
-    if (cached && cached.revision === revision) {
-      return cached
-    }
-    const loaded = await this.readFromDisk(bot, revision)
-    this.cache.set(botId, loaded)
-    return loaded
-  }
-
-  private async readFromDisk(bot: Bot, revision: number): Promise<CachedRig> {
-    const empty: CachedRig = { revision, manifest: null, files: new Map(), inlineBase64: null }
-    const rigDir = join(botHomeFolder(bot, this.deps.botsRoot()), BOT_AVATAR_RIG_DIR)
-    const manifestText = await this.deps.filesystem.readText(join(rigDir, BOT_AVATAR_RIG_MANIFEST))
-    if (manifestText === null) {
-      return empty
-    }
-    let parsedRaw: unknown
-    try {
-      parsedRaw = JSON.parse(manifestText)
-    } catch {
-      return empty
-    }
-    const validated = validateAvatarRigManifest(parsedRaw)
-    if (!validated.ok) {
-      return empty
-    }
-    const fileMap = new Map<string, Buffer>()
-    let totalBytes = 0
-    const reads = await Promise.all(
-      validated.files.map(async (file) => ({
-        file,
-        bytes: await this.deps.filesystem.readBytes(join(rigDir, file))
-      }))
-    )
-    for (const { file, bytes } of reads) {
-      if (!bytes || bytes.byteLength > BOT_AVATAR_RIG_MAX_FILE_BYTES || !readPngDimensions(bytes)) {
-        return empty
+  private async loadCached(botId: string): Promise<DiskAvatarRigSnapshot> {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const barrier = this.writing.get(botId)
+      if (barrier) {
+        await barrier
       }
-      totalBytes += bytes.byteLength
-      if (totalBytes > BOT_AVATAR_RIG_MAX_TOTAL_BYTES) {
-        return empty
+      const seqBefore = this.seq.get(botId) ?? 0
+      const bot = this.deps.requireBot(this.deps.requireStore(), botId)
+      const revision = bot.avatarRevision ?? 0
+      const cached = this.cache.get(botId)
+      if (cached && cached.revision === revision) {
+        return cached
       }
-      fileMap.set(file, bytes)
+      const loaded = await readAvatarRigSnapshotFromDisk(
+        this.deps.filesystem,
+        botHomeFolder(bot, this.deps.botsRoot()),
+        revision
+      )
+      if ((this.seq.get(botId) ?? 0) === seqBefore && !this.writing.has(botId)) {
+        this.cache.set(botId, loaded)
+        return loaded
+      }
     }
-    const estimatedBase64 = Math.ceil((totalBytes * 4) / 3)
-    const inlineBase64 =
-      estimatedBase64 <= INLINE_BASE64_BUDGET_BYTES
-        ? Object.fromEntries([...fileMap.entries()].map(([f, b]) => [f, b.toString('base64')]))
-        : null
-    return { revision, manifest: validated.manifest, files: fileMap, inlineBase64 }
+    return this.serialize(async () => {
+      const bot = this.deps.requireBot(this.deps.requireStore(), botId)
+      const loaded = await readAvatarRigSnapshotFromDisk(
+        this.deps.filesystem,
+        botHomeFolder(bot, this.deps.botsRoot()),
+        bot.avatarRevision ?? 0
+      )
+      this.cache.set(botId, loaded)
+      return loaded
+    })
   }
 }

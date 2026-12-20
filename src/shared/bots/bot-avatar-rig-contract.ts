@@ -168,15 +168,17 @@ export function createDefaultAvatarRigEffects(
 }
 
 const SAFE_PNG_FILE_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,123}\.png$/
+const WINDOWS_RESERVED_BASENAME_RE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i
 const HEX_COLOR_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/
 const RGB_COLOR_RE =
   /^rgba?\(\s*(?:25[0-5]|2[0-4]\d|1?\d?\d)\s*,\s*(?:25[0-5]|2[0-4]\d|1?\d?\d)\s*,\s*(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\s*,\s*(?:0(?:\.\d+)?|1(?:\.0+)?|\.\d+))?\s*\)$/
 
-/** Pure relative `.png` filename with no directory traversal, slashes, or drive prefixes. */
+/** Pure relative `.png` filename with no directory traversal, slashes, drive prefixes, or Windows device names. */
 export function isSafeRigPngFilename(value: unknown): value is string {
   return (
     typeof value === 'string' &&
     SAFE_PNG_FILE_RE.test(value) &&
+    !WINDOWS_RESERVED_BASENAME_RE.test(value) &&
     !value.includes('..') &&
     !value.includes('/') &&
     !value.includes('\\')
@@ -214,6 +216,22 @@ export function listAvatarRigReferencedFiles(manifest: AvatarRigManifest): strin
   return [...seen].sort()
 }
 
+const ARCHIVE_ONLY_LAYER_KEYS = new Set(['cutoutOriginal', 'baseHeadNoEars'])
+
+/** Deduplicated list of PNG filenames needed at render time (skips archive-only reference layers). */
+export function listAvatarRigRenderableFiles(manifest: AvatarRigManifest): string[] {
+  const seen = new Set<string>()
+  for (const [key, file] of Object.entries(manifest.layers)) {
+    if (!ARCHIVE_ONLY_LAYER_KEYS.has(key) && typeof file === 'string' && file.length > 0) {
+      seen.add(file)
+    }
+  }
+  for (const spec of Object.values(manifest.expressions)) {
+    seen.add(spec.file)
+  }
+  return [...seen].sort()
+}
+
 /** Resolves which live eyes render by intersecting character default availability with the active expression. */
 export function resolveLiveEyesForExpression(
   defaultLiveEyes: AvatarRigLiveEyesMode,
@@ -227,10 +245,10 @@ export function resolveLiveEyesForExpression(
   const defaultLeft = defaultLiveEyes === 'both' || defaultLiveEyes === 'left-only'
   const defaultRight = defaultLiveEyes === 'both' || defaultLiveEyes === 'right-only'
   if (keepsLiveEyes === 'left-only') {
-    return { left: hasLeftAssets, right: false }
+    return { left: defaultLeft && hasLeftAssets, right: false }
   }
   if (keepsLiveEyes === 'right-only') {
-    return { left: false, right: hasRightAssets }
+    return { left: false, right: defaultRight && hasRightAssets }
   }
   return {
     left: defaultLeft && hasLeftAssets,

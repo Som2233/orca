@@ -2,8 +2,8 @@ import { basename } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { makeTestBot } from '../../shared/bots/bot.test-fixture'
 import { parseArgs } from '../arguments/args'
-import { COMMAND_SPECS } from '../specs'
 import { RuntimeClient } from '../runtime/client'
+import { COMMAND_SPECS } from '../specs'
 import {
   BOT_AVATAR_RIG_HANDLERS,
   loadLocalAvatarRigDirectory,
@@ -22,19 +22,47 @@ function syntheticPng(width = 64, height = 64): Buffer {
   return buf
 }
 
-function makeVirtualRigFs(entries: Record<string, Buffer | string>): LocalRigFsOps {
+function makeVirtualRigFs(
+  entries: Record<string, Buffer | string>,
+  options?: { symlinks?: Set<string>; realpaths?: Record<string, string> }
+): LocalRigFsOps {
   return {
-    stat: async (p) => {
+    lstat: async (p) => {
       const name = basename(p)
+      if (options?.symlinks?.has(name)) {
+        return {
+          isDirectory: () => false,
+          isFile: () => false,
+          isSymbolicLink: () => true,
+          size: 0
+        }
+      }
       if (name === 'demo-rig') {
-        return { isDirectory: () => true, isFile: () => false, size: 0 }
+        return {
+          isDirectory: () => true,
+          isFile: () => false,
+          isSymbolicLink: () => false,
+          size: 0
+        }
       }
       const entry = entries[name]
       if (entry === undefined) {
         throw new Error('ENOENT')
       }
       const size = typeof entry === 'string' ? Buffer.byteLength(entry, 'utf8') : entry.byteLength
-      return { isDirectory: () => false, isFile: () => true, size }
+      return {
+        isDirectory: () => false,
+        isFile: () => true,
+        isSymbolicLink: () => false,
+        size
+      }
+    },
+    realpath: async (p) => {
+      const name = basename(p)
+      if (options?.realpaths?.[name]) {
+        return options.realpaths[name]
+      }
+      return name === 'demo-rig' ? '/virtual/demo-rig' : `/virtual/demo-rig/${name}`
     },
     readFileText: async (p) => {
       const entry = entries[basename(p)]
@@ -54,7 +82,7 @@ function makeVirtualRigFs(entries: Record<string, Buffer | string>): LocalRigFsO
 }
 
 describe('orca bot set-avatar-rig CLI', () => {
-  it('validates v1.2 rig directory and rejects missing or corrupted PNGs', async () => {
+  it('validates v1.2 rig directory and rejects missing, corrupted, oversized, or symlinked files', async () => {
     const manifest = JSON.stringify({
       version: 1.2,
       canvas: { width: 512, height: 512 },
@@ -95,12 +123,55 @@ describe('orca bot set-avatar-rig CLI', () => {
         '/virtual',
         makeVirtualRigFs({
           'rig.json': manifest,
-          'base.png': Buffer.from('not-png'),
+          'base.png': syntheticPng(4096, 512),
           'hat.png': syntheticPng(),
           'glasses.png': syntheticPng()
         })
       )
-    ).rejects.toThrow('not a valid PNG')
+    ).rejects.toThrow('exceeds the 2048x2048 px limit')
+
+    await expect(
+      loadLocalAvatarRigDirectory(
+        'demo-rig',
+        '/virtual',
+        makeVirtualRigFs(
+          {
+            'rig.json': manifest,
+            'base.png': syntheticPng(),
+            'hat.png': syntheticPng(),
+            'glasses.png': syntheticPng()
+          },
+          { symlinks: new Set(['hat.png']) }
+        )
+      )
+    ).rejects.toThrow('symbolic link')
+
+    await expect(
+      loadLocalAvatarRigDirectory(
+        'demo-rig',
+        '/virtual',
+        makeVirtualRigFs(
+          {
+            'rig.json': manifest,
+            'base.png': syntheticPng(),
+            'hat.png': syntheticPng(),
+            'glasses.png': syntheticPng()
+          },
+          { realpaths: { 'glasses.png': '/outside/secret.png' } }
+        )
+      )
+    ).rejects.toThrow('resolves outside')
+
+    await expect(
+      loadLocalAvatarRigDirectory(
+        'demo-rig',
+        '/virtual',
+        makeVirtualRigFs({
+          'rig.json': 'x'.repeat(65 * 1024),
+          'base.png': syntheticPng()
+        })
+      )
+    ).rejects.toThrow('64 KB size limit')
   })
 
   it('registers spec and dispatches --clear against bots.avatar.rig.clear', async () => {

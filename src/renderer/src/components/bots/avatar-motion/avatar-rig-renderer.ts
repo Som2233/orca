@@ -53,6 +53,7 @@ export class BotAvatarMotionEngine {
   private readonly burstParticles: BurstParticle[] = []
   private eyeScratch: EyeMaskScratch | null = null
   private sizeCss = 32
+  private showBadge = true
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -64,6 +65,19 @@ export class BotAvatarMotionEngine {
 
   setSizeCss(sizeCss: number): void {
     this.sizeCss = Math.max(12, Math.round(sizeCss))
+  }
+
+  setShowBadge(show: boolean): void {
+    this.showBadge = show
+  }
+
+  dispose(): void {
+    if (this.eyeScratch) {
+      this.eyeScratch.canvas.width = 0
+      this.eyeScratch.canvas.height = 0
+      this.eyeScratch = null
+    }
+    this.burstParticles.length = 0
   }
 
   setState(nextState: BotAvatarMotionState, nowSec: number, rig: LoadedAvatarRig | null): void {
@@ -229,12 +243,13 @@ export class BotAvatarMotionEngine {
         getEyeScratch: () => this.ensureEyeScratch()
       })
     } else if (staticImage) {
-      const txPct = ((pose.tx * 0.65 + headLookTx * 0.6) / VIRTUAL_SIZE) * 100
-      const tyPct = ((pose.ty * 0.65 + headLookTy * 0.6) / VIRTUAL_SIZE) * 100
-      const rollDeg = pose.roll * 0.65 + headLookRoll * 0.55
+      const bleed = reduced ? 1 : 1.07
+      const txPct = ((pose.tx * 0.55 + headLookTx * 0.5) / VIRTUAL_SIZE) * 100
+      const tyPct = ((pose.ty * 0.55 + headLookTy * 0.5) / VIRTUAL_SIZE) * 100
+      const rollDeg = pose.roll * 0.6 + headLookRoll * 0.5
       staticImage.style.transform = reduced
         ? ''
-        : `translate3d(${txPct.toFixed(2)}%, ${tyPct.toFixed(2)}%, 0) rotate(${rollDeg.toFixed(2)}deg) scale(${pose.sx.toFixed(4)}, ${pose.sy.toFixed(4)})`
+        : `translate3d(${txPct.toFixed(2)}%, ${tyPct.toFixed(2)}%, 0) rotate(${rollDeg.toFixed(2)}deg) scale(${(pose.sx * bleed).toFixed(4)}, ${(pose.sy * bleed).toFixed(4)})`
     }
     drawFrameForegroundEffects(
       ctx,
@@ -246,7 +261,9 @@ export class BotAvatarMotionEngine {
       this.burstParticles,
       this.sizeCss,
       VIRTUAL_SIZE,
-      reduced
+      reduced,
+      !rig,
+      this.showBadge
     )
     ctx.restore()
   }

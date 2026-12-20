@@ -1,14 +1,16 @@
 import { randomUUID } from 'node:crypto'
-import { readFile, stat } from 'node:fs/promises'
+import { lstat, readFile, realpath } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import type { Bot } from '../../shared/bot-types'
 import {
   BOT_AVATAR_RIG_MANIFEST,
+  BOT_AVATAR_RIG_MAX_CANVAS,
   BOT_AVATAR_RIG_MAX_FILE_BYTES,
   BOT_AVATAR_RIG_MAX_TOTAL_BYTES,
   type AvatarRigManifest
 } from '../../shared/bots/bot-avatar-rig-contract'
 import { validateAvatarRigManifest } from '../../shared/bots/bot-avatar-rig-validation'
+import { normalizeRuntimePathForComparison } from '../../shared/file-access/cross-platform-path'
 import { readPngDimensions } from '../../shared/file-preview/raster-image-dimensions'
 import { getPresentNonBlankStringFlag, getRequiredStringFlag } from '../arguments/flags'
 import type { CommandHandler } from '../dispatch/dispatch'
@@ -18,6 +20,7 @@ import { callBots, findBot } from './bot'
 
 const SINGLE_SHOT_BASE64_BUDGET = 420 * 1024
 const STAGE_CHUNK_BASE64_SIZE = 400 * 1024
+const MAX_LOCAL_MANIFEST_BYTES = 64 * 1024
 
 export type LoadedLocalAvatarRig = {
   manifest: AvatarRigManifest
@@ -30,18 +33,56 @@ function invalid(message: string): never {
   throw new RuntimeClientError('invalid_argument', message)
 }
 
+export type LocalRigStat = {
+  isDirectory: () => boolean
+  isFile: () => boolean
+  isSymbolicLink: () => boolean
+  size: number
+}
+
 export type LocalRigFsOps = {
-  stat: (
-    path: string
-  ) => Promise<{ isDirectory: () => boolean; isFile: () => boolean; size: number }>
+  lstat: (path: string) => Promise<LocalRigStat>
+  realpath: (path: string) => Promise<string>
   readFileText: (path: string) => Promise<string>
   readFileBytes: (path: string) => Promise<Buffer>
 }
 
 const DEFAULT_FS_OPS: LocalRigFsOps = {
-  stat: (path) => stat(path),
+  lstat: (path) => lstat(path),
+  realpath: (path) => realpath(path),
   readFileText: (path) => readFile(path, 'utf8'),
   readFileBytes: (path) => readFile(path)
+}
+
+async function assertContainedRegularFile(
+  fsOps: LocalRigFsOps,
+  realDirPrefix: string,
+  filePath: string,
+  label: string
+): Promise<LocalRigStat> {
+  let info: LocalRigStat
+  try {
+    info = await fsOps.lstat(filePath)
+  } catch {
+    invalid(`Missing ${label}`)
+  }
+  if (info.isSymbolicLink()) {
+    invalid(`Refusing symbolic link for ${label}`)
+  }
+  if (!info.isFile()) {
+    invalid(`${label} is not a regular file`)
+  }
+  let resolvedFile: string
+  try {
+    resolvedFile = await fsOps.realpath(filePath)
+  } catch {
+    invalid(`Can't resolve path for ${label}`)
+  }
+  const normFile = normalizeRuntimePathForComparison(resolvedFile).replaceAll('\\', '/')
+  if (!normFile.startsWith(realDirPrefix)) {
+    invalid(`${label} resolves outside the rig directory`)
+  }
+  return info
 }
 
 /** Reads and strictly validates a local avatar rig directory before uploading to a bot host. */
@@ -51,16 +92,35 @@ export async function loadLocalAvatarRigDirectory(
   fsOps: LocalRigFsOps = DEFAULT_FS_OPS
 ): Promise<LoadedLocalAvatarRig> {
   const absoluteDir = cwd === undefined ? resolve(inputDir) : resolve(cwd, inputDir)
-  let dirStat: Awaited<ReturnType<LocalRigFsOps['stat']>>
+  let dirStat: LocalRigStat
   try {
-    dirStat = await fsOps.stat(absoluteDir)
+    dirStat = await fsOps.lstat(absoluteDir)
   } catch {
     invalid(`Can't open rig directory: ${inputDir}`)
   }
-  if (!dirStat.isDirectory()) {
-    invalid(`${inputDir} is not a directory. Pass --dir <local-rig-dir> containing rig.json.`)
+  if (dirStat.isSymbolicLink() || !dirStat.isDirectory()) {
+    invalid(
+      `${inputDir} is not a regular directory. Pass --dir <local-rig-dir> containing rig.json.`
+    )
   }
+  let realDir: string
+  try {
+    realDir = await fsOps.realpath(absoluteDir)
+  } catch {
+    invalid(`Can't resolve rig directory: ${inputDir}`)
+  }
+  const realDirPrefix = `${normalizeRuntimePathForComparison(realDir).replaceAll('\\', '/').replace(/\/+$/, '')}/`
+
   const manifestPath = join(absoluteDir, BOT_AVATAR_RIG_MANIFEST)
+  const manifestStat = await assertContainedRegularFile(
+    fsOps,
+    realDirPrefix,
+    manifestPath,
+    BOT_AVATAR_RIG_MANIFEST
+  )
+  if (manifestStat.size === 0 || manifestStat.size > MAX_LOCAL_MANIFEST_BYTES) {
+    invalid(`${BOT_AVATAR_RIG_MANIFEST} exceeds the 64 KB size limit.`)
+  }
   let manifestText: string
   try {
     manifestText = await fsOps.readFileText(manifestPath)
@@ -81,23 +141,26 @@ export async function loadLocalAvatarRigDirectory(
   let totalBytes = 0
   for (const filename of validated.files) {
     const filePath = join(absoluteDir, filename)
-    let fileStat: Awaited<ReturnType<LocalRigFsOps['stat']>>
-    try {
-      fileStat = await fsOps.stat(filePath)
-    } catch {
-      invalid(`Missing referenced PNG layer: ${filename}`)
-    }
-    if (!fileStat.isFile()) {
-      invalid(`Referenced layer is not a regular file: ${filename}`)
-    }
+    const fileStat = await assertContainedRegularFile(
+      fsOps,
+      realDirPrefix,
+      filePath,
+      `referenced PNG layer: ${filename}`
+    )
     if (fileStat.size === 0 || fileStat.size > BOT_AVATAR_RIG_MAX_FILE_BYTES) {
       invalid(
         `Layer ${filename} exceeds the ${Math.floor(BOT_AVATAR_RIG_MAX_FILE_BYTES / 1024)} KB limit.`
       )
     }
     const bytes = await fsOps.readFileBytes(filePath)
-    if (!readPngDimensions(bytes)) {
+    const dims = readPngDimensions(bytes)
+    if (!dims) {
       invalid(`Layer ${filename} is not a valid PNG image.`)
+    }
+    if (dims.width > BOT_AVATAR_RIG_MAX_CANVAS || dims.height > BOT_AVATAR_RIG_MAX_CANVAS) {
+      invalid(
+        `Layer ${filename} (${dims.width}x${dims.height} px) exceeds the ${BOT_AVATAR_RIG_MAX_CANVAS}x${BOT_AVATAR_RIG_MAX_CANVAS} px limit.`
+      )
     }
     totalBytes += bytes.byteLength
     if (totalBytes > BOT_AVATAR_RIG_MAX_TOTAL_BYTES) {
@@ -131,9 +194,7 @@ export const BOT_AVATAR_RIG_HANDLERS: Record<string, CommandHandler> = {
       const result = await callBots<{ bot: Bot; cleared: boolean }>(
         client,
         'bots.avatar.rig.clear',
-        {
-          botId: bot.id
-        }
+        { botId: bot.id }
       )
       printResult(result, json, ({ bot: updated, cleared }) =>
         cleared

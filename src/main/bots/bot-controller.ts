@@ -35,12 +35,12 @@ import { type BotSlackIcons, botSlackIconsOf } from './bot-slack-icon-store'
 import { type BotMemoryRecord, hostBotMemoryRecord } from './bot-memory-record'
 import { stampBotLinkOwners } from '../../shared/bot-link-owners'
 import {
-  BotAvatarUploadGate,
+  type BotAvatarUploadGate,
   botForManualPicture,
   knownBotPicture,
   readBotHomePicture
 } from './bot-avatar-revision'
-import { BotAvatarRigStore } from './bot-avatar-rig-store'
+import { type BotAvatarRigStore, createBotAvatarStores } from './bot-avatar-rig-store'
 import { allocateBotHome, makeBotsHome, type BotsHomeCreateInput } from './bot-home-allocation'
 import { withoutBotHandover } from './bot-side-chat-handover'
 import { suspendBotOwnSkillsSync } from './bot-own-skills-suspend'
@@ -94,16 +94,15 @@ export class BotController {
 
   constructor(private readonly deps: BotControllerDependencies) {
     this.memory = hostBotMemoryRecord(deps.filesystem)
-    this.slackIcons = botSlackIconsOf(this, deps, (work) => this.serialize(work))
-    const avatarDeps = {
-      filesystem: deps.filesystem,
-      botsRoot: deps.botsRoot,
-      notifyBotsWritten: deps.notifyBotsWritten,
-      requireStore: () => requireBotStore(deps.getStore()),
-      requireBot: requireStoredBot
-    }
-    this.avatarUploads = new BotAvatarUploadGate(avatarDeps, (work) => this.serialize(work))
-    this.avatarRigs = new BotAvatarRigStore(avatarDeps, (work) => this.serialize(work))
+    const run = <T>(work: () => Promise<T>) => this.serialize(work)
+    this.slackIcons = botSlackIconsOf(this, deps, run)
+    const reqStore = () => requireBotStore(deps.getStore())
+    ;({ avatarUploads: this.avatarUploads, avatarRigs: this.avatarRigs } = createBotAvatarStores(
+      deps,
+      reqStore,
+      requireStoredBot,
+      run
+    ))
   }
 
   /** Off, bots take no conversations or runs, and nothing creates or opens one; their homes stay. */
@@ -253,6 +252,9 @@ export class BotController {
       const next = stampBotLinkOwners(bot, updated, () => this.deps.accountUserId?.() ?? null)
       if (home.known || pictureChoice) {
         await writeBotHome(this.deps.filesystem, botHomeFolder(next, this.deps.botsRoot()), next)
+      }
+      if (updates.avatar !== undefined && updates.avatar !== bot.avatar) {
+        await this.avatarRigs.removeForAvatarChange(next)
       }
       if (next.name !== bot.name) {
         store.updateFolderWorkspace(bot.folderWorkspaceId, { name: next.name })

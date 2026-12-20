@@ -49,12 +49,45 @@ function BotMascotAvatar({
   )
 }
 
+function BotLiveMotionAvatar({
+  bot,
+  rig,
+  staticSrc,
+  interactive,
+  showMotionBadge,
+  className,
+  style
+}: {
+  bot: BotAvatarBot
+  rig: ReturnType<typeof useBotAvatarRig>
+  staticSrc: string | null
+  interactive?: boolean
+  showMotionBadge?: boolean
+  className?: string
+  style?: React.CSSProperties
+}): React.JSX.Element {
+  const liveState = useBotAvatarLiveState(bot)
+  return (
+    <BotAvatarMotionCanvas
+      botKey={botRefKey(bot)}
+      rig={rig}
+      staticSrc={staticSrc}
+      motionState={liveState}
+      interactive={interactive}
+      showMotionBadge={showMotionBadge}
+      className={className}
+      style={style}
+    />
+  )
+}
+
 function BotRigMotionAvatar({
   bot,
   rig,
   staticSrc,
   motionState,
   interactive,
+  showMotionBadge,
   className,
   style
 }: {
@@ -63,17 +96,31 @@ function BotRigMotionAvatar({
   staticSrc: string | null
   motionState?: BotAvatarMotionState
   interactive?: boolean
+  showMotionBadge?: boolean
   className?: string
   style?: React.CSSProperties
 }): React.JSX.Element {
-  const liveState = useBotAvatarLiveState(bot, motionState)
+  if (motionState !== undefined) {
+    return (
+      <BotAvatarMotionCanvas
+        botKey={botRefKey(bot)}
+        rig={rig}
+        staticSrc={staticSrc}
+        motionState={motionState}
+        interactive={interactive}
+        showMotionBadge={showMotionBadge}
+        className={className}
+        style={style}
+      />
+    )
+  }
   return (
-    <BotAvatarMotionCanvas
-      botKey={botRefKey(bot)}
+    <BotLiveMotionAvatar
+      bot={bot}
       rig={rig}
       staticSrc={staticSrc}
-      motionState={liveState}
       interactive={interactive}
+      showMotionBadge={showMotionBadge}
       className={className}
       style={style}
     />
@@ -86,6 +133,7 @@ function BotCustomAvatar({
   rig,
   motionState,
   interactive,
+  showMotionBadge,
   className,
   style
 }: {
@@ -94,6 +142,7 @@ function BotCustomAvatar({
   rig: ReturnType<typeof useBotAvatarRig>
   motionState?: BotAvatarMotionState
   interactive?: boolean
+  showMotionBadge?: boolean
   className?: string
   style?: React.CSSProperties
 }): React.JSX.Element {
@@ -107,6 +156,7 @@ function BotCustomAvatar({
         staticSrc={look.src}
         motionState={motionState}
         interactive={interactive}
+        showMotionBadge={showMotionBadge}
         className={className}
         style={style}
       />
@@ -131,6 +181,7 @@ export function BotAvatar({
   size,
   motionState,
   interactive,
+  showMotionBadge,
   className,
   style
 }: {
@@ -141,6 +192,8 @@ export function BotAvatar({
   motionState?: BotAvatarMotionState
   /** Enables playful click wink/ear-bounce interaction (default true). */
   interactive?: boolean
+  /** Overrides built-in Canvas OBA corner badge visibility (defaults to auto-hide when an external status badge/cutout is present). */
+  showMotionBadge?: boolean
   className?: string
   style?: React.CSSProperties
 }): React.JSX.Element {
@@ -154,6 +207,7 @@ export function BotAvatar({
         staticSrc={null}
         motionState={motionState}
         interactive={interactive}
+        showMotionBadge={showMotionBadge}
         className={className}
         style={style}
       />
@@ -172,6 +226,7 @@ export function BotAvatar({
       rig={rig}
       motionState={motionState}
       interactive={interactive}
+      showMotionBadge={showMotionBadge}
       className={className}
       style={style}
     />

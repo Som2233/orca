@@ -5,6 +5,7 @@ import {
   DEFAULT_AVATAR_RIG_MOTION,
   isSafeRigColor,
   isSafeRigPngFilename,
+  listAvatarRigRenderableFiles,
   resolveLiveEyesForExpression
 } from './bot-avatar-rig-contract'
 import { validateAvatarRigManifest } from './bot-avatar-rig-validation'
@@ -129,7 +130,7 @@ describe('validateAvatarRigManifest (Contract v1.0-v1.2)', () => {
     expect(validateAvatarRigManifest(minimalManifest({ version: '1.2' })).ok).toBe(false)
   })
 
-  it('blocks path traversal and non-PNG layer filenames', () => {
+  it('blocks path traversal, Windows reserved device names, prototype-pollution keys, and non-PNG filenames', () => {
     const badNames = [
       '../escape.png',
       'sub/layer.png',
@@ -138,7 +139,12 @@ describe('validateAvatarRigManifest (Contract v1.0-v1.2)', () => {
       'C:\\temp\\a.png',
       'avatar.svg',
       'avatar.jpg',
-      'a..b.png'
+      'a..b.png',
+      'CON.png',
+      'nul.png',
+      'COM1.png',
+      'LPT9.png',
+      'aux.extra.png'
     ]
     for (const bad of badNames) {
       expect(isSafeRigPngFilename(bad)).toBe(false)
@@ -147,6 +153,12 @@ describe('validateAvatarRigManifest (Contract v1.0-v1.2)', () => {
           layers: { baseHeadEyesEmpty: 'base.png', foregroundTop: bad }
         })
       )
+      expect(res.ok).toBe(false)
+    }
+
+    for (const key of ['__proto__', 'constructor', 'prototype']) {
+      const expressions = JSON.parse(`{"${key}":{"file":"expr_bad.png","keepsLiveEyes":false}}`)
+      const res = validateAvatarRigManifest(minimalManifest({ expressions }))
       expect(res.ok).toBe(false)
     }
   })
@@ -173,7 +185,7 @@ describe('validateAvatarRigManifest (Contract v1.0-v1.2)', () => {
     )
   })
 
-  it('intersects defaultLiveEyes with expression keepsLiveEyes and available assets', () => {
+  it('intersects defaultLiveEyes with expression keepsLiveEyes and skips archive-only layers for rendering', () => {
     expect(resolveLiveEyesForExpression('left-only', true, true, true)).toEqual({
       left: true,
       right: false
@@ -181,6 +193,14 @@ describe('validateAvatarRigManifest (Contract v1.0-v1.2)', () => {
     expect(resolveLiveEyesForExpression('right-only', true, true, true)).toEqual({
       left: false,
       right: true
+    })
+    expect(resolveLiveEyesForExpression('left-only', 'right-only', true, true)).toEqual({
+      left: false,
+      right: false
+    })
+    expect(resolveLiveEyesForExpression('right-only', 'left-only', true, true)).toEqual({
+      left: false,
+      right: false
     })
     expect(resolveLiveEyesForExpression('both', 'left-only', true, true)).toEqual({
       left: true,
@@ -194,5 +214,24 @@ describe('validateAvatarRigManifest (Contract v1.0-v1.2)', () => {
       left: true,
       right: false
     })
+
+    const parsed = validateAvatarRigManifest(
+      minimalManifest({
+        layers: {
+          baseHeadEyesEmpty: 'base.png',
+          cutoutOriginal: 'cutout_original.png',
+          baseHeadNoEars: 'base_head_no_ears.png',
+          foregroundTop: 'glasses.png'
+        }
+      })
+    )
+    expect(parsed.ok).toBe(true)
+    if (parsed.ok) {
+      const renderFiles = listAvatarRigRenderableFiles(parsed.manifest)
+      expect(renderFiles).not.toContain('cutout_original.png')
+      expect(renderFiles).not.toContain('base_head_no_ears.png')
+      expect(renderFiles).toContain('base.png')
+      expect(renderFiles).toContain('glasses.png')
+    }
   })
 })
