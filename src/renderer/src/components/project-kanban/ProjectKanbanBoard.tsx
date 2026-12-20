@@ -191,7 +191,12 @@ export function ProjectKanbanBoard({
                   key={bot.id}
                   className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-2 py-0.5 text-2xs text-muted-foreground"
                 >
-                  <BotAvatar bot={bot} className="size-4 rounded-full text-3xs" />
+                  <BotAvatar
+                    bot={bot}
+                    interactive={false}
+                    showMotionBadge={false}
+                    className="size-4 rounded-full text-3xs"
+                  />
                   <span>{bot.name}</span>
                 </span>
               ))}

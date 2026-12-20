@@ -24,7 +24,8 @@ type BotViewRuntime = Pick<
   | 'listAutomationRuns'
   | 'showAutomation'
   | 'ptyRecordOf'
->
+> &
+  Partial<Pick<OrcaRuntimeService, 'watchPrimaryBotPipelineSync'>>
 
 export function publishBotViewChanges(
   store:
@@ -35,6 +36,7 @@ export function publishBotViewChanges(
   runtime: BotViewRuntime
 ): void {
   publishBotSidebarViewChanges(store, () => runtime.notifyBotsChanged({ kinds: ['bot'] }))
+  runtime.watchPrimaryBotPipelineSync?.()
   runtime.bots.shareNames.listen((change) => retitleTeammateHomes(runtime, change))
   installTeammateResourceReader(runtime, () => store?.getBots?.() ?? [])
 }

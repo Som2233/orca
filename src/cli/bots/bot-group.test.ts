@@ -137,7 +137,10 @@ async function withBotGroupFixture(
           return
         }
         const name = String(request.params?.name ?? '')
-        const botIds = (request.params?.botIds as string[] | undefined) ?? []
+        const rawBotIds = request.params?.botIds
+        const botIds = Array.isArray(rawBotIds)
+          ? rawBotIds.filter((entry): entry is string => typeof entry === 'string')
+          : []
         const created = makeGroup(`grp-${nextGroupIndex++}`, name, botIds)
         groups.push(created)
         socket.end(`${JSON.stringify({ ...meta, ok: true, result: { group: created } })}\n`)
@@ -174,7 +177,10 @@ async function withBotGroupFixture(
         }
         const groupId = String(request.params?.groupId ?? '')
         const revision = Number(request.params?.revision ?? 0)
-        const botIds = (request.params?.botIds as string[] | undefined) ?? []
+        const rawBotIds = request.params?.botIds
+        const botIds = Array.isArray(rawBotIds)
+          ? rawBotIds.filter((entry): entry is string => typeof entry === 'string')
+          : []
         const index = groups.findIndex((entry) => entry.id === groupId)
         if (index === -1) {
           socket.end(
@@ -267,9 +273,10 @@ async function withBotGroupFixture(
 
     const cliJson = async (...args: string[]) => {
       const result = await cli(...args, '--json')
+      const envelope: Record<string, unknown> = JSON.parse(result.stdout)
       return {
         exitCode: result.exitCode,
-        envelope: JSON.parse(result.stdout) as Record<string, unknown>
+        envelope
       }
     }
 

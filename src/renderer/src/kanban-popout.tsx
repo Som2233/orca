@@ -11,12 +11,14 @@ import { useTranslate } from './i18n/use-translate'
 import { useAppStore } from './store/index'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { LOCAL_EXECUTION_HOST_ID } from '../../shared/execution-host/execution-host'
+import { LOCAL_RUNTIME_CLIENT_TARGET } from '../../shared/remote-runtime/host-catalog/runtime-client-target'
 import type { GlobalSettings } from '../../shared/settings/global-settings-types'
 import { getOrCreateRendererRoot } from './app-shell/startup/react-renderer-root'
 import { emitBotsChangedWindowEvent } from './lib/bots-changed-window-event'
 import { installBodyOverlayAttributes } from './lib/overlay-interaction/body-overlay-attributes'
 import { useReduceVisualEffects } from './hooks/theme/use-reduce-visual-effects'
 import { ProjectKanbanPage } from './components/project-kanban/ProjectKanbanPage'
+import { PipelineLibraryTrigger } from './components/pipeline-library/PipelineLibraryTrigger'
 
 const disposeBodyOverlayAttributes = installBodyOverlayAttributes()
 import.meta.hot?.dispose(disposeBodyOverlayAttributes)
@@ -102,7 +104,12 @@ function KanbanPopoutRoot(): React.JSX.Element {
     >
       <TooltipProvider>
         <div className="flex h-screen w-screen flex-col overflow-hidden bg-background text-foreground">
-          <ProjectKanbanPage isPopout />
+          <ProjectKanbanPage
+            isPopout
+            pipelinesSlot={
+              <PipelineLibraryTrigger runtimeTarget={LOCAL_RUNTIME_CLIENT_TARGET} size="toolbar" />
+            }
+          />
         </div>
         <Toaster closeButton toastOptions={{ className: 'font-sans text-sm' }} />
       </TooltipProvider>

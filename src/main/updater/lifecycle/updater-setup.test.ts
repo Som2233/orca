@@ -57,6 +57,7 @@ describe('UpdaterSetup initial feed configuration', () => {
   it('points initial release feed at Som2233/orca without overriding verifyUpdateCodeSignature', () => {
     const updater = new UpdaterSetup()
     vi.spyOn(
+      // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: spies on private monitor helper in unit test without starting background timers.
       updater as unknown as { startAutomaticUpdateMonitors: () => void },
       'startAutomaticUpdateMonitors'
     ).mockImplementation(() => {})

@@ -63,7 +63,12 @@ export const ProjectKanbanSwimlane = React.memo(function ProjectKanbanSwimlane({
         >
           <Chevron className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
           {lane.kind === 'bot' && lane.bot ? (
-            <BotAvatar bot={lane.bot} className="size-5 shrink-0 rounded-md text-3xs" />
+            <BotAvatar
+              bot={lane.bot}
+              interactive={false}
+              showMotionBadge={false}
+              className="size-5 shrink-0 rounded-md text-3xs"
+            />
           ) : lane.kind === 'independent' ? (
             <Inbox className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
           ) : lane.project ? (

@@ -249,7 +249,7 @@ it('uploads square PNG avatars alone or with setupEdit, pre-flight validates bef
         return
       }
       if (request.method === 'bots.update') {
-        const params = request.params as BotUpdateParams
+        const { params }: { params: BotUpdateParams } = JSON.parse(input)
         seenUpdates.push(params.updates)
         const edit = params.updates.setupEdit
         if (edit) {
@@ -267,7 +267,7 @@ it('uploads square PNG avatars alone or with setupEdit, pre-flight validates bef
         }
       }
       if (request.method === 'bots.avatar.upload') {
-        const params = request.params as BotAvatarUploadParams
+        const { params }: { params: BotAvatarUploadParams } = JSON.parse(input)
         seenUploads.push(params)
         if (uploadMode === 'changed') {
           socket.end(
@@ -327,7 +327,7 @@ it('uploads square PNG avatars alone or with setupEdit, pre-flight validates bef
         ['bot', 'set', '--bot', bot.name, '--environment', 'local', ...args],
         profile
       )
-      return output.mock.lastCall![0] as string
+      return String(output.mock.lastCall![0])
     }
 
     const png512 = makePng(512, 512)
@@ -525,7 +525,7 @@ it('combines --name and --avatar with strict preflight order, no same-name skip,
         return
       }
       if (request.method === 'bots.update') {
-        const params = request.params as BotUpdateParams
+        const { params }: { params: BotUpdateParams } = JSON.parse(input)
         seenUpdates.push(params)
         if (updateMode === 'race-name-taken') {
           socket.end(
@@ -541,7 +541,7 @@ it('combines --name and --avatar with strict preflight order, no same-name skip,
         }
       }
       if (request.method === 'bots.avatar.upload') {
-        const params = request.params as BotAvatarUploadParams
+        const { params }: { params: BotAvatarUploadParams } = JSON.parse(input)
         seenUploads.push(params)
         const target = bots.find((entry) => entry.id === params.botId)
         if (target) {
@@ -601,7 +601,7 @@ it('combines --name and --avatar with strict preflight order, no same-name skip,
         ['bot', 'set', '--bot', botSelector, '--environment', 'local', ...args],
         profile
       )
-      return output.mock.lastCall![0] as string
+      return String(output.mock.lastCall![0])
     }
 
     // 1. --name New --avatar good.png: runs bots.update then bots.avatar.upload, reports changed: true.

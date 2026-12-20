@@ -52,6 +52,7 @@ export type ProjectKanbanBot = {
   avatar: string | null
   avatarColor: string | null
   avatarOutfit: string | null
+  avatarRevision?: number
   agent: BotAgent
   projectId: string | null
   paused: boolean

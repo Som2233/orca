@@ -166,7 +166,7 @@ export function translateBotGroupRpcError(error: unknown, groupName?: string): n
     const data = error instanceof RuntimeRpcFailureError ? error.response.error.data : error.data
     const botFailure =
       typeof data === 'object' && data !== null && 'botFailure' in data
-        ? readBotFailure((data as { botFailure?: unknown }).botFailure)
+        ? readBotFailure(data.botFailure)
         : null
     if (
       code === 'method_not_found' ||

@@ -269,12 +269,19 @@ export const ProjectKanbanCard = React.memo(function ProjectKanbanCard({
 
         <div className="flex shrink-0 items-center -space-x-1">
           {ownerBot ? (
-            <BotAvatar bot={ownerBot} className="size-5 rounded-full border border-card text-3xs" />
+            <BotAvatar
+              bot={ownerBot}
+              interactive={false}
+              showMotionBadge={false}
+              className="size-5 rounded-full border border-card text-3xs"
+            />
           ) : null}
           {visibleCollaborators.map((bot) => (
             <BotAvatar
               key={bot.id}
               bot={bot}
+              interactive={false}
+              showMotionBadge={false}
               className="size-5 rounded-full border border-card text-3xs"
             />
           ))}

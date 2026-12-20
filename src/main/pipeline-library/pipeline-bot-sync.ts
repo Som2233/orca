@@ -2,6 +2,7 @@ import { realpath } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import type { AgentType } from '../../shared/agent-status/contracts/agent-status-types'
 import { BOT_AGENT_SKILLS_FOLDERS } from '../../shared/bots/bot-package'
+import { normalizePrimaryBotId } from '../../shared/bots/bot-primary'
 import type { PipelineEntry } from '../../shared/pipeline-library/pipeline-library-types'
 import { lstatOrNull } from './pipeline-library-fs-guards'
 import { isPipelineVisibleInContext } from './pipeline-scope-filter'
@@ -161,10 +162,61 @@ export async function syncBotLaunchPipelineCopies(
   }
 }
 
+export type PrimaryBotStoreReader = {
+  getBots?: () => readonly Bot[]
+  getUI?: () => { primaryBotId?: string | null }
+  getUIState?: () => { primaryBotId?: string | null }
+}
+
+/** Aligns primary-bot pipeline scope with M6 `ui.primaryBotId`, falling back to the first bot. */
+export function resolveEffectivePrimaryBotId(
+  store: PrimaryBotStoreReader | null | undefined,
+  bots?: readonly Pick<Bot, 'id'>[]
+): string | null {
+  const rawPrimary = store?.getUI?.()?.primaryBotId ?? store?.getUIState?.()?.primaryBotId
+  const configured = normalizePrimaryBotId(rawPrimary)
+  if (configured) {
+    return configured
+  }
+  const list = bots ?? store?.getBots?.() ?? []
+  return list[0]?.id ?? null
+}
+
+/** Re-syncs bot pipeline copies whenever persisted `ui.primaryBotId` changes. */
+export function watchPrimaryBotChangesForPipelineSync(
+  store:
+    | (PrimaryBotStoreReader & {
+        onUIChanged?: (listener: (ui: { primaryBotId?: string | null }) => void) => () => void
+      })
+    | null
+    | undefined,
+  onPrimaryBotChanged: () => void | Promise<void>
+): () => void {
+  if (!store?.onUIChanged) {
+    return () => {}
+  }
+  let previous = normalizePrimaryBotId(
+    store.getUI?.()?.primaryBotId ?? store.getUIState?.()?.primaryBotId
+  )
+  return store.onUIChanged((ui) => {
+    const next = normalizePrimaryBotId(ui.primaryBotId)
+    if (next === previous) {
+      return
+    }
+    previous = next
+    void Promise.resolve(onPrimaryBotChanged()).catch((error) => {
+      console.warn(
+        '[bots] managed pipeline skills could not be synced after primary bot change',
+        error
+      )
+    })
+  })
+}
+
 export function wrapBotLaunchWithPipelineSync<TRecord, TArgs extends unknown[]>(
   prepareOwnSkills: (record: TRecord, ...rest: TArgs) => Promise<void>,
   botOfRecord: (record: TRecord) => Bot | null,
-  getStore: () => { getBots?: () => readonly Bot[] } & BotProjectRuntimeEnvStore
+  getStore: () => PrimaryBotStoreReader & BotProjectRuntimeEnvStore
 ): (record: TRecord, ...rest: TArgs) => Promise<void> {
   return async (record, ...rest) => {
     await prepareOwnSkills(record, ...rest)
@@ -181,7 +233,7 @@ export function wrapBotLaunchWithPipelineSync<TRecord, TArgs extends unknown[]>(
         projectId: bot.projectId ?? null,
         projectIds: mergeBotEffectiveSkillRepoIds(bot, store)
       },
-      store.getBots?.()?.[0]?.id ?? null
+      resolveEffectivePrimaryBotId(store)
     )
   }
 }

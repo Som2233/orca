@@ -211,7 +211,12 @@ export function ProjectMdInspectorPanel({
                     key={bot.id}
                     className="inline-flex items-center gap-1 rounded-full border border-border bg-background px-1.5 py-px text-3xs text-foreground"
                   >
-                    <BotAvatar bot={bot} className="size-3.5 rounded-full text-3xs" />
+                    <BotAvatar
+                      bot={bot}
+                      interactive={false}
+                      showMotionBadge={false}
+                      className="size-3.5 rounded-full text-3xs"
+                    />
                     <span>{bot.name}</span>
                   </span>
                 ))}

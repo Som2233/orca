@@ -104,6 +104,7 @@ export async function buildProjectKanbanOverview(
     avatar: bot.avatar ?? null,
     avatarColor: bot.avatarColor ?? null,
     avatarOutfit: bot.avatarOutfit ?? null,
+    ...(bot.avatarRevision !== undefined ? { avatarRevision: bot.avatarRevision } : {}),
     agent: bot.agent,
     projectId: bot.projectId && knownProjectIds.has(bot.projectId) ? bot.projectId : null,
     paused: Boolean(bot.paused),

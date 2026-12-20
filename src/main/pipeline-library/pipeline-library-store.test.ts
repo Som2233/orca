@@ -1,9 +1,13 @@
 import { lstat, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { isNativeChatSkillForAgent } from '../../shared/native-chat/input/commands/native-chat-skill-visibility'
 import { syncManagedBotPipelineCopies } from '../bots/bot-own-skill-copies'
+import {
+  resolveEffectivePrimaryBotId,
+  watchPrimaryBotChangesForPipelineSync
+} from './pipeline-bot-sync'
 import { PIPELINE_LIBRARY_METHODS } from '../runtime/rpc/methods/pipeline-library/pipeline-library'
 import { clearSkillDiscoveryCaches } from '../skills/discovery/skill-discovery-target'
 import { discoverSkills } from '../skills/discovery/skill-native-discovery'
@@ -503,5 +507,91 @@ describe('PipelineLibraryStore physical isolation, scope enforcement, and safety
     const discovered = await discoverActiveSkillNames()
     expect(discovered).not.toContain('Hidden Draft')
     expect(discovered).not.toContain('Hidden Disabled')
+  })
+
+  it('aligns primary-bot pipeline scope with M6 ui.primaryBotId and re-syncs bot copies when primaryBotId changes', async () => {
+    const botAHome = join(sandboxRoot, 'bot-a-home')
+    const botBHome = join(sandboxRoot, 'bot-b-home')
+    await mkdir(botAHome, { recursive: true })
+    await mkdir(botBHome, { recursive: true })
+
+    const bots = [{ id: 'bot-a' }, { id: 'bot-b' }]
+    let uiState: { primaryBotId?: string | null } = { primaryBotId: 'local/bot-b' }
+    const listeners = new Set<(ui: { primaryBotId?: string | null }) => void>()
+    const mockStore = {
+      getUI: () => uiState,
+      onUIChanged: (listener: (ui: { primaryBotId?: string | null }) => void) => {
+        listeners.add(listener)
+        return () => listeners.delete(listener)
+      }
+    }
+
+    expect(resolveEffectivePrimaryBotId(mockStore, bots)).toBe('bot-b')
+    expect(resolveEffectivePrimaryBotId({ getUI: () => ({ primaryBotId: null }) }, bots)).toBe(
+      'bot-a'
+    )
+    expect(
+      resolveEffectivePrimaryBotId({ getUI: () => ({ primaryBotId: 'runtime:env-1/bot-r' }) }, bots)
+    ).toBe('runtime:env-1/bot-r')
+
+    const library = new PipelineLibraryStore({ homeDir })
+    const draft = await library.createDraft({
+      slug: 'lead-triage',
+      name: 'Lead Triage',
+      scope: 'primary-bot',
+      body: 'Triage incoming issues.'
+    })
+    await library.approveDraft({ slug: draft.slug, enabled: true })
+    const activePipelines = (await library.list()).active
+    const targets = [
+      { botId: 'bot-a', homeDir: botAHome, agent: 'claude' as const },
+      { botId: 'bot-b', homeDir: botBHome, agent: 'claude' as const }
+    ]
+
+    const syncForCurrentPrimary = async (): Promise<void> => {
+      await syncManagedBotPipelineCopies({
+        activePipelines,
+        targets,
+        primaryBotId: resolveEffectivePrimaryBotId(mockStore, bots)
+      })
+    }
+
+    await syncForCurrentPrimary()
+    expect(await existsOnDisk(join(botBHome, '.claude', 'skills', 'lead-triage', 'SKILL.md'))).toBe(
+      true
+    )
+    expect(await existsOnDisk(join(botAHome, '.claude', 'skills', 'lead-triage', 'SKILL.md'))).toBe(
+      false
+    )
+
+    const onChanged = vi.fn(() => syncForCurrentPrimary())
+    const stop = watchPrimaryBotChangesForPipelineSync(mockStore, onChanged)
+
+    // Equivalent normalized ID does not trigger redundant resync
+    uiState = { primaryBotId: 'bot-b' }
+    for (const listener of listeners) {
+      listener(uiState)
+    }
+    expect(onChanged).not.toHaveBeenCalled()
+
+    // Switching primaryBotId to null falls back to bots[0] (bot-a) and moves the managed copy
+    uiState = { primaryBotId: null }
+    for (const listener of listeners) {
+      listener(uiState)
+    }
+    expect(onChanged).toHaveBeenCalledTimes(1)
+    await vi.waitFor(async () => {
+      expect(
+        await existsOnDisk(join(botAHome, '.claude', 'skills', 'lead-triage', 'SKILL.md'))
+      ).toBe(true)
+      expect(await existsOnDisk(join(botBHome, '.claude', 'skills', 'lead-triage'))).toBe(false)
+    })
+
+    stop()
+    uiState = { primaryBotId: 'bot-b' }
+    for (const listener of listeners) {
+      listener(uiState)
+    }
+    expect(onChanged).toHaveBeenCalledTimes(1)
   })
 })

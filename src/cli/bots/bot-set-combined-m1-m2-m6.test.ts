@@ -92,7 +92,7 @@ describe('orca bot set M1+M2+M6 combined integration', () => {
           return
         }
         if (request.method === 'bots.update') {
-          const params = request.params as BotUpdateParams
+          const { params }: { params: BotUpdateParams } = JSON.parse(input)
           const target = bots.find((entry) => entry.id === params.botId)
           if (target) {
             if (params.updates.setupEdit) {
@@ -114,7 +114,7 @@ describe('orca bot set M1+M2+M6 combined integration', () => {
           }
         }
         if (request.method === 'bots.avatar.upload') {
-          const params = request.params as BotAvatarUploadParams
+          const { params }: { params: BotAvatarUploadParams } = JSON.parse(input)
           const target = bots.find((entry) => entry.id === params.botId)
           if (target) {
             target.avatar = `upload:rev-${(target.avatarRevision ?? 0) + 1}`

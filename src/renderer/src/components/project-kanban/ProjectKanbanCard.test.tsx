@@ -12,8 +12,22 @@ import type {
 import { ProjectKanbanCard } from './ProjectKanbanCard'
 
 vi.mock('@/components/bots/BotAvatar', () => ({
-  BotAvatar: ({ bot }: { bot: { name: string } }) => (
-    <span data-testid="bot-avatar">{bot.name}</span>
+  BotAvatar: ({
+    bot,
+    interactive,
+    showMotionBadge
+  }: {
+    bot: { name: string }
+    interactive?: boolean
+    showMotionBadge?: boolean
+  }) => (
+    <span
+      data-testid="bot-avatar"
+      data-interactive={String(interactive)}
+      data-show-motion-badge={String(showMotionBadge)}
+    >
+      {bot.name}
+    </span>
   )
 }))
 
@@ -116,6 +130,9 @@ describe('ProjectKanbanCard', () => {
 
     expect(container.querySelector('[data-kanban-card-footer]')).toBeNull()
     expect(screen.queryByText('Docs Project')).toBeNull()
+    const avatar = screen.getByTestId('bot-avatar')
+    expect(avatar.getAttribute('data-interactive')).toBe('false')
+    expect(avatar.getAttribute('data-show-motion-badge')).toBe('false')
   })
 
   it('renders inline Needs You option buttons and submits without selecting the card', () => {

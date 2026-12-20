@@ -24,6 +24,7 @@ import { useRailPageFocusRecovery } from './chrome/use-rail-page-focus-recovery'
 import { RightSidebarToggle } from './chrome/RightSidebarToggle'
 import { TitlebarMainStrip } from './chrome/TitlebarMainStrip'
 import { useProjectKanbanGlobalShortcut } from '../components/project-kanban/KanbanHeaderLiveBadge'
+import { LOCAL_RUNTIME_CLIENT_TARGET } from '../../../shared/remote-runtime/host-catalog/runtime-client-target'
 import type { AppChromeLayout } from './chrome/use-app-chrome-layout'
 import type { FloatingWorkspacePanelState } from '../components/floating-terminal/workspace/use-floating-workspace-panel'
 
@@ -39,6 +40,11 @@ const PendingNativeChatCreation = lazy(
 )
 const TaskPage = lazy(() => import('../components/task-page/TaskPage'))
 const ProjectKanbanPage = lazy(() => import('../components/project-kanban/ProjectKanbanPage'))
+const PipelineLibraryTrigger = lazy(() =>
+  import('../components/pipeline-library/PipelineLibraryTrigger').then((mod) => ({
+    default: mod.PipelineLibraryTrigger
+  }))
+)
 const AutomationsPage = lazy(() => import('../components/automations/AutomationsPage'))
 const ActivityPrototypePage = lazy(() => import('../components/activity/ActivityPrototypePage'))
 const Settings = lazy(() => import('../components/settings/Settings'))
@@ -110,7 +116,13 @@ function ActivePage({ layout }: { layout: AppChromeLayout }): React.JSX.Element 
       {activeView === 'skills' ? <SkillsPage /> : null}
       {activeView === 'artifacts' ? <ArtifactsPage /> : null}
       {activeView === 'tasks' ? <TaskPage /> : null}
-      {activeView === 'kanban' ? <ProjectKanbanPage /> : null}
+      {activeView === 'kanban' ? (
+        <ProjectKanbanPage
+          pipelinesSlot={
+            <PipelineLibraryTrigger runtimeTarget={LOCAL_RUNTIME_CLIENT_TARGET} size="toolbar" />
+          }
+        />
+      ) : null}
       {activeView === 'automations' ? <AutomationsPage /> : null}
       {activeView === 'activity' ? <ActivityPrototypePage /> : null}
       {activeView === 'space' ? <WorkspaceSpacePage /> : null}

@@ -22,7 +22,7 @@ export type PipelineLibraryTriggerProps = {
   onLaunch?: (payload: PipelineLaunchPayload) => void | Promise<void>
   onChanged?: () => void
   variant?: 'ghost' | 'outline' | 'secondary'
-  size?: 'xs' | 'sm'
+  size?: 'xs' | 'sm' | 'toolbar'
   className?: string
 }
 

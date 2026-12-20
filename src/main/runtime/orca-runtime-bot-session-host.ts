@@ -12,9 +12,17 @@ import { physicalWorkspaceOf } from '../../shared/workspace/identity/person-work
 import { botLinkedSkillsFolder } from '../bots/bot-skill-projects'
 import { botHomeFolder } from '../bots/bot-home'
 import { syncManagedBotPipelineCopies } from '../bots/bot-own-skill-copies'
-import { wrapBotLaunchWithPipelineSync } from '../pipeline-library/pipeline-bot-sync'
+import {
+  resolveEffectivePrimaryBotId,
+  watchPrimaryBotChangesForPipelineSync,
+  wrapBotLaunchWithPipelineSync
+} from '../pipeline-library/pipeline-bot-sync'
 import { mergeBotEffectiveSkillRepoIds } from '../bots/bot-project-runtime-env'
-import { registerPipelineLibraryBotSyncHandler } from '../pipeline-library/pipeline-library-service'
+import {
+  getDefaultPipelineLibraryService,
+  registerPipelineLibraryBotSyncHandler
+} from '../pipeline-library/pipeline-library-service'
+import { clearSkillDiscoveryCaches } from '../skills/discovery/skill-discovery-target'
 import type { PipelineDiscoveryContext } from '../pipeline-library/pipeline-scope-filter'
 import type { PipelineEntry } from '../../shared/pipeline-library/pipeline-library-types'
 import type { botStructuredSessionWiring, WiredBot } from '../bots/bot-structured-session-wiring'
@@ -60,6 +68,7 @@ export abstract class OrcaRuntimeWithBotSessionHost extends OrcaRuntimeWithBots 
   protected assertStructuredQueuedMessageAllowed(_sessionId: string, _messageId: string): void {}
 
   private readonly wiredBotLookup = createBotLookupIndex(() => this.wiredBots())
+  private stopPrimaryBotPipelineSync: (() => void) | null = null
 
   /** The linked-project skills folder every chat of the bot homed at this workspace loads. */
   botLinkedSkillsFolderOfHome(workspaceId: string | null | undefined): string | null {
@@ -81,7 +90,7 @@ export abstract class OrcaRuntimeWithBotSessionHost extends OrcaRuntimeWithBots 
     agent?: AgentType | null
   ): PipelineDiscoveryContext {
     const bots = this.wiredBots()
-    const primaryBotId = bots[0]?.id ?? null
+    const primaryBotId = resolveEffectivePrimaryBotId(this.store, bots)
     const bot = workspaceId ? this.wiredBotLookup.byHome(workspaceId) : null
     const projectIds = new Set<string>()
     if (bot?.projectId) {
@@ -138,7 +147,7 @@ export abstract class OrcaRuntimeWithBotSessionHost extends OrcaRuntimeWithBots 
     if (bots.length === 0) {
       return
     }
-    const primaryBotId = bots[0]?.id ?? null
+    const primaryBotId = resolveEffectivePrimaryBotId(this.store, bots)
     await syncManagedBotPipelineCopies({
       activePipelines,
       primaryBotId,
@@ -152,6 +161,20 @@ export abstract class OrcaRuntimeWithBotSessionHost extends OrcaRuntimeWithBots 
           : (bot.skillProjects ?? [])
       }))
     })
+  }
+
+  /** Re-reads active pipelines and re-syncs all bot copies (e.g. after `ui.primaryBotId` changes). */
+  async syncAllActiveBotPipelineCopies(): Promise<void> {
+    const activePipelines = (await getDefaultPipelineLibraryService().list()).active
+    await this.syncAllBotPipelineCopies(activePipelines)
+    clearSkillDiscoveryCaches()
+  }
+
+  watchPrimaryBotPipelineSync(store: RuntimeStore | null | undefined = this.store): void {
+    this.stopPrimaryBotPipelineSync?.()
+    this.stopPrimaryBotPipelineSync = watchPrimaryBotChangesForPipelineSync(store, () =>
+      this.syncAllActiveBotPipelineCopies()
+    )
   }
 
   /** The bots on this host's store, read per call. */
@@ -168,6 +191,7 @@ export abstract class OrcaRuntimeWithBotSessionHost extends OrcaRuntimeWithBots 
     registerPipelineLibraryBotSyncHandler((activeEntries) =>
       this.syncAllBotPipelineCopies(activeEntries)
     )
+    this.watchPrimaryBotPipelineSync(store())
     const wired = wire({
       store,
       botsAtInstall: this.store?.getBots?.() ?? [],

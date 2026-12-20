@@ -105,7 +105,12 @@ export function ProjectKanbanCardInspectorPanel({
       <div className="flex items-center justify-between gap-2 border-b border-border bg-muted/20 px-4 py-2">
         <div className="flex min-w-0 items-center gap-2">
           {ownerBot ? (
-            <BotAvatar bot={ownerBot} className="size-5 shrink-0 rounded-full text-3xs" />
+            <BotAvatar
+              bot={ownerBot}
+              interactive={false}
+              showMotionBadge={false}
+              className="size-5 shrink-0 rounded-full text-3xs"
+            />
           ) : null}
           <span className="truncate text-xs font-medium text-foreground">
             {ownerBot?.name ?? card.item.owner.name ?? card.ownerBotId}
