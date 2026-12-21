@@ -3,7 +3,8 @@ import { Clock, Cpu, EyeOff, GitPullRequest, MessageSquare, Paperclip } from 'lu
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { BotAvatar } from '@/components/bots/BotAvatar'
-import { useTranslate } from '@/i18n/use-translate'
+import { formatUiNarrowDuration } from '@/i18n/relative-time-format'
+import { useIntlLocale, useTranslate, type Translate } from '@/i18n/use-translate'
 import { cn } from '@/lib/class-names'
 import type {
   ProjectKanbanBot,
@@ -15,27 +16,49 @@ import type {
 const MAX_VISIBLE_COLLABORATORS = 3
 const DEFAULT_SNOOZE_MS = 2 * 60 * 60 * 1000
 
-export function formatCompactElapsed(sinceMs: number, nowMs: number): string {
+export function formatCompactElapsed(sinceMs: number, nowMs: number, intlLocale?: string): string {
   const diffSec = Math.max(0, Math.floor((nowMs - sinceMs) / 1000))
   if (diffSec < 60) {
-    return `${diffSec}s`
+    return formatUiNarrowDuration(diffSec, 'second', intlLocale)
   }
   const diffMin = Math.floor(diffSec / 60)
   if (diffMin < 60) {
-    return `${diffMin}m`
+    return formatUiNarrowDuration(diffMin, 'minute', intlLocale)
   }
   const diffHr = Math.floor(diffMin / 60)
   if (diffHr < 24) {
-    return `${diffHr}h`
+    return formatUiNarrowDuration(diffHr, 'hour', intlLocale)
   }
   const diffDays = Math.floor(diffHr / 24)
-  return `${diffDays}d`
+  return formatUiNarrowDuration(diffDays, 'day', intlLocale)
+}
+
+function formatDeliverableLabel(deliverable: ProjectKanbanDeliverable, t: Translate): string {
+  switch (deliverable.kind) {
+    case 'pr':
+      return t('projectKanban.card.deliverable.pr', '{{count}} PRs', {
+        count: deliverable.count,
+        defaultValue_one: '{{count}} PR'
+      })
+    case 'workers':
+      return t('projectKanban.card.deliverable.workers', '{{count}} Workers', {
+        count: deliverable.count,
+        defaultValue_one: '{{count}} Worker'
+      })
+    case 'files':
+      return t('projectKanban.card.deliverable.files', '{{count}} Files', {
+        count: deliverable.count,
+        defaultValue_one: '{{count}} File'
+      })
+  }
 }
 
 function DeliverablePill({
-  deliverable
+  deliverable,
+  t
 }: {
   deliverable: ProjectKanbanDeliverable
+  t: Translate
 }): React.JSX.Element {
   const Icon =
     deliverable.kind === 'pr' ? GitPullRequest : deliverable.kind === 'workers' ? Cpu : Paperclip
@@ -45,7 +68,7 @@ function DeliverablePill({
       className="inline-flex items-center gap-1 rounded-full border border-border bg-muted/60 px-1.5 py-0.5 text-3xs font-medium tabular-nums text-muted-foreground"
     >
       <Icon className="size-2.5 shrink-0" aria-hidden />
-      <span>{deliverable.label}</span>
+      <span>{formatDeliverableLabel(deliverable, t)}</span>
     </span>
   )
 }
@@ -81,6 +104,7 @@ export const ProjectKanbanCard = React.memo(function ProjectKanbanCard({
   onInlineAnswer: (card: ProjectKanbanCardData, answerText: string) => void
 }): React.JSX.Element {
   const t = useTranslate()
+  const intlLocale = useIntlLocale()
   const isNeedsYou = card.column === 'needs_you'
   const decisions = card.item.question?.decisions ?? []
   const quickOptions = isNeedsYou && decisions.length === 1 ? decisions[0]!.replies.slice(0, 3) : []
@@ -90,7 +114,7 @@ export const ProjectKanbanCard = React.memo(function ProjectKanbanCard({
 
   const visibleCollaborators = collaboratorBots.slice(0, MAX_VISIBLE_COLLABORATORS)
   const overflowCount = Math.max(0, collaboratorBots.length - MAX_VISIBLE_COLLABORATORS)
-  const elapsed = formatCompactElapsed(card.elapsedSinceAt, now)
+  const elapsed = formatCompactElapsed(card.elapsedSinceAt, now, intlLocale)
 
   const segments = Array.from({ length: Math.max(1, card.progress.total) }, (_, index) => ({
     index,
@@ -295,7 +319,7 @@ export const ProjectKanbanCard = React.memo(function ProjectKanbanCard({
           {visibleDeliverables.length > 0 ? (
             <div className="flex flex-wrap items-center gap-1">
               {visibleDeliverables.map((deliverable) => (
-                <DeliverablePill key={deliverable.kind} deliverable={deliverable} />
+                <DeliverablePill key={deliverable.kind} deliverable={deliverable} t={t} />
               ))}
             </div>
           ) : null}

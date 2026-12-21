@@ -12,9 +12,10 @@ import {
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { BotAvatar } from '@/components/bots/BotAvatar'
+import { botItemStatusName } from '@/components/bots/items/bot-item-status-name'
 import { openAppHttpLink } from '@/lib/browser/navigation/app-http-link-open'
-import { useTranslate } from '@/i18n/use-translate'
-import { botItemLinksOnePerChain } from '../../../../shared/bots/bot-items'
+import { useTranslate, type Translate } from '@/i18n/use-translate'
+import { botItemLinksOnePerChain, type BotItemWorkerState } from '../../../../shared/bots/bot-items'
 import { LOCAL_EXECUTION_HOST_ID } from '../../../../shared/execution-host/execution-host'
 import type {
   ProjectKanbanBot,
@@ -23,6 +24,23 @@ import type {
 } from '../../../../shared/project-kanban/project-kanban-types'
 
 const TWO_HOURS_MS = 2 * 60 * 60 * 1000
+
+function formatWorkerState(state: BotItemWorkerState, t: Translate): string {
+  switch (state) {
+    case 'working':
+      return t('projectKanban.inspector.workerState.working', 'Working')
+    case 'completed':
+      return t('projectKanban.inspector.workerState.completed', 'Completed')
+    case 'failed':
+      return t('projectKanban.inspector.workerState.failed', 'Failed')
+    case 'stopped':
+      return t('projectKanban.inspector.workerState.stopped', 'Stopped')
+    case 'unknown':
+      return t('projectKanban.inspector.workerState.unknown', 'Unknown')
+    case 'missing':
+      return t('projectKanban.inspector.workerState.missing', 'Missing')
+  }
+}
 
 export function ProjectKanbanCardInspectorPanel({
   card,
@@ -72,7 +90,7 @@ export function ProjectKanbanCardInspectorPanel({
           <div className="flex flex-wrap items-center gap-1.5 text-2xs text-muted-foreground">
             <span className="font-mono tabular-nums">#{card.number}</span>
             <span className="rounded-full bg-muted px-2 py-px text-3xs font-medium text-foreground">
-              {card.item.status.replace('_', ' ')}
+              {botItemStatusName(card.item.status, t)}
             </span>
             {project ? (
               <button
@@ -258,7 +276,7 @@ export function ProjectKanbanCardInspectorPanel({
                       </span>
                     </div>
                     <span className="shrink-0 rounded-full bg-muted px-1.5 py-px text-3xs font-medium text-muted-foreground">
-                      {worker.state}
+                      {formatWorkerState(worker.state, t)}
                     </span>
                   </div>
                   {worker.report?.subject ? (
