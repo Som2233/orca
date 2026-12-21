@@ -1,12 +1,5 @@
 import type { PipelineParameterSlot } from './pipeline-library-types'
 
-export {
-  detectLocalAbsolutePaths,
-  parsePipelineSopSteps,
-  sanitizeLocalAbsolutePaths,
-  type SanitizeLocalPathsResult
-} from './pipeline-path-sanitizer'
-
 const SLOT_NAME_RE = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/
 const CHECKBOX_TOKEN_RE = /^(?:[xX ])$/
 const PRECEDING_IDENTIFIER_RE = /[A-Za-z0-9_.$)]/

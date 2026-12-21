@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import {
   convertSelectionToParameterSlot,
+  extractPipelineParameterSlots
+} from './pipeline-slot-parser'
+import {
   detectLocalAbsolutePaths,
-  extractPipelineParameterSlots,
   parsePipelineSopSteps,
   sanitizeLocalAbsolutePaths
-} from './pipeline-slot-parser'
+} from './pipeline-path-sanitizer'
 import {
   estimatePipelineIndexTokens,
   parsePipelineSkillMarkdown,

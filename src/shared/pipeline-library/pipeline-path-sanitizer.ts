@@ -238,7 +238,10 @@ export function sanitizeLocalAbsolutePaths(
   return { markdown: updated, slots, replacements }
 }
 
-export function parsePipelineSopSteps(markdown: string): PipelineSopStep[] {
+export function parsePipelineSopSteps(
+  markdown: string,
+  formatFallbackTitle: (index: number) => string = (index) => `Step ${index}`
+): PipelineSopStep[] {
   const normalized = markdown.replace(/\r\n/g, '\n').trim()
   if (!normalized) {
     return []
@@ -252,9 +255,10 @@ export function parsePipelineSopSteps(markdown: string): PipelineSopStep[] {
   const flush = (): void => {
     const content = currentLines.join('\n').trim()
     if (currentTitle !== null || content) {
+      const index = steps.length + 1
       steps.push({
-        index: steps.length + 1,
-        title: currentTitle ?? `Step ${steps.length + 1}`,
+        index,
+        title: currentTitle ?? formatFallbackTitle(index),
         content
       })
     }

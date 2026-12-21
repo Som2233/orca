@@ -12,15 +12,18 @@ import type {
 } from '../../../../shared/pipeline-library/pipeline-library-types'
 import {
   convertSelectionToParameterSlot,
+  extractPipelineParameterSlots
+} from '../../../../shared/pipeline-library/pipeline-slot-parser'
+import {
   detectLocalAbsolutePaths,
-  extractPipelineParameterSlots,
   parsePipelineSopSteps,
   sanitizeLocalAbsolutePaths
-} from '../../../../shared/pipeline-library/pipeline-slot-parser'
+} from '../../../../shared/pipeline-library/pipeline-path-sanitizer'
 import { estimatePipelineIndexTokens } from '../../../../shared/pipeline-library/pipeline-frontmatter'
 import { PipelineSlotCalibrationBar } from './PipelineSlotCalibrationBar'
 import { PipelineReviewBodyEditor } from './PipelineReviewBodyEditor'
 import { PipelineReviewMetaFields } from './PipelineReviewMetaFields'
+import { pipelineSourceKindLabel } from './pipeline-scope-labels'
 import {
   buildInitialSlotMetaMap,
   knownSlotsFromMetaMap,
@@ -110,7 +113,13 @@ export function PipelineReviewDesk({
   }
 
   const detectedPaths = useMemo(() => detectLocalAbsolutePaths(body, slots), [body, slots])
-  const sopSteps = useMemo(() => parsePipelineSopSteps(body), [body])
+  const sopSteps = useMemo(
+    () =>
+      parsePipelineSopSteps(body, (index) =>
+        t('pipelineLibrary.review.defaultStepTitle', 'Step {{index}}', { index })
+      ),
+    [body, t]
+  )
   const estimatedTokens = useMemo(
     () => estimatePipelineIndexTokens(name, description),
     [name, description]
@@ -219,6 +228,12 @@ export function PipelineReviewDesk({
     body
   })
 
+  const sourceLabel = draft.source?.title?.trim()
+    ? draft.source.title.trim()
+    : draft.source?.kind?.trim()
+      ? pipelineSourceKindLabel(draft.source.kind.trim(), t)
+      : ''
+
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 py-2">
@@ -231,10 +246,10 @@ export function PipelineReviewDesk({
               count: estimatedTokens
             })}
           </Badge>
-          {draft.source?.title || draft.source?.kind ? (
+          {sourceLabel ? (
             <Badge variant="compactSubtle">
               {t('pipelineLibrary.review.sourceBadge', 'Source: {{source}}', {
-                source: draft.source.title || draft.source.kind || ''
+                source: sourceLabel
               })}
             </Badge>
           ) : null}
