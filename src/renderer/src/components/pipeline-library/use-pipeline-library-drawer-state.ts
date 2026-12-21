@@ -172,13 +172,10 @@ export function usePipelineLibraryDrawerState(args: {
             'pipelineLibrary.newDraft.defaultDescription',
             'Reusable workflow packaged as a parameterized skill'
           ),
-          body: [
-            '## Step 1: Prepare target',
-            'Inspect [target_repo] and confirm [target_branch] is ready.',
-            '',
-            '## Step 2: Execute checks',
-            'Run validation commands and summarize results.'
-          ].join('\n')
+          body: t(
+            'pipelineLibrary.newDraft.defaultBody',
+            '## Step 1: Prepare target\nInspect [target_repo] and confirm [target_branch] is ready.\n\n## Step 2: Execute checks\nRun validation commands and summarize results.'
+          )
         })
         await refresh()
         setTab('review')

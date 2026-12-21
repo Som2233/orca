@@ -35985,6 +35985,16 @@
       "project": "專案",
       "global": "全域"
     },
+    "sourceKind": {
+      "manual": "手動",
+      "cli": "CLI",
+      "session": "工作階段",
+      "bot": "機器人",
+      "task": "任務",
+      "workflow": "工作流程",
+      "automation": "自動化",
+      "import": "匯入"
+    },
     "launch": {
       "missingRequired": "請填寫必填參數：{{slots}}",
       "renderFailed": "準備啟動提示詞失敗。",
@@ -36008,20 +36018,21 @@
       "loadFailed": "載入流程庫失敗。",
       "createFailed": "建立流程草稿失敗。",
       "updateFailed": "儲存草稿變更失敗。",
-      "approveFailed": "審批草稿失敗。",
+      "approveFailed": "核准草稿失敗。",
       "discardFailed": "捨棄草稿失敗。",
       "toggleFailed": "更新流程狀態失敗。",
       "deleteFailed": "刪除流程失敗。"
     },
     "newDraft": {
       "defaultTitle": "未命名流程",
-      "defaultDescription": "封裝為參數化技能的可重複使用工作流"
+      "defaultDescription": "封裝為參數化技能的可重複使用工作流",
+      "defaultBody": "## 步驟 1：準備目標\n檢查 [target_repo] 並確認 [target_branch] 已就緒。\n\n## 步驟 2：執行檢查\n執行驗證命令並彙整結果。"
     },
     "drawer": {
       "title": "流程庫",
       "newDraft": "新增草稿",
       "refresh": "重新整理流程",
-      "description": "審核暫存 SOP 草稿、校準參數槽位並一鍵啟動已發佈流程。"
+      "description": "審核暫存 SOP 草稿、校準參數槽位並一鍵啟動已發布流程。"
     },
     "budget": {
       "activeSummary": "已啟用：{{activeCount}} · 索引預算：約 {{tokens}} tokens",
@@ -36037,7 +36048,7 @@
     },
     "review": {
       "emptyTitle": "暫無待審核草稿",
-      "emptyDescription": "暫存草稿與活躍技能目錄實體隔離，在審批通過前消耗 0 上下文 tokens。",
+      "emptyDescription": "暫存草稿與活躍技能目錄實體隔離，在核准通過前消耗 0 上下文 tokens。",
       "cancelDiscard": "取消",
       "selectTextFirst": "請先在 Markdown 編輯器中選取文字，再將其轉換為參數槽位。",
       "stagingBadge": "暫存中 · 0 tokens",
@@ -36065,15 +36076,16 @@
       "viewCards": "SOP 卡片",
       "viewMarkdown": "Markdown",
       "markdownEditorAria": "流程 Markdown 內文",
+      "defaultStepTitle": "步驟 {{index}}",
       "emptySteps": "尚未偵測到步驟。",
       "confirmDiscard": "確認捨棄",
       "discard": "捨棄",
       "saveWithoutEnabling": "暫存但不啟用",
-      "approveAndEnable": "通過並啟用"
+      "approveAndEnable": "核准並啟用"
     },
     "library": {
-      "emptyTitle": "暫無已發佈流程",
-      "emptyDescription": "從待審核中審批草稿即可發佈到此處。已停用流程會保留在磁碟中且消耗 0 上下文 tokens。",
+      "emptyTitle": "暫無已發布流程",
+      "emptyDescription": "從待審核中核准草稿即可發布到此處。已停用流程會保留在磁碟中且消耗 0 上下文 tokens。",
       "slotCount": "{{count}} 個槽位",
       "activeTokens": "約 {{count}} tok",
       "disabledZeroTokens": "0 tok · 已停用",

@@ -35985,6 +35985,16 @@
       "project": "项目",
       "global": "全局"
     },
+    "sourceKind": {
+      "manual": "手动",
+      "cli": "CLI",
+      "session": "会话",
+      "bot": "机器人",
+      "task": "任务",
+      "workflow": "工作流",
+      "automation": "自动化",
+      "import": "导入"
+    },
     "launch": {
       "missingRequired": "请填写必填参数：{{slots}}",
       "renderFailed": "准备启动提示词失败。",
@@ -36015,7 +36025,8 @@
     },
     "newDraft": {
       "defaultTitle": "未命名流程",
-      "defaultDescription": "封装为参数化技能的可复用工作流"
+      "defaultDescription": "封装为参数化技能的可复用工作流",
+      "defaultBody": "## 步骤 1：准备目标\n检查 [target_repo] 并确认 [target_branch] 已就绪。\n\n## 步骤 2：执行检查\n运行验证命令并汇总结果。"
     },
     "drawer": {
       "title": "流程库",
@@ -36065,6 +36076,7 @@
       "viewCards": "SOP 卡片",
       "viewMarkdown": "Markdown",
       "markdownEditorAria": "流程 Markdown 正文",
+      "defaultStepTitle": "步骤 {{index}}",
       "emptySteps": "暂未检测到步骤。",
       "confirmDiscard": "确认丢弃",
       "discard": "丢弃",

@@ -6,10 +6,8 @@ import type {
   PipelineLibraryListResult
 } from '../../../../shared/pipeline-library/pipeline-library-types'
 import { estimatePipelineIndexTokens } from '../../../../shared/pipeline-library/pipeline-frontmatter'
-import {
-  detectLocalAbsolutePaths,
-  extractPipelineParameterSlots
-} from '../../../../shared/pipeline-library/pipeline-slot-parser'
+import { extractPipelineParameterSlots } from '../../../../shared/pipeline-library/pipeline-slot-parser'
+import { detectLocalAbsolutePaths } from '../../../../shared/pipeline-library/pipeline-path-sanitizer'
 import { renderPipelineLaunchPrompt } from '../../../../shared/pipeline-library/pipeline-launch-prompt'
 import type { PipelineLibraryClient } from '@/runtime/pipeline-library/pipeline-library-client'
 import { registerNativeChatComposerDestination } from '@/components/native-chat/composer/focus/native-chat-composer-destination'
@@ -490,6 +488,49 @@ describe('PipelineLibraryDrawer & ReviewDesk', () => {
     await waitFor(() => {
       expect(screen.getByText('Pipeline Library')).toBeTruthy()
       expect(screen.getByText('Pending Review (1)')).toBeTruthy()
+    })
+  })
+
+  it('creates quick draft with starter slot tokens and formats source.kind fallback labels', async () => {
+    const manualDraft = makeEntry({
+      slug: 'manual-source-draft',
+      name: 'Manual Source Draft',
+      state: 'staging',
+      body: 'Check [target_repo].',
+      source: { kind: 'manual' }
+    })
+    const unknownSourceDraft = makeEntry({
+      slug: 'custom-source-draft',
+      name: 'Custom Source Draft',
+      state: 'staging',
+      body: 'Check [target_repo].',
+      source: { kind: 'webhook-trigger' }
+    })
+    const client = createFakeClient({ staging: [manualDraft, unknownSourceDraft] })
+
+    render(<PipelineLibraryDrawer open onOpenChange={vi.fn()} client={client} />)
+
+    await waitFor(() => {
+      expect(screen.getByText('Source: Manual')).toBeTruthy()
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Custom Source Draft' }))
+    await waitFor(() => {
+      expect(screen.getByText('Source: webhook-trigger')).toBeTruthy()
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: /New draft/i }))
+    await waitFor(() => {
+      expect(client.createDraft).toHaveBeenCalledWith(
+        expect.objectContaining({
+          body: expect.stringContaining('[target_repo]')
+        })
+      )
+      expect(client.createDraft).toHaveBeenCalledWith(
+        expect.objectContaining({
+          body: expect.stringContaining('[target_branch]')
+        })
+      )
     })
   })
 })

@@ -36140,6 +36140,16 @@
       "project": "Project",
       "global": "Global"
     },
+    "sourceKind": {
+      "manual": "Manual",
+      "cli": "CLI",
+      "session": "Session",
+      "bot": "Bot",
+      "task": "Task",
+      "workflow": "Workflow",
+      "automation": "Automation",
+      "import": "Import"
+    },
     "launch": {
       "missingRequired": "Fill required parameters: {{slots}}",
       "renderFailed": "Failed to prepare launch prompt.",
@@ -36170,7 +36180,8 @@
     },
     "newDraft": {
       "defaultTitle": "Untitled pipeline",
-      "defaultDescription": "Reusable workflow packaged as a parameterized skill"
+      "defaultDescription": "Reusable workflow packaged as a parameterized skill",
+      "defaultBody": "## Step 1: Prepare target\nInspect [target_repo] and confirm [target_branch] is ready.\n\n## Step 2: Execute checks\nRun validation commands and summarize results."
     },
     "drawer": {
       "title": "Pipeline Library",
@@ -36220,6 +36231,7 @@
       "viewCards": "SOP cards",
       "viewMarkdown": "Markdown",
       "markdownEditorAria": "Pipeline Markdown body",
+      "defaultStepTitle": "Step {{index}}",
       "emptySteps": "No steps detected yet.",
       "confirmDiscard": "Confirm discard",
       "discard": "Discard",
