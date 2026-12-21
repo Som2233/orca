@@ -36007,7 +36007,8 @@
       "createProjectMd": "Create PROJECT.md context template if missing",
       "bindBot": "Primary bot (optional)",
       "noBot": "None (bind later)",
-      "submit": "Create Project"
+      "submit": "Create Project",
+      "createFailed": "Failed to create project."
     },
     "headerBadge": {
       "label": "Needs You {{needsYou}} · Running {{running}}",
@@ -36034,7 +36035,15 @@
       "snooze": "Snooze 2 hours",
       "openChat": "Open chat",
       "hide": "Hide from board",
-      "progressLabel": "{{completed}} of {{total}} stages"
+      "progressLabel": "{{completed}} of {{total}} stages",
+      "deliverable": {
+        "pr_one": "{{count}} PR",
+        "pr_other": "{{count}} PRs",
+        "workers_one": "{{count}} Worker",
+        "workers_other": "{{count}} Workers",
+        "files_one": "{{count}} File",
+        "files_other": "{{count}} Files"
+      }
     },
     "inspector": {
       "savedProjectMd": "Saved {{file}}",
@@ -36065,7 +36074,15 @@
       "loadFailed": "Failed to load PROJECT.md",
       "saveFailed": "Failed to save PROJECT.md",
       "sizeLimitKb": "{{used}} / {{max}} KB",
-      "truncatedNotice": "This file is {{total}} KB, which exceeds the {{max}} KB in-app preview limit. Saving here is disabled to avoid overwriting the full file — use \"Open in Editor\" to edit it safely."
+      "truncatedNotice": "This file is {{total}} KB, which exceeds the {{max}} KB in-app preview limit. Saving here is disabled to avoid overwriting the full file — use \"Open in Editor\" to edit it safely.",
+      "workerState": {
+        "working": "Working",
+        "completed": "Completed",
+        "failed": "Failed",
+        "stopped": "Stopped",
+        "unknown": "Unknown",
+        "missing": "Missing"
+      }
     },
     "kind": {
       "git": "Git",

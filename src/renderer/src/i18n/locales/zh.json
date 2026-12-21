@@ -29583,7 +29583,8 @@
       "pageSearch": "在此页面中搜索",
       "editorNavigateBack": "后退导航",
       "editorNavigateForward": "前进导航",
-      "editorGoToSymbolInWorkspace": "转到工作区中的符号"
+      "editorGoToSymbolInWorkspace": "转到工作区中的符号",
+      "viewKanban": "切换项目看板"
     },
     "group": {
       "global": "全局",
@@ -29814,7 +29815,8 @@
       "importGhosttyConfig": "导入 Ghostty 配置",
       "importKittyConfig": "导入 Kitty 配置",
       "pickAppIcon": "选择应用程序图标",
-      "appIconImage": "应用程序图标图片"
+      "appIconImage": "应用程序图标图片",
+      "projectKanbanTitle": "Orca 项目看板"
     }
   },
   "taskProviders": {
@@ -36084,5 +36086,146 @@
     "trigger": {
       "label": "流程库"
     }
+  },
+  "projectKanban": {
+    "navTitle": "项目看板",
+    "createDialog": {
+      "created": "已添加项目 {{name}}",
+      "title": "新建项目",
+      "description": "将任意 Git 代码仓库或普通文件夹注册为长期通用项目。",
+      "directoryPath": "目录路径",
+      "directoryPlaceholder": "/路径/项目文件夹",
+      "browse": "浏览",
+      "detecting": "正在检查目录…",
+      "gitDetected": "已检测到 Git 代码仓库",
+      "folderDetected": "普通文件夹项目",
+      "newFolder": "新建文件夹项目（将自动创建）",
+      "hint": "同时支持 Git 代码仓库与非 Git 普通文件夹。",
+      "displayName": "显示名称",
+      "namePlaceholder": "文档项目",
+      "initGit": "初始化 Git 代码仓库",
+      "keepProjectMd": "保留现有的持久上下文 PROJECT.md 文件",
+      "createProjectMd": "若缺少持久上下文 PROJECT.md，自动创建模板",
+      "bindBot": "主助手（可选）",
+      "noBot": "暂不绑定（稍后绑定）",
+      "submit": "创建项目",
+      "createFailed": "创建项目失败。"
+    },
+    "headerBadge": {
+      "label": "待拍板 {{needsYou}} · 进行中 {{running}}",
+      "aria": "项目看板：{{label}}",
+      "tooltip": "切换项目看板（{{shortcut}}）"
+    },
+    "columns": {
+      "needsYou": "待拍板",
+      "inProgress": "进行中",
+      "queued": "排队中",
+      "doneAll": "已完成（全部）",
+      "recentDone": "近期完成（24小时）"
+    },
+    "empty": {
+      "title": "看板上没有匹配的任务项",
+      "description": "由助手创建或分配到项目的任务项会自动显示在此处。"
+    },
+    "idleBots": {
+      "summary": "已隐藏 {{count}} 个空闲助手（0 个活跃项）"
+    },
+    "card": {
+      "snoozed": "已暂缓",
+      "archived": ">24小时",
+      "snooze": "暂缓 2 小时",
+      "openChat": "打开对话",
+      "hide": "从看板隐藏",
+      "progressLabel": "已完成 {{completed}} / {{total}} 个阶段",
+      "deliverable": {
+        "pr_one": "{{count}} 个 PR",
+        "pr_other": "{{count}} 个 PR",
+        "workers_one": "{{count}} 个执行助手",
+        "workers_other": "{{count}} 个执行助手",
+        "files_one": "{{count}} 个文件",
+        "files_other": "{{count}} 个文件"
+      }
+    },
+    "inspector": {
+      "savedProjectMd": "已保存 {{file}}",
+      "close": "关闭详情面板",
+      "boundBots": "已绑定助手：",
+      "none": "无",
+      "activeAutomations": "{{count}} 个运行中的自动化",
+      "openExternal": "在编辑器中打开",
+      "preview": "预览",
+      "edit": "编辑",
+      "loading": "正在加载持久上下文…",
+      "noLocalRoot": "此项目在本机上没有本地根目录。",
+      "mdPlaceholder": "# 项目目标\n\n描述此项目的持久上下文、协作规范和关键决策，供绑定的助手自动继承。",
+      "save": "保存",
+      "missingMd": "尚未找到 PROJECT.md。添加持久目标与规范后，绑定的助手将自动继承项目上下文。",
+      "createMd": "创建 PROJECT.md",
+      "snooze": "暂缓 2 小时",
+      "openChat": "打开对话",
+      "needsYourDecision": "待负责人拍板",
+      "replyPlaceholder": "输入回复…",
+      "send": "发送",
+      "waitingOn": "等待条件",
+      "description": "任务描述",
+      "doneMeans": "完成标准",
+      "closeNote": "结项备注",
+      "linkedWorkers": "关联的执行助手（{{count}}）",
+      "deliverables": "交付物与链接",
+      "loadFailed": "加载 PROJECT.md 失败",
+      "saveFailed": "保存 PROJECT.md 失败",
+      "sizeLimitKb": "{{used}} / {{max}} KB",
+      "truncatedNotice": "此文件大小为 {{total}} KB，超过了 {{max}} KB 的应用内预览上限。为避免覆盖完整文件内容，此处已禁用保存，请使用“在编辑器中打开”安全编辑。",
+      "workerState": {
+        "working": "进行中",
+        "completed": "已完成",
+        "failed": "失败",
+        "stopped": "已停止",
+        "unknown": "状态未知",
+        "missing": "记录缺失"
+      }
+    },
+    "kind": {
+      "git": "Git",
+      "folder": "普通文件夹"
+    },
+    "openChatUnavailable": "此主机上未打开该对话会话。",
+    "pageTitle": "项目看板",
+    "close": "关闭项目看板",
+    "closeTooltip": "返回上一个视图（Esc）",
+    "headerMeta": "{{projects}} 个项目 · {{bots}} 个助手",
+    "refresh": "刷新看板",
+    "pipelines": "流水线库",
+    "pipelinesSoon": "多阶段流水线库抽屉入口",
+    "popOut": "弹出独立窗口",
+    "newProject": "新建项目",
+    "groupByLabel": "泳道分组方式",
+    "groupBy": {
+      "project": "按项目分组",
+      "bot": "按助手分组"
+    },
+    "restoreHidden": "显示 {{count}} 个已隐藏项",
+    "showArchived": "显示超过24小时已归档",
+    "searchPlaceholder": "筛选任务、项目、助手…",
+    "searchAria": "筛选项目看板",
+    "loading": "正在加载项目看板…",
+    "independentLane": "独立短期任务",
+    "lane": {
+      "needsYouBadge": "{{count}} 项待拍板"
+    },
+    "column": {
+      "emptyDash": "—"
+    },
+    "popoutError": {
+      "title": "项目看板遇到错误。",
+      "description": "请重试以重新加载项目看板窗口，或从 Orca 中重新打开。"
+    },
+    "errors": {
+      "popOutFailed": "打开独立窗口失败。",
+      "loadFailed": "加载项目看板失败。",
+      "sendResponseFailed": "发送回复失败。",
+      "snoozeFailed": "暂缓任务项失败。"
+    },
+    "projectMdLabel": "PROJECT.md"
   }
 }

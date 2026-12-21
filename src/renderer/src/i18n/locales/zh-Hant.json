@@ -29583,7 +29583,8 @@
       "pageSearch": "搜尋此頁面",
       "editorNavigateBack": "往回導覽",
       "editorNavigateForward": "往前導覽",
-      "editorGoToSymbolInWorkspace": "前往工作區中的符號"
+      "editorGoToSymbolInWorkspace": "前往工作區中的符號",
+      "viewKanban": "顯示或隱藏專案看板"
     },
     "group": {
       "global": "全域",
@@ -29843,7 +29844,8 @@
       "pickPet": "選擇寵物",
       "repoIconImages": "存放庫圖示圖片",
       "spaceTitle": "Orca 空間 Beta",
-      "warpThemeYaml": "Warp 主題 YAML"
+      "warpThemeYaml": "Warp 主題 YAML",
+      "projectKanbanTitle": "Orca 專案看板"
     }
   },
   "runtime": {
@@ -36084,5 +36086,146 @@
     "trigger": {
       "label": "流程庫"
     }
+  },
+  "projectKanban": {
+    "navTitle": "專案看板",
+    "createDialog": {
+      "created": "已新增專案 {{name}}",
+      "title": "新增專案",
+      "description": "將任意 Git 程式碼儲存庫或普通資料夾註冊為長期通用專案。",
+      "directoryPath": "目錄路徑",
+      "directoryPlaceholder": "/路徑/專案資料夾",
+      "browse": "瀏覽",
+      "detecting": "正在檢查目錄…",
+      "gitDetected": "已偵測到 Git 程式碼儲存庫",
+      "folderDetected": "普通資料夾專案",
+      "newFolder": "新資料夾專案（將自動建立）",
+      "hint": "同時支援 Git 程式碼儲存庫與非 Git 普通資料夾。",
+      "displayName": "顯示名稱",
+      "namePlaceholder": "文件專案",
+      "initGit": "初始化 Git 程式碼儲存庫",
+      "keepProjectMd": "保留現有的持久上下文 PROJECT.md 檔案",
+      "createProjectMd": "若缺少持久上下文 PROJECT.md，自動建立範本",
+      "bindBot": "主助手（選填）",
+      "noBot": "暫不綁定（稍後綁定）",
+      "submit": "建立專案",
+      "createFailed": "建立專案失敗。"
+    },
+    "headerBadge": {
+      "label": "待拍板 {{needsYou}} · 進行中 {{running}}",
+      "aria": "專案看板：{{label}}",
+      "tooltip": "顯示或隱藏專案看板（{{shortcut}}）"
+    },
+    "columns": {
+      "needsYou": "待拍板",
+      "inProgress": "進行中",
+      "queued": "佇列中",
+      "doneAll": "已完成（全部）",
+      "recentDone": "近期完成（24小時）"
+    },
+    "empty": {
+      "title": "看板上沒有相符的項目",
+      "description": "由助手建立或指派至專案的項目會自動顯示於此。"
+    },
+    "idleBots": {
+      "summary": "已隱藏 {{count}} 個閒置助手（0 個進行中項目）"
+    },
+    "card": {
+      "snoozed": "已推遲",
+      "archived": ">24小時",
+      "snooze": "推遲 2 小時",
+      "openChat": "開啟對話",
+      "hide": "從看板隱藏",
+      "progressLabel": "已完成 {{completed}} / {{total}} 個階段",
+      "deliverable": {
+        "pr_one": "{{count}} 個 PR",
+        "pr_other": "{{count}} 個 PR",
+        "workers_one": "{{count}} 個執行助手",
+        "workers_other": "{{count}} 個執行助手",
+        "files_one": "{{count}} 個檔案",
+        "files_other": "{{count}} 個檔案"
+      }
+    },
+    "inspector": {
+      "savedProjectMd": "已儲存 {{file}}",
+      "close": "關閉檢視面板",
+      "boundBots": "已綁定助手：",
+      "none": "無",
+      "activeAutomations": "{{count}} 個執行中的自動化",
+      "openExternal": "在編輯器中開啟",
+      "preview": "預覽",
+      "edit": "編輯",
+      "loading": "正在載入持久上下文…",
+      "noLocalRoot": "此專案在本機上沒有本機根目錄。",
+      "mdPlaceholder": "# 專案目標\n\n描述此專案的持久上下文、協作規範與關鍵決策，供綁定的助手自動繼承。",
+      "save": "儲存",
+      "missingMd": "尚未找到 PROJECT.md。新增持久目標與規範後，綁定的助手將自動繼承專案上下文。",
+      "createMd": "建立 PROJECT.md",
+      "snooze": "推遲 2 小時",
+      "openChat": "開啟對話",
+      "needsYourDecision": "待負責人拍板",
+      "replyPlaceholder": "輸入回覆…",
+      "send": "傳送",
+      "waitingOn": "等待條件",
+      "description": "說明",
+      "doneMeans": "完成標準",
+      "closeNote": "結案備註",
+      "linkedWorkers": "關聯的執行助手（{{count}}）",
+      "deliverables": "交付項目與連結",
+      "loadFailed": "載入 PROJECT.md 失敗",
+      "saveFailed": "儲存 PROJECT.md 失敗",
+      "sizeLimitKb": "{{used}} / {{max}} KB",
+      "truncatedNotice": "此檔案大小為 {{total}} KB，已超過 {{max}} KB 的應用程式內預覽上限。為避免覆寫完整檔案內容，此處已停用儲存功能，請使用「在編輯器中開啟」安全編輯。",
+      "workerState": {
+        "working": "進行中",
+        "completed": "已完成",
+        "failed": "失敗",
+        "stopped": "已停止",
+        "unknown": "狀態未知",
+        "missing": "記錄遺失"
+      }
+    },
+    "kind": {
+      "git": "Git",
+      "folder": "普通資料夾"
+    },
+    "openChatUnavailable": "此主機上未開啟該對話工作階段。",
+    "pageTitle": "專案看板",
+    "close": "關閉專案看板",
+    "closeTooltip": "返回上一個檢視（Esc）",
+    "headerMeta": "{{projects}} 個專案 · {{bots}} 個助手",
+    "refresh": "重新整理看板",
+    "pipelines": "流水線庫",
+    "pipelinesSoon": "多階段流水線庫抽屜入口",
+    "popOut": "彈出獨立視窗",
+    "newProject": "新增專案",
+    "groupByLabel": "泳道分組方式",
+    "groupBy": {
+      "project": "按專案分組",
+      "bot": "按助手分組"
+    },
+    "restoreHidden": "顯示 {{count}} 個已隱藏項目",
+    "showArchived": "顯示超過24小時已封存",
+    "searchPlaceholder": "篩選項目、專案、助手…",
+    "searchAria": "篩選專案看板",
+    "loading": "正在載入專案看板…",
+    "independentLane": "獨立短期任務",
+    "lane": {
+      "needsYouBadge": "{{count}} 項待拍板"
+    },
+    "column": {
+      "emptyDash": "—"
+    },
+    "popoutError": {
+      "title": "專案看板發生錯誤。",
+      "description": "請重試以重新載入專案看板視窗，或從 Orca 中重新開啟。"
+    },
+    "errors": {
+      "popOutFailed": "開啟獨立視窗失敗。",
+      "loadFailed": "載入專案看板失敗。",
+      "sendResponseFailed": "傳送回覆失敗。",
+      "snoozeFailed": "推遲項目失敗。"
+    },
+    "projectMdLabel": "PROJECT.md"
   }
 }

@@ -46,7 +46,7 @@ async function submitUniversalProjectRequest(params: {
   createProjectMd: boolean
   bindBotId: string | null
 }): Promise<
-  { ok: true; result: ProjectKanbanCreateProjectResult } | { ok: false; message: string }
+  { ok: true; result: ProjectKanbanCreateProjectResult } | { ok: false; message: string | null }
 > {
   try {
     const result = await callRuntimeRpc<ProjectKanbanCreateProjectResult>(
@@ -58,7 +58,7 @@ async function submitUniversalProjectRequest(params: {
   } catch (err) {
     return {
       ok: false,
-      message: err instanceof Error ? err.message : 'Failed to create project.'
+      message: err instanceof Error && err.message ? err.message : null
     }
   }
 }
@@ -178,7 +178,9 @@ export function CreateUniversalProjectDialog({
     })
     setSubmitting(false)
     if (!outcome.ok) {
-      setError(outcome.message)
+      setError(
+        outcome.message ?? t('projectKanban.createDialog.createFailed', 'Failed to create project.')
+      )
       return
     }
     toast.success(

@@ -3579,6 +3579,18 @@
       "tfc425a57": "Multipass VM Recipes"
     }
   },
+  "projectKanban": {
+    "card": {
+      "deliverable": {
+        "files_one": "{{count}} File",
+        "files_other": "{{count}} Files",
+        "pr_one": "{{count}} PR",
+        "pr_other": "{{count}} PRs",
+        "workers_one": "{{count}} Worker",
+        "workers_other": "{{count}} Workers"
+      }
+    }
+  },
   "projectViews": {
     "error": {
       "tooLargeCount_one": "This view has {{count}} item — too large to render in Orca. Narrow the view's filter on GitHub.",
