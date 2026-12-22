@@ -99,6 +99,18 @@ export function isSafeAntigravityConversationId(id: string): boolean {
   return CONVERSATION_ID.test(id)
 }
 
+export async function readParentTranscriptWatermark(
+  transcriptPath: string,
+  tail: FileTail
+): Promise<number | null> {
+  try {
+    const st = await stat(transcriptPath)
+    return Math.max(tail.offset, tail.size, st.isFile() ? st.size : 0)
+  } catch (error) {
+    return isMissingFsError(error) ? Math.max(tail.offset, tail.size) : null
+  }
+}
+
 export type FileTailReadStatus = 'observed' | 'missing' | 'unobserved'
 
 export async function readAppendedLinesResult(

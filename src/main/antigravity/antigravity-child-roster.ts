@@ -7,8 +7,13 @@ import {
   type FileTail
 } from './antigravity-brain-paths'
 import {
-  hasPendingChildEmit,
+  clearSwarmRestartFlags,
+  isChildActiveWork,
+  isEvictableChild,
+  isIdleOrRestartStoppedSwarm,
   isTerminalChildState,
+  resetTrackedChildForWork,
+  shouldPollChildTranscript,
   type TrackedAntigravityChild
 } from './antigravity-child-state'
 
@@ -112,7 +117,8 @@ export class AntigravityChildRoster {
       label: string
       state: NativeChatSubagentState
     },
-    ignoreNewStopped: boolean
+    ignoreNewStopped: boolean,
+    onlyReopenRestartStopped = false
   ):
     | { kind: 'ignored' }
     | { kind: 'blocked' }
@@ -125,11 +131,21 @@ export class AntigravityChildRoster {
     if (!isSafeAntigravityConversationId(member.id) || member.id === this.rootSessionId) {
       return { kind: 'ignored' }
     }
-    const hadChild = this.children.has(member.id)
+    const existing = this.children.get(member.id)
+    const hadChild = existing !== undefined
     if (ignoreNewStopped && member.state === 'stopped' && !hadChild) {
       return { kind: 'ignored' }
     }
-    const prevState = this.children.get(member.id)?.state
+    if (
+      onlyReopenRestartStopped &&
+      existing &&
+      existing.state === 'stopped' &&
+      !existing.stoppedByRestartNotice &&
+      !isTerminalChildState(member.state)
+    ) {
+      return { kind: 'ignored' }
+    }
+    const prevState = existing?.state
     const child = this.ensure(member.id, 'swarm', member.label, member.state)
     if (!child) {
       return { kind: 'blocked' }
@@ -140,12 +156,20 @@ export class AntigravityChildRoster {
         !isTerminalChildState(prevState) &&
         isTerminalChildState(member.state))
     const restarted =
-      !!prevState && isTerminalChildState(prevState) && !isTerminalChildState(member.state)
+      (!hadChild && !isTerminalChildState(member.state)) ||
+      (prevState !== undefined &&
+        isTerminalChildState(prevState) &&
+        !isTerminalChildState(member.state))
     child.state = member.state
+    if (isTerminalChildState(member.state)) {
+      clearSwarmRestartFlags(child)
+    }
     if (becameTerminal) {
       child.needsFinalDrain = true
       child.finalDrainFailures = 0
     } else if (restarted) {
+      clearSwarmRestartFlags(child)
+      child.killReadFailures = 0
       child.needsFinalDrain = false
       child.finalDrainFailures = 0
     }
@@ -153,16 +177,11 @@ export class AntigravityChildRoster {
   }
 
   shouldPollTranscript(child: TrackedAntigravityChild): boolean {
-    return !isTerminalChildState(child.state) || child.needsFinalDrain
+    return shouldPollChildTranscript(child)
   }
 
   resetForWork(child: TrackedAntigravityChild): void {
-    child.repliedToParent = false
-    child.needsPostReplyDrain = false
-    child.turnEnded = false
-    child.needsFinalDrain = false
-    child.finalDrainFailures = 0
-    child.state = 'working'
+    resetTrackedChildForWork(child)
   }
 
   markCompleted(child: TrackedAntigravityChild, drained = true): void {
@@ -174,6 +193,7 @@ export class AntigravityChildRoster {
   markFailed(child: TrackedAntigravityChild, error?: string): void {
     child.state = 'failed'
     child.error = error
+    clearSwarmRestartFlags(child)
     child.finalDrainFailures = 0
     child.needsFinalDrain = true
   }
@@ -187,7 +207,7 @@ export class AntigravityChildRoster {
       return this.maxTracked > 0
     }
     for (const candidate of this.children.values()) {
-      if (this.isEvictable(candidate)) {
+      if (isEvictableChild(candidate)) {
         return true
       }
     }
@@ -195,29 +215,19 @@ export class AntigravityChildRoster {
   }
 
   hasActiveWork(): boolean {
-    for (const child of this.children.values()) {
-      if (
-        child.state === 'working' ||
-        child.needsFinalDrain ||
-        hasPendingChildEmit(child) ||
-        (!isTerminalChildState(child.state) && child.tail.offset < child.tail.size)
-      ) {
-        return true
-      }
-    }
-    return false
+    return [...this.children.values()].some(isChildActiveWork)
   }
 
   hasIdleSwarm(): boolean {
-    for (const child of this.children.values()) {
-      if (child.kind === 'swarm' && child.state === 'idle') {
-        return true
-      }
-    }
-    return false
+    return [...this.children.values()].some(isIdleOrRestartStoppedSwarm)
   }
 
   stopVanishedSwarmMembers(presentIds: ReadonlySet<string>): TrackedAntigravityChild[] {
+    for (const child of this.children.values()) {
+      if (child.kind === 'swarm' && !presentIds.has(child.id)) {
+        clearSwarmRestartFlags(child)
+      }
+    }
     return this.stopMatching(
       (child) =>
         child.kind === 'swarm' && !isTerminalChildState(child.state) && !presentIds.has(child.id)
@@ -227,8 +237,16 @@ export class AntigravityChildRoster {
   // manage_subagents kill targets any subagent conversation, Swarm members included.
   stopWorkingSubagents(
     onlyIds?: ReadonlySet<string>,
-    stopAllOffset?: number
+    stopAllOffset?: number,
+    byRestartNotice = false
   ): TrackedAntigravityChild[] {
+    if (!byRestartNotice) {
+      for (const child of this.children.values()) {
+        if (child.kind === 'swarm' && (!onlyIds || onlyIds.has(child.id))) {
+          clearSwarmRestartFlags(child)
+        }
+      }
+    }
     return this.stopMatching(
       (child) =>
         (!onlyIds || onlyIds.has(child.id)) &&
@@ -237,7 +255,8 @@ export class AntigravityChildRoster {
             (onlyIds !== undefined ||
               child.stopAllFenceOffset === undefined ||
               (stopAllOffset !== undefined && stopAllOffset > child.stopAllFenceOffset))
-          : child.state === 'working')
+          : child.state === 'working'),
+      byRestartNotice && onlyIds === undefined
     )
   }
 
@@ -255,19 +274,22 @@ export class AntigravityChildRoster {
     this.retiredCursors.clear()
   }
 
-  private markStopped(child: TrackedAntigravityChild): void {
+  private markStopped(child: TrackedAntigravityChild, byRestartNotice = false): void {
     child.state = 'stopped'
+    child.stoppedByRestartNotice = byRestartNotice && child.kind === 'swarm'
+    child.pendingSwarmReopen = false
     child.needsFinalDrain = true
     child.finalDrainFailures = 0
   }
 
   private stopMatching(
-    matches: (child: TrackedAntigravityChild) => boolean
+    matches: (child: TrackedAntigravityChild) => boolean,
+    byRestartNotice = false
   ): TrackedAntigravityChild[] {
     const stopped: TrackedAntigravityChild[] = []
     for (const child of this.children.values()) {
       if (matches(child)) {
-        this.markStopped(child)
+        this.markStopped(child, byRestartNotice)
         stopped.push(child)
       }
     }
@@ -285,17 +307,9 @@ export class AntigravityChildRoster {
     }
   }
 
-  private isEvictable(candidate: TrackedAntigravityChild): boolean {
-    return (
-      isTerminalChildState(candidate.state) &&
-      !candidate.needsFinalDrain &&
-      !hasPendingChildEmit(candidate)
-    )
-  }
-
   private evictOldestTerminal(): boolean {
     for (const [id, candidate] of this.children) {
-      if (!this.isEvictable(candidate)) {
+      if (!isEvictableChild(candidate)) {
         continue
       }
       this.children.delete(id)

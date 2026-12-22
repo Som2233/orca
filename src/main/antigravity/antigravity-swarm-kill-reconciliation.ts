@@ -1,52 +1,22 @@
 // Reconcile a Swarm child's state with the subagent record Antigravity writes on manage_subagents kill.
 
-import { stat } from 'node:fs/promises'
 import {
-  isMissingFsError,
   isSafeAntigravityConversationId,
-  type FileTail
+  readParentTranscriptWatermark
 } from './antigravity-brain-paths'
 import {
   readAntigravitySubagentKilled,
   type SubagentKilledStat
 } from './antigravity-subagent-metadata'
 import { isTerminalChildState } from './antigravity-child-state'
-import type { AntigravityChildRoster } from './antigravity-child-roster'
 import type { DirectiveApplyContext, SwarmSyncState } from './antigravity-child-directive-handler'
 import { readSwarmMembersFile, type SwarmMemberSnapshot } from './antigravity-swarm-members'
 
-export { readAntigravitySubagentKilled }
+export { readAntigravitySubagentKilled, readParentTranscriptWatermark }
 export { createSubagentKillWatch, SubagentKillWatch } from './antigravity-subagent-kill-watch'
 
 const MAX_KILL_READ_RETRIES = 5
 const EMPTY_SWARM_MEMBER_IDS: ReadonlySet<string> = new Set()
-
-export async function readParentTranscriptWatermark(
-  transcriptPath: string,
-  tail: FileTail
-): Promise<number | null> {
-  try {
-    const st = await stat(transcriptPath)
-    return Math.max(tail.offset, tail.size, st.isFile() ? st.size : 0)
-  } catch (error) {
-    return isMissingFsError(error) ? Math.max(tail.offset, tail.size) : null
-  }
-}
-
-export function clearSettledStopAllFences(
-  roster: AntigravityChildRoster,
-  parentOffset: number,
-  truncated = false
-): void {
-  for (const child of roster.values()) {
-    if (
-      child.stopAllFenceOffset !== undefined &&
-      (truncated || parentOffset >= child.stopAllFenceOffset)
-    ) {
-      child.stopAllFenceOffset = undefined
-    }
-  }
-}
 
 async function reconcileSwarmMemberKilled(
   ctx: DirectiveApplyContext,
@@ -78,12 +48,24 @@ async function reconcileSwarmMemberKilled(
   }
 }
 
+function requeueKillReadFailure(
+  ctx: DirectiveApplyContext,
+  child: { id: string; killReadFailures?: number }
+): void {
+  const failures = (child.killReadFailures ?? 0) + 1
+  child.killReadFailures = failures
+  if (failures < MAX_KILL_READ_RETRIES) {
+    ctx.killWatch?.requeueIds([child.id])
+  }
+}
+
 async function syncOneSwarmMember(
   ctx: DirectiveApplyContext,
   member: SwarmMemberSnapshot,
   ignoreNewStopped: boolean,
-  getParentWatermark?: () => Promise<number | null | undefined>
-): Promise<'ok' | 'blocked' | 'aborted'> {
+  getParentWatermark?: () => Promise<number | null | undefined>,
+  onlyReopenRestartStopped = false
+): Promise<'ok' | 'blocked' | 'aborted' | 'retry'> {
   const isNew = getParentWatermark !== undefined
   if (!isTerminalChildState(member.state)) {
     ctx.killWatch?.prepareForMember(member.id)
@@ -93,6 +75,16 @@ async function syncOneSwarmMember(
     if (!reconciled || ctx.isDisposed() || ctx.isPaused()) {
       return 'aborted'
     }
+    const existing = ctx.roster.get(member.id)
+    if (
+      reconciled.retryable &&
+      existing &&
+      isTerminalChildState(existing.state) &&
+      !isTerminalChildState(reconciled.member.state)
+    ) {
+      requeueKillReadFailure(ctx, existing)
+      return 'retry'
+    }
     let watermark: number | undefined
     if (isNew && !isTerminalChildState(reconciled.member.state)) {
       const nextWatermark = await getParentWatermark()
@@ -101,18 +93,21 @@ async function syncOneSwarmMember(
       }
       watermark = nextWatermark
     }
-    const synced = ctx.roster.syncSwarmMember(reconciled.member, ignoreNewStopped)
-    if (synced.kind === 'ignored') {
-      return 'ok'
-    }
-    if (synced.kind === 'blocked') {
-      return 'blocked'
+    const synced = ctx.roster.syncSwarmMember(
+      reconciled.member,
+      ignoreNewStopped,
+      onlyReopenRestartStopped
+    )
+    if (synced.kind !== 'synced') {
+      return synced.kind === 'blocked' ? 'blocked' : 'ok'
     }
     if (reconciled.hasStat) {
       synced.child.subagentKilledStat = reconciled.stat
     }
     if (reconciled.retryable && !isTerminalChildState(synced.child.state)) {
       ctx.killWatch?.requeueIds([synced.child.id])
+    } else if (!reconciled.retryable) {
+      synced.child.killReadFailures = 0
     }
     if (watermark !== undefined) {
       synced.child.stopAllFenceOffset = watermark
@@ -133,17 +128,27 @@ async function syncOneSwarmMember(
 export async function syncSwarmSnapshotMembers(
   ctx: DirectiveApplyContext,
   members: readonly SwarmMemberSnapshot[],
-  ignoreNewStopped: boolean
-): Promise<{ completed: boolean; blocked: boolean }> {
+  ignoreNewStopped: boolean,
+  onlyReopenRestartStopped = false
+): Promise<{ completed: boolean; blocked: boolean; retryPending: boolean }> {
   const tracked = members.filter((member) => ctx.roster.has(member.id))
   const untracked = members.filter((member) => !ctx.roster.has(member.id))
+  let retryPending = false
   for (const member of tracked) {
     if (ctx.isDisposed() || ctx.isPaused()) {
-      return { completed: false, blocked: false }
+      return { completed: false, blocked: false, retryPending }
     }
-    if ((await syncOneSwarmMember(ctx, member, ignoreNewStopped)) === 'aborted') {
-      return { completed: false, blocked: false }
+    const outcome = await syncOneSwarmMember(
+      ctx,
+      member,
+      ignoreNewStopped,
+      undefined,
+      onlyReopenRestartStopped
+    )
+    if (outcome === 'aborted') {
+      return { completed: false, blocked: false, retryPending }
     }
+    retryPending ||= outcome === 'retry'
   }
 
   let watermarkLoaded = false
@@ -159,7 +164,7 @@ export async function syncSwarmSnapshotMembers(
   let blocked = false
   for (const member of untracked) {
     if (ctx.isDisposed() || ctx.isPaused()) {
-      return { completed: false, blocked }
+      return { completed: false, blocked, retryPending }
     }
     if (
       !isSafeAntigravityConversationId(member.id) ||
@@ -175,14 +180,14 @@ export async function syncSwarmSnapshotMembers(
     }
     const outcome = await syncOneSwarmMember(ctx, member, ignoreNewStopped, getParentWatermark)
     if (outcome === 'aborted') {
-      return { completed: false, blocked }
+      return { completed: false, blocked, retryPending }
     }
     if (outcome === 'blocked') {
       blocked = true
       break
     }
   }
-  return { completed: true, blocked }
+  return { completed: true, blocked, retryPending }
 }
 
 async function stopAndDrainVanishedSwarmMembers(
@@ -208,7 +213,8 @@ async function stopAndDrainVanishedSwarmMembers(
 export async function syncAntigravitySwarmMembers(
   ctx: DirectiveApplyContext,
   membersPath: string,
-  state: SwarmSyncState
+  state: SwarmSyncState,
+  onlyReopenRestartStopped = false
 ): Promise<void> {
   if (ctx.isDisposed() || ctx.isPaused()) {
     return
@@ -244,13 +250,20 @@ export async function syncAntigravitySwarmMembers(
     return
   }
 
-  const synced = await syncSwarmSnapshotMembers(ctx, next.members, ignoreNewStopped)
+  const synced = await syncSwarmSnapshotMembers(
+    ctx,
+    next.members,
+    ignoreNewStopped,
+    onlyReopenRestartStopped
+  )
   if (!synced.completed) {
     return
   }
   state.hasSeenSnapshot = true
   state.hasBlockedMembers = synced.blocked
-  state.stat = next.stat
+  if (!synced.retryPending) {
+    state.stat = next.stat
+  }
 }
 
 export async function stopKilledSwarmChildren(
@@ -261,17 +274,11 @@ export async function stopKilledSwarmChildren(
   if (targets === null) {
     return
   }
-  const candidates =
-    targets === 'all'
-      ? [...ctx.roster.values()].filter(
-          (child) => child.kind === 'swarm' && !isTerminalChildState(child.state)
-        )
-      : [...targets].flatMap((id) => {
-          const child = ctx.roster.get(id)
-          return child && child.kind === 'swarm' && !isTerminalChildState(child.state)
-            ? [child]
-            : []
-        })
+  const isLiveSwarm = (child: ReturnType<typeof ctx.roster.get>) =>
+    Boolean(child && child.kind === 'swarm' && !isTerminalChildState(child.state))
+  const candidates = (
+    targets === 'all' ? [...ctx.roster.values()] : [...targets].map((id) => ctx.roster.get(id))
+  ).filter((child): child is NonNullable<typeof child> => isLiveSwarm(child))
 
   for (let index = 0; index < candidates.length; index += 1) {
     const child = candidates[index]
@@ -290,11 +297,7 @@ export async function stopKilledSwarmChildren(
       return
     }
     if (result.retryable) {
-      const failures = (child.killReadFailures ?? 0) + 1
-      child.killReadFailures = failures
-      if (failures < MAX_KILL_READ_RETRIES) {
-        ctx.killWatch?.requeueIds([child.id])
-      }
+      requeueKillReadFailure(ctx, child)
       continue
     }
     child.killReadFailures = 0
