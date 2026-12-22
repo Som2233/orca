@@ -76,8 +76,17 @@ const ANTIGRAVITY_SLASH_COMMAND_DESCRIPTIONS: AntigravitySlashCommandDescription
         'components.native-chat.slashCommandDescriptions.antigravityUsage',
         'Show session token usage and account quota'
       )
+  },
+  swarm: {
+    'Coordinate parallel agents (Preview & Quota Heavy)': (t) =>
+      t(
+        'components.native-chat.swarm.slashDescriptionWithNote',
+        'Coordinate parallel agents (Preview & Quota Heavy)'
+      )
   }
 }
+
+const SWARM_PREVIEW_SUFFIX_RE = /\s*\(\s*preview\s*&\s*quota\s*heavy\s*\)/i
 
 export function localizeAntigravitySlashCommandDescription(
   name: string,
@@ -87,10 +96,24 @@ export function localizeAntigravitySlashCommandDescription(
   if (!description) {
     return undefined
   }
-  const byDescription = Object.hasOwn(ANTIGRAVITY_SLASH_COMMAND_DESCRIPTIONS, name)
-    ? ANTIGRAVITY_SLASH_COMMAND_DESCRIPTIONS[name]
+  const normalizedName = name.toLowerCase()
+  const byDescription = Object.hasOwn(ANTIGRAVITY_SLASH_COMMAND_DESCRIPTIONS, normalizedName)
+    ? ANTIGRAVITY_SLASH_COMMAND_DESCRIPTIONS[normalizedName]
     : undefined
-  return byDescription && Object.hasOwn(byDescription, description)
-    ? byDescription[description](t)
-    : undefined
+  if (byDescription && Object.hasOwn(byDescription, description)) {
+    return byDescription[description](t)
+  }
+  if (normalizedName === 'swarm') {
+    const localizedNote = t(
+      'components.native-chat.swarm.slashPreviewNote',
+      '(Preview & Quota Heavy)'
+    )
+    const joiner = localizedNote.startsWith('（') ? '' : ' '
+    if (SWARM_PREVIEW_SUFFIX_RE.test(description)) {
+      const base = description.replace(SWARM_PREVIEW_SUFFIX_RE, '').trimEnd()
+      return base ? `${base}${joiner}${localizedNote}` : localizedNote
+    }
+    return `${description.trimEnd()}${joiner}${localizedNote}`
+  }
+  return undefined
 }
