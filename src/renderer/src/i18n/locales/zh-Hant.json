@@ -23107,8 +23107,10 @@
           "heading": "需要關注（{{count}}）",
           "error": "錯誤",
           "quota": "配額",
-          "approval": "待審批",
-          "stuck": "已停滯"
+          "approval": "待核准",
+          "stuck": "已停滯",
+          "modelError": "模型錯誤",
+          "stepFailed": "步驟失敗"
         }
       },
       "install": {

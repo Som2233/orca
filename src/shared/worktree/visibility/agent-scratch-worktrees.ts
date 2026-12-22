@@ -33,7 +33,7 @@ function hasSwarmSegmentAfterWorktrees(segments: readonly string[], worktreesIdx
 
 /**
  * Matches Antigravity Swarm scratch worktrees (`<appData>/worktrees/<convId>/swarm-*`) under
- * `.gemini/<product>/`, `.gemini/sessions/<slot>/`, or `antigravity-session-slots/<slot>/`.
+ * `.gemini/<product>/`, `.gemini/sessions/<slot>/`, or `agy-sessions/<slot>/`.
  */
 function matchAntigravitySwarmWorktreesRoot(normalizedPath: string): string | null {
   const lower = normalizedPath.toLowerCase()
@@ -55,7 +55,7 @@ function matchAntigravitySwarmWorktreesRoot(normalizedPath: string): string | nu
         worktreesIdx = i + 2
       }
     } else if (
-      seg === 'antigravity-session-slots' &&
+      seg === 'agy-sessions' &&
       segments[i + 1] &&
       segments[i + 2]?.toLowerCase() === 'worktrees'
     ) {

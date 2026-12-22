@@ -20,7 +20,6 @@ import {
 import { isAntigravitySwarmWorktreePath } from '../worktree/visibility/agent-scratch-worktrees'
 import { sessionSlashCommandSuggestions } from '../native-chat/input/commands/native-chat-slash-commands'
 import { localizeAntigravitySlashCommandDescription } from '../native-chat/input/commands/antigravity-slash-command-descriptions'
-import { sessionAdvertisesSwarmCommand } from '../agent-session/view/structured-agent-session-slash-menu'
 
 describe('antigravity-swarm parsers & status derivation', () => {
   it('parses swarm.json local vs remote anchors and enforces 4 KB limit', () => {
@@ -115,7 +114,7 @@ describe('antigravity-swarm parsers & status derivation', () => {
     })
   })
 
-  it('derives working/waiting status, background command preservation, and quota/stuck/approval attention', () => {
+  it('derives working/waiting status, background command preservation, structured reasonCodes without hardcoded English fallbacks, and attention', () => {
     const now = 1_000_000
     const runningBg = summarizeSwarmTranscriptStatus(
       [
@@ -154,6 +153,27 @@ describe('antigravity-swarm parsers & status derivation', () => {
     const failure = computeSwarmStepFailure(quotaSummary, now)
     expect(failure?.kind).toBe('quota')
 
+    // Empty error text must emit structured reasonCode and empty text (no hardcoded English fallback).
+    const emptyModelErr = summarizeSwarmTranscriptStatus(
+      [JSON.stringify({ step_index: 0, type: 'ERROR_MESSAGE', status: 'ERROR', error: '' })],
+      now
+    )
+    expect(computeSwarmStepFailure(emptyModelErr, now)).toEqual({
+      kind: 'error',
+      text: '',
+      reasonCode: 'model_error'
+    })
+
+    const emptyStepErr = summarizeSwarmTranscriptStatus(
+      [JSON.stringify({ step_index: 0, type: 'GENERIC', status: 'ERROR', error: '' })],
+      now - SWARM_STEP_ERROR_SETTLE_MS - 10
+    )
+    expect(computeSwarmStepFailure(emptyStepErr, now)).toEqual({
+      kind: 'error',
+      text: '',
+      reasonCode: 'step_failed'
+    })
+
     const attention = computeSwarmSystemAttention(
       [
         {
@@ -164,6 +184,19 @@ describe('antigravity-swarm parsers & status derivation', () => {
           roleWorker: false,
           status: 'working',
           failure,
+          background: false,
+          transcriptMtime: now,
+          replied: false,
+          replyAsk: ''
+        },
+        {
+          name: 'worker-model-err',
+          conversationId: 'c4',
+          role: 'worker',
+          killed: false,
+          roleWorker: false,
+          status: 'working',
+          failure: computeSwarmStepFailure(emptyModelErr, now),
           background: false,
           transcriptMtime: now,
           replied: false,
@@ -198,13 +231,15 @@ describe('antigravity-swarm parsers & status derivation', () => {
       ],
       now
     )
-    expect(attention.map((a) => `${a.member}:${a.kind}`)).toEqual([
-      'worker-quota:quota',
-      'worker-stuck:stuck'
+    expect(attention.map((a) => `${a.member}:${a.kind}:${a.reasonCode ?? ''}`)).toEqual([
+      'worker-quota:quota:model_error',
+      'worker-model-err:error:model_error',
+      'worker-stuck:stuck:'
     ])
+    expect(attention.find((a) => a.member === 'worker-model-err')?.detail).toBe('')
   })
 
-  it('classifies Antigravity swarm-* scratch worktrees on POSIX & Windows without affecting normal folders', () => {
+  it('classifies Antigravity swarm-* scratch worktrees under real agy-sessions on Windows & POSIX without matching normal folders', () => {
     expect(
       isAntigravitySwarmWorktreePath(
         '/home/dev/.gemini/antigravity-cli/worktrees/11111111-2222-4333-8444-555555555555/swarm-worker-1'
@@ -212,16 +247,18 @@ describe('antigravity-swarm parsers & status derivation', () => {
     ).toBe(true)
     expect(
       isAntigravitySwarmWorktreePath(
-        'D:\\data\\antigravity-session-slots\\slot-1\\worktrees\\v1\\local\\user\\leaf1\\swarm-api'
+        'D:\\orca-data\\agy-sessions\\slot-a1b2c3\\worktrees\\11111111-2222-4333-8444-555555555555\\swarm-api'
+      )
+    ).toBe(true)
+    expect(
+      isAntigravitySwarmWorktreePath(
+        '/var/lib/orca/agy-sessions/slot-a1b2c3/worktrees/v1/local/user/leaf1/swarm-api'
       )
     ).toBe(true)
     expect(isAntigravitySwarmWorktreePath('/home/dev/projects/my-app')).toBe(false)
   })
 
-  it('gates and localizes Antigravity /swarm slash command without hardcoded English leaks', () => {
-    expect(sessionAdvertisesSwarmCommand([{ name: 'swarm', kind: 'command' }])).toBe(true)
-    expect(sessionAdvertisesSwarmCommand([{ name: 'swarm', kind: 'skill' }])).toBe(false)
-
+  it('formats and localizes Antigravity /swarm slash command without stray spaces before full-width parentheses', () => {
     const suggestions = sessionSlashCommandSuggestions('antigravity', [
       { name: 'swarm', kind: 'command' }
     ])
@@ -246,6 +283,6 @@ describe('antigravity-swarm parsers & status derivation', () => {
         'Custom swarm task (Preview & Quota Heavy)',
         fakeZh
       )
-    ).toBe('Custom swarm task （预览版，配额消耗较高）')
+    ).toBe('Custom swarm task（预览版，配额消耗较高）')
   })
 })

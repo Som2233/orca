@@ -1,5 +1,6 @@
 // Thin async read-only Antigravity Swarm store: reads ONLY swarm.json, members.json, plan.json,
 // bounded view.json (goal/workstreams, <= 64 KB with last-good cache), kill metadata, and worker status tails.
+// Retains last-good snapshot across transient concurrent-write locks or partial JSON writes on members.json.
 
 import { join } from 'node:path'
 import {
@@ -24,8 +25,7 @@ import type {
   SwarmSnapshot,
   SwarmViewSummary
 } from '../../shared/antigravity-swarm/antigravity-swarm-types'
-import { RacyStatTextCache } from './antigravity-swarm-contained-io'
-import { isValidSwarmConversationId, resolveBrainSubpath } from './antigravity-swarm-paths'
+import { RacyStatTextCache, type CachedTextReadResult } from './antigravity-swarm-contained-io'
 import type { LocatedSwarm } from './antigravity-swarm-locator'
 import {
   buildRemoteAnchorSnapshot,
@@ -33,7 +33,8 @@ import {
   readSubagentKilled,
   sha256Short,
   summarizeMemberTranscriptStatus
-} from './antigravity-swarm-snapshot-helpers'
+} from './antigravity-swarm-member-status-reader'
+import { isValidSwarmConversationId, resolveBrainSubpath } from './antigravity-swarm-paths'
 
 const MAX_VIEW_CACHE_ENTRIES = 64
 export const SWARM_DEFAULT_REPLY_BUDGET_BYTES = 2 * 1024 * 1024
@@ -44,14 +45,42 @@ type CachedViewEntry = {
   good: { value: SwarmViewSummary; statKey: string } | null
 }
 
+export type SwarmTextReader = Pick<RacyStatTextCache, 'read'>
+
 export class AntigravitySwarmStore {
-  private readonly textCache: RacyStatTextCache
+  private readonly textCache: SwarmTextReader
   private readonly viewCache = new Map<string, CachedViewEntry>()
+  private readonly lastGoodSnapshots = new Map<string, SwarmSnapshot>()
   private readonly maxViewEntries: number
 
-  constructor(limits: { maxTextEntries?: number; maxViewEntries?: number } = {}) {
-    this.textCache = new RacyStatTextCache(limits.maxTextEntries ?? 256)
+  constructor(
+    limits: { maxTextEntries?: number; maxViewEntries?: number; textReader?: SwarmTextReader } = {}
+  ) {
+    this.textCache = limits.textReader ?? new RacyStatTextCache(limits.maxTextEntries ?? 256)
     this.maxViewEntries = Math.max(1, limits.maxViewEntries ?? MAX_VIEW_CACHE_ENTRIES)
+  }
+
+  private rememberLastGood(key: string, snapshot: SwarmSnapshot): void {
+    this.lastGoodSnapshots.delete(key)
+    this.lastGoodSnapshots.set(key, snapshot)
+    while (this.lastGoodSnapshots.size > this.maxViewEntries) {
+      const oldest = this.lastGoodSnapshots.keys().next().value
+      if (oldest === undefined) {
+        break
+      }
+      this.lastGoodSnapshots.delete(oldest)
+    }
+  }
+
+  private fallbackToLastGood(key: string, etag?: string): AntigravitySwarmReadResult {
+    const prev = this.lastGoodSnapshots.get(key)
+    if (!prev) {
+      return { ok: true, status: 'none' }
+    }
+    if (etag && etag === prev.etag) {
+      return { ok: true, status: 'unchanged', etag: prev.etag }
+    }
+    return { ok: true, status: 'snapshot', etag: prev.etag, snapshot: prev }
   }
 
   private async readViewWithCache(
@@ -64,7 +93,11 @@ export class AntigravitySwarmStore {
   }> {
     const cacheKey = `${located.brainDir}\0${located.swarmRootConvId}`
     let viewPath = join(located.swarmDir, 'view.json')
-    let read = await this.textCache.read(located.brainDir, viewPath, SWARM_VIEW_MAX_BYTES)
+    let read: CachedTextReadResult = await this.textCache.read(
+      located.brainDir,
+      viewPath,
+      SWARM_VIEW_MAX_BYTES
+    )
     if (read.kind === 'missing' && narratorConvId && isValidSwarmConversationId(narratorConvId)) {
       const altPath = resolveBrainSubpath(
         located.brainDir,
@@ -84,11 +117,19 @@ export class AntigravitySwarmStore {
       this.viewCache.delete(cacheKey)
       return { view: null, error: '', etagPart: 'missing' }
     }
+    const prev = this.viewCache.get(cacheKey)
+    if (read.kind === 'transient') {
+      const goodPart = prev?.good ? `good:${prev.good.statKey}` : 'noview'
+      return {
+        view: prev?.good?.value ?? null,
+        error: prev?.error ?? '',
+        etagPart: `${prev?.statKey ?? 'transient'}|${prev?.error ?? ''}|${goodPart}`
+      }
+    }
     const statKey =
       read.kind === 'ok'
         ? `${viewPath}|${read.mtimeMs}:${read.size}:${read.ino}:${read.contentHash}`
         : `${viewPath}|${read.kind}`
-    const prev = this.viewCache.get(cacheKey)
     if (prev && prev.statKey === statKey) {
       this.viewCache.delete(cacheKey)
       this.viewCache.set(cacheKey, prev)
@@ -131,6 +172,7 @@ export class AntigravitySwarmStore {
     options: { etag?: string; maxReplyBytes?: number; now?: number } = {}
   ): Promise<AntigravitySwarmReadResult> {
     const now = options.now ?? Date.now()
+    const swarmKey = `${located.brainDir}\0${located.swarmRootConvId}`
     const [anchorRead, membersRead, planRead] = await Promise.all([
       this.textCache.read(
         located.brainDir,
@@ -153,7 +195,12 @@ export class AntigravitySwarmStore {
         ? parseSwarmAnchor(anchorRead.text, located.swarmRootConvId)
         : null) ?? localSwarmSourceAnchor(located.swarmRootConvId)
 
+    // Distinguish genuine ENOENT from transient Windows concurrent-write lock or partial JSON write.
+    if (membersRead.kind === 'transient' || membersRead.kind === 'error') {
+      return this.fallbackToLastGood(swarmKey, options.etag)
+    }
     if (membersRead.kind !== 'ok') {
+      this.lastGoodSnapshots.delete(swarmKey)
       if (sourceAnchor.isLocal) {
         return { ok: true, status: 'none' }
       }
@@ -166,7 +213,7 @@ export class AntigravitySwarmStore {
 
     const roster = parseSwarmMembers(membersRead.text)
     if (!roster) {
-      return { ok: true, status: 'none' }
+      return this.fallbackToLastGood(swarmKey, options.etag)
     }
 
     const rosterMembers = Object.values(roster.members)
@@ -241,13 +288,9 @@ export class AntigravitySwarmStore {
         planRead.kind === 'ok'
           ? `${planRead.mtimeMs}:${planRead.size}:${planRead.contentHash}`
           : 'noplan',
-        systemAttention.map((a) => `${a.id}:${a.detail}`).join(',')
+        systemAttention.map((a) => `${a.id}:${a.detail}:${a.reasonCode ?? ''}`).join(',')
       ].join('|')
     )
-
-    if (options.etag && options.etag === etag) {
-      return { ok: true, status: 'unchanged', etag }
-    }
 
     const snapshot: SwarmSnapshot = {
       id: located.swarmRootConvId,
@@ -260,6 +303,12 @@ export class AntigravitySwarmStore {
       viewError: viewState.error,
       systemAttention
     }
+    this.rememberLastGood(swarmKey, snapshot)
+
+    if (options.etag && options.etag === etag) {
+      return { ok: true, status: 'unchanged', etag }
+    }
+
     const result: AntigravitySwarmReadResult = { ok: true, status: 'snapshot', etag, snapshot }
     const maxBytes = options.maxReplyBytes ?? SWARM_DEFAULT_REPLY_BUDGET_BYTES
     if (Buffer.byteLength(JSON.stringify(result), 'utf8') > maxBytes) {

@@ -23135,7 +23135,9 @@
           "error": "Error",
           "quota": "Quota",
           "approval": "Approval",
-          "stuck": "Stuck"
+          "stuck": "Stuck",
+          "modelError": "Model error",
+          "stepFailed": "Step failed"
         }
       },
       "install": {

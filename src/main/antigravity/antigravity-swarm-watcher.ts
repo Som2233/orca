@@ -1,5 +1,5 @@
 // Ref-counted async watcher (fs.watch + adaptive 1s active / 3s idle poll) pushing Swarm updates.
-// Tears down fs.watch and timers immediately when subscribers drop to 0.
+// Tears down fs.watch and timers immediately at 0 subscribers or on terminal errors.
 
 import { watch, type FSWatcher } from 'node:fs'
 import type {
@@ -23,6 +23,10 @@ export type SwarmWatcherTargetResolver = () => Promise<
   { ok: true; located: LocatedSwarm | null } | { ok: false; reason: AntigravitySwarmReadError }
 >
 
+export function isTerminalSwarmError(reason: AntigravitySwarmReadError): boolean {
+  return reason === 'unsupported_location' || reason === 'session_not_found'
+}
+
 type WatcherSubscriber = {
   maxEventBytes: number
   lastEtag: string | null
@@ -43,6 +47,7 @@ type WatchChannel = {
   isWorking: boolean
   tickInFlight: boolean
   pendingTick: boolean
+  terminalError: AntigravitySwarmReadError | null
   disposed: boolean
 }
 
@@ -57,6 +62,17 @@ function closeChannelFsWatcher(channel: WatchChannel): void {
   }
   channel.fsWatcher = null
   channel.watchedDir = null
+}
+
+function clearChannelTimers(channel: WatchChannel): void {
+  if (channel.pollTimer) {
+    clearTimeout(channel.pollTimer)
+    channel.pollTimer = null
+  }
+  if (channel.debounceTimer) {
+    clearTimeout(channel.debounceTimer)
+    channel.debounceTimer = null
+  }
 }
 
 function emitBounded(sub: WatcherSubscriber, event: AntigravitySwarmStreamEvent): void {
@@ -83,6 +99,11 @@ export class AntigravitySwarmWatcher {
     return this.channels.size
   }
 
+  hasActivePollTimer(key: string): boolean {
+    const channel = this.channels.get(key)
+    return Boolean(channel?.pollTimer || channel?.debounceTimer)
+  }
+
   subscribe(
     key: string,
     resolver: SwarmWatcherTargetResolver,
@@ -106,6 +127,7 @@ export class AntigravitySwarmWatcher {
         isWorking: true,
         tickInFlight: false,
         pendingTick: false,
+        terminalError: null,
         disposed: false
       }
       this.channels.set(key, channel)
@@ -119,8 +141,12 @@ export class AntigravitySwarmWatcher {
       onOversize: options.onOversize
     }
     channel.subscribers.add(sub)
-    this.triggerTick(channel)
-    this.scheduleNextPoll(channel)
+    if (channel.terminalError) {
+      emitBounded(sub, { type: 'error', reason: channel.terminalError })
+    } else {
+      this.triggerTick(channel)
+      this.scheduleNextPoll(channel)
+    }
 
     let unsubscribed = false
     return () => {
@@ -135,28 +161,31 @@ export class AntigravitySwarmWatcher {
     }
   }
 
+  private haltForTerminalError(channel: WatchChannel, reason: AntigravitySwarmReadError): void {
+    channel.terminalError = reason
+    channel.pendingTick = false
+    clearChannelTimers(channel)
+    closeChannelFsWatcher(channel)
+    for (const sub of channel.subscribers) {
+      emitBounded(sub, { type: 'error', reason })
+    }
+  }
+
   private disposeChannel(channel: WatchChannel): void {
     channel.disposed = true
-    if (channel.pollTimer) {
-      clearTimeout(channel.pollTimer)
-      channel.pollTimer = null
-    }
-    if (channel.debounceTimer) {
-      clearTimeout(channel.debounceTimer)
-      channel.debounceTimer = null
-    }
+    clearChannelTimers(channel)
     closeChannelFsWatcher(channel)
     this.channels.delete(channel.key)
   }
 
   private ensureFsWatch(channel: WatchChannel, swarmDir: string): void {
-    if (channel.disposed || channel.watchedDir === swarmDir) {
+    if (channel.disposed || channel.terminalError || channel.watchedDir === swarmDir) {
       return
     }
     closeChannelFsWatcher(channel)
     try {
       channel.fsWatcher = watch(swarmDir, () => {
-        if (channel.disposed) {
+        if (channel.disposed || channel.terminalError) {
           return
         }
         channel.lastActivityAt = Date.now()
@@ -167,6 +196,7 @@ export class AntigravitySwarmWatcher {
           channel.debounceTimer = null
           this.triggerTick(channel)
         }, WATCH_DEBOUNCE_MS)
+        channel.debounceTimer.unref?.()
       })
       channel.fsWatcher.on('error', () => closeChannelFsWatcher(channel))
       channel.watchedDir = swarmDir
@@ -176,23 +206,24 @@ export class AntigravitySwarmWatcher {
   }
 
   private scheduleNextPoll(channel: WatchChannel): void {
-    if (channel.disposed || channel.pollTimer) {
+    if (channel.disposed || channel.terminalError || channel.pollTimer) {
       return
     }
     const idle = !channel.isWorking && Date.now() - channel.lastActivityAt > IDLE_THRESHOLD_MS
     const delay = idle ? IDLE_POLL_MS : ACTIVE_POLL_MS
     channel.pollTimer = setTimeout(() => {
       channel.pollTimer = null
-      if (channel.disposed) {
+      if (channel.disposed || channel.terminalError) {
         return
       }
       this.triggerTick(channel)
       this.scheduleNextPoll(channel)
     }, delay)
+    channel.pollTimer.unref?.()
   }
 
   private triggerTick(channel: WatchChannel): void {
-    if (channel.disposed) {
+    if (channel.disposed || channel.terminalError) {
       return
     }
     if (channel.tickInFlight) {
@@ -202,7 +233,7 @@ export class AntigravitySwarmWatcher {
     channel.tickInFlight = true
     void this.runTick(channel).finally(() => {
       channel.tickInFlight = false
-      if (channel.pendingTick && !channel.disposed) {
+      if (channel.pendingTick && !channel.disposed && !channel.terminalError) {
         channel.pendingTick = false
         this.triggerTick(channel)
       }
@@ -235,17 +266,21 @@ export class AntigravitySwarmWatcher {
   }
 
   private async runTick(channel: WatchChannel): Promise<void> {
-    if (channel.disposed || channel.subscribers.size === 0) {
+    if (channel.disposed || channel.terminalError || channel.subscribers.size === 0) {
       return
     }
     const resolved = await channel.resolver()
-    if (channel.disposed) {
+    if (channel.disposed || channel.terminalError) {
       return
     }
     if (!resolved.ok) {
-      closeChannelFsWatcher(channel)
-      for (const sub of channel.subscribers) {
-        emitBounded(sub, { type: 'error', reason: resolved.reason })
+      if (isTerminalSwarmError(resolved.reason)) {
+        this.haltForTerminalError(channel, resolved.reason)
+      } else {
+        closeChannelFsWatcher(channel)
+        for (const sub of channel.subscribers) {
+          emitBounded(sub, { type: 'error', reason: resolved.reason })
+        }
       }
       return
     }
@@ -256,12 +291,16 @@ export class AntigravitySwarmWatcher {
     }
     this.ensureFsWatch(channel, resolved.located.swarmDir)
     const read = await this.store.readSwarm(resolved.located)
-    if (channel.disposed) {
+    if (channel.disposed || channel.terminalError) {
       return
     }
     if (!read.ok) {
-      for (const sub of channel.subscribers) {
-        emitBounded(sub, { type: 'error', reason: read.error })
+      if (isTerminalSwarmError(read.error)) {
+        this.haltForTerminalError(channel, read.error)
+      } else {
+        for (const sub of channel.subscribers) {
+          emitBounded(sub, { type: 'error', reason: read.error })
+        }
       }
       return
     }

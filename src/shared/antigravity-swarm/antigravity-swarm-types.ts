@@ -9,9 +9,12 @@ export type SwarmMemberStatus = 'working' | 'waiting' | 'stopped' | 'killed'
 
 export type SwarmAttentionKind = 'error' | 'quota' | 'stuck' | 'approval'
 
+export type SwarmFailureReasonCode = 'model_error' | 'step_failed'
+
 export type SwarmMemberFailure = {
   kind: 'error' | 'quota'
   text: string
+  reasonCode?: SwarmFailureReasonCode
 }
 
 export type SwarmAttentionItem = {
@@ -20,6 +23,7 @@ export type SwarmAttentionItem = {
   member: string
   conversationId: string
   detail: string
+  reasonCode?: SwarmFailureReasonCode
   since?: number
 }
 

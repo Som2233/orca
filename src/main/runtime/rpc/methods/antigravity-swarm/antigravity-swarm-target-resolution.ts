@@ -1,4 +1,4 @@
-// Session target resolution for Antigravity in-chat Swarm RPCs and live watchers.
+// Session target resolution and per-caller authorization for Antigravity in-chat Swarm RPCs.
 
 import { z } from 'zod'
 import type { BotShareMethodAccess } from '../../../../../shared/bots/bot-share-rpc-methods'
@@ -15,6 +15,7 @@ import {
 } from '../../../../antigravity/antigravity-swarm-locator'
 import { isValidSwarmConversationId } from '../../../../antigravity/antigravity-swarm-paths'
 import type { SwarmWatcherTargetResolver } from '../../../../antigravity/antigravity-swarm-watcher'
+import { getStructuredAgentSessionHost } from '../../../../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import { getProfileUserDataPath } from '../../../../orca-profiles/profile-storage-paths'
 import type { RpcContext } from '../../core'
 import { requireInstalledStructuredHost } from '../structured-sessions/creation/structured-agent-session-gate'
@@ -76,6 +77,27 @@ async function locateSessionSwarm(
   return { ok: true, located: null }
 }
 
+/** Per-caller authorization & location pre-check executed independently for every subscriber/reader. */
+export async function authorizeSwarmTarget(
+  ctx: RpcContext,
+  target: SwarmTarget
+): Promise<{ ok: true } | { ok: false; error: AntigravitySwarmReadError }> {
+  let host
+  try {
+    host = await requireInstalledStructuredHost(ctx, target.sessionId, true)
+  } catch {
+    return { ok: false, error: 'unavailable' }
+  }
+  const record = host.deps.store.getConversation(target.sessionId)
+  if (!record) {
+    return { ok: false, error: 'session_not_found' }
+  }
+  if (record.location.executionHostId !== LOCAL_EXECUTION_HOST_ID || record.location.wslDistro) {
+    return { ok: false, error: 'unsupported_location' }
+  }
+  return { ok: true }
+}
+
 export async function resolveSwarmTarget(
   ctx: RpcContext,
   target: SwarmTarget
@@ -93,14 +115,23 @@ export async function resolveSwarmTarget(
   return locateSessionSwarm(record, target.sessionId, getProfileUserDataPath())
 }
 
-export function buildSwarmWatcherResolver(
-  ctx: RpcContext,
-  target: SwarmTarget
-): { key: string; resolver: SwarmWatcherTargetResolver } {
+/** Reads directly from the installed host registry so poll ticks never capture a subscriber's RpcContext. */
+export function buildSwarmWatcherResolver(target: SwarmTarget): {
+  key: string
+  resolver: SwarmWatcherTargetResolver
+} {
   return {
     key: `session:${target.sessionId}`,
     resolver: async () => {
-      const res = await resolveSwarmTarget(ctx, target)
+      const host = getStructuredAgentSessionHost()
+      if (!host) {
+        return { ok: false, reason: 'unavailable' }
+      }
+      const record = host.deps.store.getConversation(target.sessionId)
+      if (!record) {
+        return { ok: false, reason: 'session_not_found' }
+      }
+      const res = await locateSessionSwarm(record, target.sessionId, getProfileUserDataPath())
       return res.ok ? { ok: true, located: res.located } : { ok: false, reason: res.error }
     }
   }

@@ -1,5 +1,5 @@
 // Contained-open async file I/O (O_NONBLOCK | O_NOFOLLOW + realpath + inode identity)
-// and racy-stat-safe bounded text cache for Antigravity Swarm artifacts.
+// and racy-stat-safe bounded text cache with Windows concurrent-write lock tolerance.
 
 import { createHash } from 'node:crypto'
 import { constants as fsConstants, type Stats } from 'node:fs'
@@ -12,14 +12,14 @@ const RACY_STAT_WINDOW_MS = 2_000
 
 export type ContainedOpenResult =
   | { ok: true; handle: FileHandle; realPath: string; stat: Stats }
-  | { ok: false; error: 'not_found' | 'forbidden' | 'error' }
+  | { ok: false; error: 'not_found' | 'forbidden' | 'transient' | 'error' }
 
 export type BoundedHandleRead =
-  | { kind: 'missing' | 'too_large' | 'error' }
+  | { kind: 'missing' | 'too_large' | 'transient' | 'error' }
   | { kind: 'ok'; buffer: Buffer; mtimeMs: number; size: number; ino: number; dev: number }
 
 export type CachedTextReadResult =
-  | { kind: 'missing' | 'too_large' | 'error' }
+  | { kind: 'missing' | 'too_large' | 'transient' | 'error' }
   | {
       kind: 'ok'
       text: string
@@ -39,6 +39,10 @@ function errorCodeOf(error: unknown): string {
 }
 
 const isEnoentCode = (code: string): boolean => code === 'ENOENT' || code === 'ENOTDIR'
+const isAlwaysTransientCode = (code: string): boolean => code === 'EBUSY' || code === 'EAGAIN'
+// After realpath containment under brainDir is proven, Windows sharing violations surface as EBUSY/EPERM/EACCES.
+const isContainedTransientCode = (code: string): boolean =>
+  isAlwaysTransientCode(code) || code === 'EPERM' || code === 'EACCES'
 const sameFileIdentity = (a: Stats, b: Stats): boolean => a.dev === b.dev && a.ino === b.ino
 const sha256Short = (buf: Buffer): string =>
   createHash('sha256').update(buf).digest('hex').slice(0, 16)
@@ -77,7 +81,11 @@ export async function readBoundedFromHandle(
       dev: st.dev
     }
   } catch (error) {
-    return { kind: isEnoentCode(errorCodeOf(error)) ? 'missing' : 'error' }
+    const code = errorCodeOf(error)
+    if (isEnoentCode(code)) {
+      return { kind: 'missing' }
+    }
+    return { kind: isContainedTransientCode(code) ? 'transient' : 'error' }
   }
 }
 
@@ -100,7 +108,11 @@ export async function openContainedFileInBrain(
   try {
     realTarget = await realpath(targetPath)
   } catch (error) {
-    return { ok: false, error: isEnoentCode(errorCodeOf(error)) ? 'not_found' : 'forbidden' }
+    const code = errorCodeOf(error)
+    if (isEnoentCode(code)) {
+      return { ok: false, error: 'not_found' }
+    }
+    return { ok: false, error: isAlwaysTransientCode(code) ? 'transient' : 'forbidden' }
   }
   if (!isInsideRealDir(realBrain, realTarget)) {
     return { ok: false, error: 'forbidden' }
@@ -109,7 +121,11 @@ export async function openContainedFileInBrain(
   try {
     preStat = await lstat(realTarget)
   } catch (error) {
-    return { ok: false, error: isEnoentCode(errorCodeOf(error)) ? 'not_found' : 'forbidden' }
+    const code = errorCodeOf(error)
+    if (isEnoentCode(code)) {
+      return { ok: false, error: 'not_found' }
+    }
+    return { ok: false, error: isContainedTransientCode(code) ? 'transient' : 'forbidden' }
   }
   if (!preStat.isFile()) {
     return { ok: false, error: 'forbidden' }
@@ -141,8 +157,11 @@ export async function openContainedFileInBrain(
     if (isEnoentCode(code)) {
       return { ok: false, error: 'not_found' }
     }
-    if (code === 'ELOOP' || code === 'EACCES' || code === 'EPERM') {
+    if (code === 'ELOOP') {
       return { ok: false, error: 'forbidden' }
+    }
+    if (isContainedTransientCode(code)) {
+      return { ok: false, error: 'transient' }
     }
     return { ok: false, error: 'error' }
   }
@@ -156,6 +175,9 @@ export async function readContainedBoundedFile(
 ): Promise<BoundedHandleRead> {
   const opened = await openContainedFileInBrain(brainDir, targetPath)
   if (!opened.ok) {
+    if (opened.error === 'transient') {
+      return { kind: 'transient' }
+    }
     return { kind: opened.error === 'error' ? 'error' : 'missing' }
   }
   try {
@@ -186,6 +208,9 @@ export class RacyStatTextCache {
   async read(brainDir: string, filePath: string, maxBytes: number): Promise<CachedTextReadResult> {
     const opened = await openContainedFileInBrain(brainDir, filePath)
     if (!opened.ok) {
+      if (opened.error === 'transient') {
+        return { kind: 'transient' }
+      }
       this.entries.delete(filePath)
       return { kind: opened.error === 'error' ? 'error' : 'missing' }
     }
@@ -215,7 +240,9 @@ export class RacyStatTextCache {
       }
       const read = await readBoundedFromHandle(opened.handle, st, maxBytes)
       if (read.kind !== 'ok') {
-        this.entries.delete(filePath)
+        if (read.kind !== 'transient') {
+          this.entries.delete(filePath)
+        }
         return read
       }
       const entry: CachedEntry = {

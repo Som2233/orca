@@ -21,7 +21,7 @@ import type { AgentSessionThreadGoalChange } from '../../../../../../shared/agen
 import { translate } from '@/i18n/i18n'
 import { useTranslate, type Translate } from '@/i18n/use-translate'
 import { structuredAgentLabel } from '@/lib/agent-session/launch/structured-agent-session-launch-label'
-import { isSwarmSlashPrompt } from '@/components/native-chat/swarm/use-antigravity-swarm-strip'
+import { notifySwarmDiscoveryIfAccepted } from '@/components/native-chat/swarm/use-antigravity-swarm-strip'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { nativeChatShowsPromptSuggestions } from '../../../../../../shared/native-chat/settings/native-chat-appearance-settings'
 
@@ -189,13 +189,7 @@ export function useNativeChatStructuredComposerTransport(args: {
           onError(nativeChatSessionAttachmentNotReadyNotice(props.agent, true))
           return false
         }
-        if (props.agent === 'antigravity' && isSwarmSlashPrompt(text)) {
-          setSwarmTrigger((prev) => ({
-            sessionId: props.sessionId,
-            seq: prev?.sessionId === props.sessionId ? prev.seq + 1 : 1
-          }))
-        }
-        return sendThroughLaunch(text, requiresSession, () =>
+        const outcome = sendThroughLaunch(text, requiresSession, () =>
           controller.send(
             text,
             attachments.map(({ path, connectionId }) => ({
@@ -206,6 +200,13 @@ export function useNativeChatStructuredComposerTransport(args: {
             ...request
           )
         )
+        notifySwarmDiscoveryIfAccepted(props.agent, text, outcome, () => {
+          setSwarmTrigger((prev) => ({
+            sessionId: props.sessionId,
+            seq: prev?.sessionId === props.sessionId ? prev.seq + 1 : 1
+          }))
+        })
+        return outcome
       },
       dispatchCommand: (
         text: string,

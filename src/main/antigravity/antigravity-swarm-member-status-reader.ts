@@ -1,4 +1,4 @@
-// Helper functions for Antigravity Swarm snapshot assembly: narrator selection,
+// Member-level artifact readers for Antigravity Swarm snapshots: narrator selection,
 // SUBAGENT_STATE_KILLED override reads, worker transcript status tails, and remote anchors.
 
 import { createHash } from 'node:crypto'
@@ -55,7 +55,7 @@ export function pickNarratorConvId(roster: ParsedSwarmRoster): string {
 }
 
 export async function readSubagentKilled(
-  textCache: RacyStatTextCache,
+  textCache: Pick<RacyStatTextCache, 'read'>,
   brainDir: string,
   rootConvId: string,
   childConvId: string

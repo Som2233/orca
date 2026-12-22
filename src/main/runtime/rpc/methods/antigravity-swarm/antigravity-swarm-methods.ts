@@ -16,6 +16,7 @@ import { antigravitySwarmWatcher } from '../../../../antigravity/antigravity-swa
 import { defineMethod, defineStreamingMethod, type RpcContext } from '../../core'
 import { supportsStructuredSessions } from '../structured-sessions/creation/structured-agent-session-gate'
 import {
+  authorizeSwarmTarget,
   buildSwarmWatcherResolver,
   resolveSwarmTarget,
   SHARE_BY_SWARM_TARGET
@@ -98,6 +99,12 @@ export const ANTIGRAVITY_SWARM_METHODS = [
         emit({ type: 'error', reason: 'unavailable' })
         return
       }
+      // Always authorize every subscriber independently before joining any shared watch channel.
+      const auth = await authorizeSwarmTarget(ctx, params.target)
+      if (!auth.ok) {
+        emit({ type: 'error', reason: auth.error })
+        return
+      }
       const seq = ++swarmSubSeq
       const subscriptionId = `antigravity-swarm:${ctx.connectionId ?? 'local'}:${seq}`
       let dispose = (): void => {}
@@ -105,7 +112,7 @@ export const ANTIGRAVITY_SWARM_METHODS = [
       if (stream.isClosed()) {
         return
       }
-      const { key, resolver } = buildSwarmWatcherResolver(ctx, params.target)
+      const { key, resolver } = buildSwarmWatcherResolver(params.target)
       dispose = antigravitySwarmWatcher.subscribe(key, resolver, {
         maxEventBytes: replyBudgetFor(ctx),
         emit,

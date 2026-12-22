@@ -21915,7 +21915,9 @@
           "error": "错误",
           "quota": "配额",
           "approval": "待审批",
-          "stuck": "已停滞"
+          "stuck": "已停滞",
+          "modelError": "模型错误",
+          "stepFailed": "步骤失败"
         }
       },
       "install": {

@@ -3,153 +3,32 @@
 
 import { useState } from 'react'
 import { AlertTriangle, ChevronDown, ChevronRight, ChevronUp, Users } from 'lucide-react'
+import type { StructuredAgentSubagentRoster } from '../../../../../shared/agent-session/view/structured-agent-session-subagent-roster'
 import { computeSwarmProgress } from '../../../../../shared/antigravity-swarm/antigravity-swarm-parsers'
 import type {
   SwarmAttentionItem,
-  SwarmAttentionKind,
-  SwarmMember,
   SwarmSnapshot
 } from '../../../../../shared/antigravity-swarm/antigravity-swarm-types'
 import type { RuntimeClientTarget } from '../../../../../shared/remote-runtime/host-catalog/runtime-client-target'
-import { useTranslate, type Translate } from '@/i18n/use-translate'
+import { useTranslate } from '@/i18n/use-translate'
 import { NativeChatComposerTabStrip } from '../composer/controls/NativeChatComposerTabStrip'
 import { openNativeChatSubagent } from '../subagents/native-chat-open-subagent'
+import { isSwarmMemberInspectable, NativeChatSwarmMemberRow } from './NativeChatSwarmMemberRow'
 import { groupSwarmMembers, useAntigravitySwarmStrip } from './use-antigravity-swarm-strip'
 
-function localizedRoleLabel(role: string, t: Translate): string {
-  switch (role) {
-    case 'coordinator':
-      return t('components.native-chat.swarm.role.coordinator', 'Coordinator')
-    case 'monitor':
-      return t('components.native-chat.swarm.role.monitor', 'Monitor')
-    case 'narrator':
-      return t('components.native-chat.swarm.role.narrator', 'Narrator')
-    default:
-      return t('components.native-chat.swarm.role.worker', 'Member')
-  }
-}
-
-function localizedWakeReason(wakeMode: string, t: Translate): string {
-  switch (wakeMode.toLowerCase()) {
-    case 'mentions':
-      return t('components.native-chat.swarm.wake.mentions', 'Waiting for @mention')
-    case 'all':
-    case 'any':
-    case 'anything':
-      return t('components.native-chat.swarm.wake.board', 'Waiting for board message')
-    default:
-      return t('components.native-chat.swarm.wake.sleeping', 'Sleeping')
-  }
-}
-
-function localizedAttentionLabel(kind: SwarmAttentionKind, t: Translate): string {
-  switch (kind) {
-    case 'quota':
-      return t('components.native-chat.swarm.attention.quota', 'Quota')
-    case 'approval':
-      return t('components.native-chat.swarm.attention.approval', 'Approval')
-    case 'stuck':
-      return t('components.native-chat.swarm.attention.stuck', 'Stuck')
-    case 'error':
-      return t('components.native-chat.swarm.attention.error', 'Error')
-  }
-}
-
-function SwarmMemberRow({
-  member,
-  variant,
-  attention,
-  onSelect,
-  t
-}: {
-  member: SwarmMember
-  variant: 'working' | 'sleeping' | 'inactive'
-  attention: SwarmAttentionItem | undefined
-  onSelect: (conversationId: string) => void
-  t: Translate
-}): React.JSX.Element {
-  const clickable = member.conversationId.length > 0
-  const roleLabel = localizedRoleLabel(member.role, t)
-  const wakeReason = variant === 'sleeping' ? localizedWakeReason(member.wakeMode, t) : null
-  const inactiveStatus =
-    variant === 'inactive'
-      ? member.status === 'killed'
-        ? t('components.native-chat.swarm.status.killed', 'Killed')
-        : t('components.native-chat.swarm.status.stopped', 'Stopped')
-      : null
-
-  const dotClass =
-    variant === 'working'
-      ? 'size-2 shrink-0 rounded-full bg-status-success animate-pulse motion-reduce:animate-none'
-      : variant === 'sleeping'
-        ? 'size-2 shrink-0 rounded-full bg-muted-foreground/50'
-        : 'size-1.5 shrink-0 rounded-full bg-muted-foreground/30'
-
-  const content = (
-    <>
-      <span className={dotClass} aria-hidden />
-      <span className="min-w-0 truncate font-medium text-foreground">{member.name}</span>
-      <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-3xs text-muted-foreground">
-        {roleLabel}
-      </span>
-      {member.model ? (
-        <span className="max-w-36 truncate font-mono text-3xs text-muted-foreground">
-          {member.model}
-        </span>
-      ) : null}
-      {wakeReason ? (
-        <span className="ml-auto truncate text-2xs text-muted-foreground">{wakeReason}</span>
-      ) : null}
-      {inactiveStatus ? (
-        <span className="ml-auto shrink-0 text-2xs text-muted-foreground">{inactiveStatus}</span>
-      ) : null}
-      {attention ? (
-        <span
-          className={
-            attention.kind === 'error' || attention.kind === 'quota'
-              ? 'ml-auto shrink-0 rounded border border-destructive/30 bg-destructive/10 px-1.5 py-0.5 text-3xs text-destructive'
-              : 'ml-auto shrink-0 rounded border border-status-warning-border bg-status-warning-background px-1.5 py-0.5 text-3xs text-status-warning-text'
-          }
-          title={attention.detail || localizedAttentionLabel(attention.kind, t)}
-        >
-          {localizedAttentionLabel(attention.kind, t)}
-        </span>
-      ) : null}
-    </>
-  )
-
-  if (!clickable) {
-    return (
-      <div
-        data-swarm-member={member.name}
-        className="flex items-center gap-1.5 rounded px-2 py-1 text-xs"
-      >
-        {content}
-      </div>
-    )
-  }
-  return (
-    <button
-      type="button"
-      data-swarm-member={member.name}
-      onClick={() => onSelect(member.conversationId)}
-      title={t('components.native-chat.swarm.inspectMember', 'Inspect {{name}}', {
-        name: member.name
-      })}
-      className="flex w-full items-center gap-1.5 rounded px-2 py-1 text-left text-xs transition-colors hover:bg-accent/60 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-    >
-      {content}
-    </button>
-  )
-}
+export { isSwarmMemberInspectable }
 
 /** Presentational Swarm progress strip + inline expandable Working/Sleeping member panel. */
 export function NativeChatSwarmStripView({
   snapshot,
-  paneKey
+  sessionId,
+  paneKey,
+  subagentRoster
 }: {
   snapshot: SwarmSnapshot
+  sessionId: string
   paneKey: string
+  subagentRoster?: StructuredAgentSubagentRoster
 }): React.JSX.Element {
   const t = useTranslate()
   const [expanded, setExpanded] = useState(false)
@@ -157,6 +36,7 @@ export function NativeChatSwarmStripView({
 
   const { working, sleeping, inactive } = groupSwarmMembers(snapshot.members)
   const progress = computeSwarmProgress(snapshot)
+  const rootIds = new Set<string>([sessionId, snapshot.id].filter(Boolean))
   const attentionByMember = new Map<string, SwarmAttentionItem>()
   for (const item of snapshot.systemAttention) {
     if (!attentionByMember.has(item.member)) {
@@ -237,9 +117,7 @@ export function NativeChatSwarmStripView({
             title={t(
               'components.native-chat.swarm.attention.heading',
               'Needs attention ({{count}})',
-              {
-                count: snapshot.systemAttention.length
-              }
+              { count: snapshot.systemAttention.length }
             )}
             className={
               hasSevereAttention
@@ -279,10 +157,11 @@ export function NativeChatSwarmStripView({
               </div>
               <div className="space-y-0.5">
                 {working.map((member) => (
-                  <SwarmMemberRow
+                  <NativeChatSwarmMemberRow
                     key={member.name}
                     member={member}
                     variant="working"
+                    inspectable={isSwarmMemberInspectable(member, rootIds, subagentRoster)}
                     attention={attentionByMember.get(member.name)}
                     onSelect={handleSelectMember}
                     t={t}
@@ -303,10 +182,11 @@ export function NativeChatSwarmStripView({
               </div>
               <div className="space-y-0.5">
                 {sleeping.map((member) => (
-                  <SwarmMemberRow
+                  <NativeChatSwarmMemberRow
                     key={member.name}
                     member={member}
                     variant="sleeping"
+                    inspectable={isSwarmMemberInspectable(member, rootIds, subagentRoster)}
                     attention={attentionByMember.get(member.name)}
                     onSelect={handleSelectMember}
                     t={t}
@@ -346,10 +226,11 @@ export function NativeChatSwarmStripView({
               {showInactive ? (
                 <div className="mt-0.5 space-y-0.5">
                   {inactive.map((member) => (
-                    <SwarmMemberRow
+                    <NativeChatSwarmMemberRow
                       key={member.name}
                       member={member}
                       variant="inactive"
+                      inspectable={isSwarmMemberInspectable(member, rootIds, subagentRoster)}
                       attention={attentionByMember.get(member.name)}
                       onSelect={handleSelectMember}
                       t={t}
@@ -371,11 +252,25 @@ export function NativeChatAntigravitySwarmStrip(props: {
   runtimeTarget: RuntimeClientTarget
   paneKey: string
   swarmSubmittedSeq: number
-  subagentCount: number
+  subagentRoster?: StructuredAgentSubagentRoster
+  discoveryTimeoutMs?: number
 }): React.JSX.Element | null {
-  const snapshot = useAntigravitySwarmStrip(props)
+  const snapshot = useAntigravitySwarmStrip({
+    sessionId: props.sessionId,
+    runtimeTarget: props.runtimeTarget,
+    swarmSubmittedSeq: props.swarmSubmittedSeq,
+    subagentCount: props.subagentRoster?.size ?? 0,
+    discoveryTimeoutMs: props.discoveryTimeoutMs
+  })
   if (!snapshot) {
     return null
   }
-  return <NativeChatSwarmStripView snapshot={snapshot} paneKey={props.paneKey} />
+  return (
+    <NativeChatSwarmStripView
+      snapshot={snapshot}
+      sessionId={props.sessionId}
+      paneKey={props.paneKey}
+      subagentRoster={props.subagentRoster}
+    />
+  )
 }

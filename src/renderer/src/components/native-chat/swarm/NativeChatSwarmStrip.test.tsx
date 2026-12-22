@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { StructuredAgentSubagentRoster } from '../../../../../shared/agent-session/view/structured-agent-session-subagent-roster'
 import type {
   AntigravitySwarmReadResult,
   SwarmSnapshot
@@ -23,8 +24,12 @@ vi.mock('../subagents/native-chat-open-subagent', () => ({
 }))
 
 vi.mock('@/i18n/use-translate', () => ({
-  useTranslate: () => (_key: string, fallback?: string, vars?: Record<string, unknown>) => {
-    let text = fallback ?? _key
+  useTranslate: () => (key: string, fallback?: string, vars?: Record<string, unknown>) => {
+    const custom: Record<string, string> = {
+      'components.native-chat.swarm.attention.modelError': 'Localized model error',
+      'components.native-chat.swarm.attention.stepFailed': 'Localized step failed'
+    }
+    let text = custom[key] ?? fallback ?? key
     if (vars) {
       for (const [k, v] of Object.entries(vars)) {
         text = text.replaceAll(`{{${k}}}`, String(v))
@@ -35,6 +40,19 @@ vi.mock('@/i18n/use-translate', () => ({
 }))
 
 import { NativeChatAntigravitySwarmStrip } from './NativeChatSwarmStrip'
+import { notifySwarmDiscoveryIfAccepted } from './use-antigravity-swarm-strip'
+
+const SAMPLE_ROSTER: StructuredAgentSubagentRoster = new Map([
+  [
+    'worker-conv-1',
+    {
+      entry: { id: 'worker-conv-1', label: 'backend-1', state: 'working' },
+      rosterItemId: 'item-1',
+      rosterPosition: { sequence: 1, index: 0 },
+      rosterRevision: 1
+    }
+  ]
+])
 
 const SAMPLE_SNAPSHOT: SwarmSnapshot = {
   id: 'coord-conv-1',
@@ -69,8 +87,23 @@ const SAMPLE_SNAPSHOT: SwarmSnapshot = {
       waitSince: 0,
       replied: false,
       replyAsk: '',
-      failure: null,
+      failure: { kind: 'error', text: '', reasonCode: 'model_error' },
       transcriptMtime: 200
+    },
+    {
+      name: 'untracked-worker',
+      conversationId: 'worker-not-in-roster',
+      model: 'gemini-flash',
+      role: 'worker',
+      roleWorker: false,
+      wakeMode: 'mentions',
+      status: 'waiting',
+      killed: false,
+      waitSince: 0,
+      replied: false,
+      replyAsk: '',
+      failure: null,
+      transcriptMtime: 150
     },
     {
       name: 'reviewer-1',
@@ -100,11 +133,12 @@ const SAMPLE_SNAPSHOT: SwarmSnapshot = {
   viewError: '',
   systemAttention: [
     {
-      id: 'sys-backend-1-approval',
-      kind: 'approval',
+      id: 'sys-backend-1-error',
+      kind: 'error',
       member: 'backend-1',
       conversationId: 'worker-conv-1',
-      detail: 'Approve migration'
+      detail: '',
+      reasonCode: 'model_error'
     }
   ]
 }
@@ -117,7 +151,33 @@ describe('NativeChatAntigravitySwarmStrip', () => {
   })
 
   afterEach(() => {
+    vi.useRealTimers()
     cleanup()
+  })
+
+  it('triggers Swarm discovery ONLY when an Antigravity /swarm send is accepted', async () => {
+    const onAccepted = vi.fn()
+    notifySwarmDiscoveryIfAccepted('antigravity', '/swarm fix bugs', false, onAccepted)
+    notifySwarmDiscoveryIfAccepted('codex', '/swarm fix bugs', true, onAccepted)
+    notifySwarmDiscoveryIfAccepted('antigravity', 'hello world', true, onAccepted)
+    notifySwarmDiscoveryIfAccepted(
+      'antigravity',
+      '/swarm fix bugs',
+      Promise.resolve(false),
+      onAccepted
+    )
+    await Promise.resolve()
+    expect(onAccepted).not.toHaveBeenCalled()
+
+    notifySwarmDiscoveryIfAccepted('antigravity', '/swarm fix bugs', 'queued', onAccepted)
+    notifySwarmDiscoveryIfAccepted(
+      'antigravity',
+      '/swarm build ui',
+      Promise.resolve(true),
+      onAccepted
+    )
+    await Promise.resolve()
+    expect(onAccepted).toHaveBeenCalledTimes(2)
   })
 
   it('renders nothing (0px) and starts ZERO subscriptions when no Swarm exists on disk', async () => {
@@ -130,7 +190,6 @@ describe('NativeChatAntigravitySwarmStrip', () => {
         runtimeTarget={{ kind: 'local' }}
         paneKey="pane-1"
         swarmSubmittedSeq={0}
-        subagentCount={0}
       />
     )
 
@@ -139,7 +198,7 @@ describe('NativeChatAntigravitySwarmStrip', () => {
     expect(container.firstChild).toBeNull()
   })
 
-  it('shows progress strip, expands working/sleeping groups, opens subagent on click, and unsubscribes on unmount', async () => {
+  it('renders coordinator & non-roster members as non-interactive rows, localizes reasonCode tooltip, and opens only inspectable workers', async () => {
     const unsubMock = vi.fn()
     callRuntimeRpcMock.mockResolvedValueOnce({
       ok: true,
@@ -155,22 +214,33 @@ describe('NativeChatAntigravitySwarmStrip', () => {
         runtimeTarget={{ kind: 'local' }}
         paneKey="pane-swarm"
         swarmSubmittedSeq={0}
-        subagentCount={1}
+        subagentRoster={SAMPLE_ROSTER}
       />
     )
 
     const toggle = await screen.findByRole('button', { name: /Auth Refactor/i })
-    expect(toggle.getAttribute('aria-expanded')).toBe('false')
     expect(screen.getByText('1/2')).toBeTruthy()
     expect(screen.getByText('Working 1')).toBeTruthy()
-    expect(screen.getByText('Sleeping 1')).toBeTruthy()
+    expect(screen.getByText('Sleeping 2')).toBeTruthy()
     await waitFor(() => expect(subscribeRuntimeRpcMock).toHaveBeenCalledTimes(1))
 
     fireEvent.click(toggle)
     expect(toggle.getAttribute('aria-expanded')).toBe('true')
-    expect(screen.getByText(/Waiting for @mention/i)).toBeTruthy()
-    expect(screen.getByText(/Stopped \/ finished · 1/i)).toBeTruthy()
 
+    // Coordinator and non-roster worker must be static non-interactive <div> rows, never <button>.
+    const coordRow = document.querySelector('[data-swarm-member="coordinator"]')!
+    expect(coordRow.tagName).toBe('DIV')
+    fireEvent.click(coordRow)
+    const untrackedRow = document.querySelector('[data-swarm-member="untracked-worker"]')!
+    expect(untrackedRow.tagName).toBe('DIV')
+    fireEvent.click(untrackedRow)
+    expect(openNativeChatSubagentMock).not.toHaveBeenCalled()
+
+    // Localized reasonCode tooltip (no hardcoded English 'model error' leak).
+    const errorBadge = screen.getByTitle('Localized model error')
+    expect(errorBadge).toBeTruthy()
+
+    // Inspectable worker in subagentRoster opens native subagent drawer.
     const workerBtn = screen.getByRole('button', { name: /backend-1/i })
     fireEvent.click(workerBtn)
     expect(openNativeChatSubagentMock).toHaveBeenCalledWith('pane-swarm', 'worker-conv-1')
@@ -179,14 +249,53 @@ describe('NativeChatAntigravitySwarmStrip', () => {
     expect(unsubMock).toHaveBeenCalledTimes(1)
   })
 
-  it('activates subscription only after /swarm is submitted and stays hidden until snapshot arrives', async () => {
+  it('auto-unsubscribes and resets discovery when /swarm creates no swarm before discovery timeout', async () => {
+    vi.useFakeTimers()
+    const unsubMock = vi.fn()
+    callRuntimeRpcMock.mockResolvedValue({ ok: true, status: 'none' })
+    subscribeRuntimeRpcMock.mockResolvedValue({ unsubscribe: unsubMock })
+
+    const { container, rerender } = render(
+      <NativeChatAntigravitySwarmStrip
+        sessionId="sess-timeout"
+        runtimeTarget={{ kind: 'local' }}
+        paneKey="pane-timeout"
+        swarmSubmittedSeq={0}
+        discoveryTimeoutMs={100}
+      />
+    )
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(subscribeRuntimeRpcMock).not.toHaveBeenCalled()
+
+    rerender(
+      <NativeChatAntigravitySwarmStrip
+        sessionId="sess-timeout"
+        runtimeTarget={{ kind: 'local' }}
+        paneKey="pane-timeout"
+        swarmSubmittedSeq={1}
+        discoveryTimeoutMs={100}
+      />
+    )
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(subscribeRuntimeRpcMock).toHaveBeenCalledTimes(1)
+    expect(container.firstChild).toBeNull()
+
+    await act(async () => {
+      vi.advanceTimersByTime(120)
+      await Promise.resolve()
+    })
+    expect(unsubMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('unsubscribes cleanly on terminal error and does not re-subscribe', async () => {
     const unsubMock = vi.fn()
     let emitEvent: ((ev: unknown) => void) | null = null
-    callRuntimeRpcMock.mockResolvedValueOnce({
-      ok: true,
-      status: 'none'
-    } satisfies AntigravitySwarmReadResult)
-    subscribeRuntimeRpcMock.mockImplementationOnce(
+    callRuntimeRpcMock.mockResolvedValue({ ok: true, status: 'none' })
+    subscribeRuntimeRpcMock.mockImplementation(
       async (
         _target: unknown,
         _method: unknown,
@@ -198,34 +307,31 @@ describe('NativeChatAntigravitySwarmStrip', () => {
       }
     )
 
-    const { container, rerender } = render(
+    const { rerender } = render(
       <NativeChatAntigravitySwarmStrip
-        sessionId="sess-fresh"
+        sessionId="sess-wsl"
         runtimeTarget={{ kind: 'local' }}
-        paneKey="pane-fresh"
-        swarmSubmittedSeq={0}
-        subagentCount={0}
-      />
-    )
-    await waitFor(() => expect(callRuntimeRpcMock).toHaveBeenCalledTimes(1))
-    expect(subscribeRuntimeRpcMock).not.toHaveBeenCalled()
-    expect(container.firstChild).toBeNull()
-
-    rerender(
-      <NativeChatAntigravitySwarmStrip
-        sessionId="sess-fresh"
-        runtimeTarget={{ kind: 'local' }}
-        paneKey="pane-fresh"
+        paneKey="pane-wsl"
         swarmSubmittedSeq={1}
-        subagentCount={0}
       />
     )
     await waitFor(() => expect(subscribeRuntimeRpcMock).toHaveBeenCalledTimes(1))
-    expect(container.firstChild).toBeNull()
 
     act(() => {
-      emitEvent?.({ type: 'snapshot', etag: SAMPLE_SNAPSHOT.etag, snapshot: SAMPLE_SNAPSHOT })
+      emitEvent?.({ type: 'error', reason: 'unsupported_location' })
     })
-    expect(await screen.findByRole('button', { name: /Auth Refactor/i })).toBeTruthy()
+    await waitFor(() => expect(unsubMock).toHaveBeenCalledTimes(1))
+
+    // Further /swarm submits for the same terminal session must not re-subscribe.
+    rerender(
+      <NativeChatAntigravitySwarmStrip
+        sessionId="sess-wsl"
+        runtimeTarget={{ kind: 'local' }}
+        paneKey="pane-wsl"
+        swarmSubmittedSeq={2}
+      />
+    )
+    await Promise.resolve()
+    expect(subscribeRuntimeRpcMock).toHaveBeenCalledTimes(1)
   })
 })

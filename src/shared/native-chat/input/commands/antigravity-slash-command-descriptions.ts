@@ -86,7 +86,7 @@ const ANTIGRAVITY_SLASH_COMMAND_DESCRIPTIONS: AntigravitySlashCommandDescription
   }
 }
 
-const SWARM_PREVIEW_SUFFIX_RE = /\(\s*preview\s*&\s*quota\s*heavy\s*\)/i
+const SWARM_PREVIEW_SUFFIX_RE = /\s*\(\s*preview\s*&\s*quota\s*heavy\s*\)/i
 
 export function localizeAntigravitySlashCommandDescription(
   name: string,
@@ -108,10 +108,12 @@ export function localizeAntigravitySlashCommandDescription(
       'components.native-chat.swarm.slashPreviewNote',
       '(Preview & Quota Heavy)'
     )
+    const joiner = localizedNote.startsWith('（') ? '' : ' '
     if (SWARM_PREVIEW_SUFFIX_RE.test(description)) {
-      return description.replace(SWARM_PREVIEW_SUFFIX_RE, localizedNote)
+      const base = description.replace(SWARM_PREVIEW_SUFFIX_RE, '').trimEnd()
+      return base ? `${base}${joiner}${localizedNote}` : localizedNote
     }
-    return `${description} ${localizedNote}`
+    return `${description.trimEnd()}${joiner}${localizedNote}`
   }
   return undefined
 }

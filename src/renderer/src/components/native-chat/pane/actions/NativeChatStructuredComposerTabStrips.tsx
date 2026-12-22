@@ -45,7 +45,7 @@ export function NativeChatStructuredComposerTrayStack(props: {
           target={props.pane.target}
           agent={props.pane.agent}
           paneKey={props.paneKey}
-          subagentCount={props.controller.subagentRoster?.size ?? 0}
+          subagentRoster={props.controller.subagentRoster}
           focusComposer={props.focusComposer}
         />
       )}
@@ -59,7 +59,7 @@ export function NativeChatStructuredComposerTabStrips(props: {
   target: RuntimeClientTarget
   agent?: string
   paneKey?: string
-  subagentCount?: number
+  subagentRoster?: StructuredAgentSubagentRoster
   focusComposer: () => void
   runtimeContext: NativeChatImageRuntimeContext
   threadGoal: StructuredAgentSessionThreadGoal | null | undefined
@@ -78,7 +78,7 @@ export function NativeChatStructuredComposerTabStrips(props: {
           runtimeTarget={props.target}
           paneKey={props.paneKey}
           swarmSubmittedSeq={props.transport.swarmSubmittedSeq ?? 0}
-          subagentCount={props.subagentCount ?? 0}
+          subagentRoster={props.subagentRoster}
         />
       ) : null}
       <NativeChatStructuredGoalStrip {...props} sessionId={props.transport.sessionId} />

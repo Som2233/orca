@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { openContainedFileInBrain } from './antigravity-swarm-contained-io'
+import { openContainedFileInBrain, RacyStatTextCache } from './antigravity-swarm-contained-io'
 import { locateSwarmInBrainDirs } from './antigravity-swarm-locator'
 import { isValidSwarmConversationId } from './antigravity-swarm-paths'
 import { AntigravitySwarmStore } from './antigravity-swarm-store'
@@ -152,7 +152,75 @@ describe('AntigravitySwarmStore, locator, containment, and watcher', () => {
     }
   })
 
-  it('tears down ref-counted watcher channel immediately when subscribers drop to 0', async () => {
+  it('retains last-good snapshot on transient EBUSY/EPERM locks and partial members.json writes, clearing only on genuine ENOENT', async () => {
+    const root = makeTempDir('orca-swarm-lock-')
+    const brainDir = join(root, 'brain')
+    const coordId = 'dddd1111-2222-4333-8444-555555555555'
+    const swarmDir = join(brainDir, coordId, '.system_generated', 'swarm')
+    const membersPath = join(swarmDir, 'members.json')
+    mkdirSync(swarmDir, { recursive: true })
+    writeFileSync(
+      membersPath,
+      JSON.stringify({
+        title: 'Locked Swarm',
+        members: {
+          coordinator: { conversation_id: coordId, model: 'gemini-pro', wake_mode: 'mentions' }
+        }
+      })
+    )
+
+    const realCache = new RacyStatTextCache()
+    let injectMembersTransient = false
+    const store = new AntigravitySwarmStore({
+      textReader: {
+        read: async (dir, filePath, maxBytes) => {
+          if (injectMembersTransient && filePath === membersPath) {
+            return { kind: 'transient' }
+          }
+          return realCache.read(dir, filePath, maxBytes)
+        }
+      }
+    })
+    const located = (await locateSwarmInBrainDirs([brainDir], coordId))!
+    const initial = await store.readSwarm(located)
+    expect(initial.ok && initial.status === 'snapshot').toBe(true)
+    if (!initial.ok || initial.status !== 'snapshot') {
+      return
+    }
+
+    // Transient Windows sharing lock (EBUSY/EPERM) retains last-good snapshot instead of status: 'none'.
+    injectMembersTransient = true
+    const duringLock = await store.readSwarm(located)
+    expect(duringLock).toEqual({
+      ok: true,
+      status: 'snapshot',
+      etag: initial.etag,
+      snapshot: initial.snapshot
+    })
+    expect(await store.readSwarm(located, { etag: initial.etag })).toEqual({
+      ok: true,
+      status: 'unchanged',
+      etag: initial.etag
+    })
+    injectMembersTransient = false
+
+    // Mid-write truncated JSON in members.json also retains last-good snapshot.
+    writeFileSync(membersPath, '{"title":"Locked Swarm","members":{')
+    const duringPartial = await store.readSwarm(located)
+    expect(duringPartial).toEqual({
+      ok: true,
+      status: 'snapshot',
+      etag: initial.etag,
+      snapshot: initial.snapshot
+    })
+
+    // Genuine ENOENT transitions cleanly to status: 'none'.
+    rmSync(membersPath)
+    const afterDelete = await store.readSwarm(located)
+    expect(afterDelete).toEqual({ ok: true, status: 'none' })
+  })
+
+  it('tears down watcher channel immediately at 0 subscribers and halts polling on terminal errors', async () => {
     const store = new AntigravitySwarmStore()
     const watcher = new AntigravitySwarmWatcher(store)
     const events: string[] = []
@@ -161,6 +229,29 @@ describe('AntigravitySwarmStore, locator, containment, and watcher', () => {
     })
     expect(watcher.getActiveChannelCount()).toBe(1)
     unsub()
+    expect(watcher.getActiveChannelCount()).toBe(0)
+
+    const terminalEvents: { type: string; reason?: string }[] = []
+    let resolveCount = 0
+    const unsubTerm = watcher.subscribe(
+      'session:s-wsl',
+      async () => {
+        resolveCount += 1
+        return { ok: false, reason: 'unsupported_location' }
+      },
+      {
+        emit: (ev) =>
+          terminalEvents.push(
+            ev.type === 'error' ? { type: ev.type, reason: ev.reason } : { type: ev.type }
+          )
+      }
+    )
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(terminalEvents).toEqual([{ type: 'error', reason: 'unsupported_location' }])
+    expect(watcher.hasActivePollTimer('session:s-wsl')).toBe(false)
+    expect(resolveCount).toBe(1)
+    unsubTerm()
     expect(watcher.getActiveChannelCount()).toBe(0)
   })
 })

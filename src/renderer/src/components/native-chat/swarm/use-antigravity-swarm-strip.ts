@@ -1,11 +1,13 @@
 // Lifecycle hook for the Antigravity in-chat Swarm progress strip.
 // Runs at most one lightweight async probe on mount (zero polling on ordinary chats);
-// activates live fs.watch subscription only when a Swarm exists or `/swarm` is submitted.
+// activates live fs.watch subscription only when a Swarm exists or `/swarm` is accepted,
+// with a bounded 45s discovery timeout and immediate teardown on terminal errors.
 
 import { useEffect, useState } from 'react'
 import { callRuntimeRpc } from '@/runtime/rpc/calls/runtime-rpc-call'
 import { subscribeRuntimeRpc } from '@/runtime/rpc/subscriptions/runtime-rpc-subscribe'
 import type {
+  AntigravitySwarmReadError,
   AntigravitySwarmReadResult,
   AntigravitySwarmStreamEvent,
   SwarmMember,
@@ -17,9 +19,36 @@ import { hasRuntimeRpcErrorCode } from '../../../../../shared/remote-runtime/rpc
 
 const SWARM_SLASH_PROMPT_RE = /^\/swarm(?:\s|$)/i
 const SWARM_RPC_TIMEOUT_MS = 15_000
+export const SWARM_DISCOVERY_TIMEOUT_MS = 45_000
 
 export function isSwarmSlashPrompt(text: string): boolean {
   return SWARM_SLASH_PROMPT_RE.test(text.trimStart())
+}
+
+/** Triggers Swarm discovery ONLY after an Antigravity `/swarm` send is actually accepted. */
+export function notifySwarmDiscoveryIfAccepted(
+  agent: string,
+  text: string,
+  outcome: boolean | 'queued' | Promise<boolean>,
+  onAccepted: () => void
+): void {
+  if (agent !== 'antigravity' || !isSwarmSlashPrompt(text)) {
+    return
+  }
+  if (typeof outcome === 'object' && outcome !== null && 'then' in outcome) {
+    void outcome.then(
+      (accepted) => {
+        if (accepted !== false) {
+          onAccepted()
+        }
+      },
+      () => {}
+    )
+    return
+  }
+  if (outcome !== false) {
+    onAccepted()
+  }
 }
 
 export type GroupedSwarmMembers = {
@@ -42,6 +71,10 @@ export function groupSwarmMembers(members: readonly SwarmMember[]): GroupedSwarm
     }
   }
   return { working, sleeping, inactive }
+}
+
+function isTerminalError(error: AntigravitySwarmReadError): boolean {
+  return error === 'unsupported_location' || error === 'session_not_found'
 }
 
 function isSwarmMethodNotFound(error: unknown): boolean {
@@ -73,37 +106,73 @@ function targetIdentity(sessionId: string, runtimeTarget: RuntimeClientTarget): 
   return `${host}:${sessionId}`
 }
 
+type SwarmStripState = {
+  identity: string
+  snapshot: SwarmSnapshot | null
+  subscribed: boolean
+  unsupported: boolean
+  terminalError: boolean
+  timedOutSeq: number
+}
+
+const emptyState = (identity: string): SwarmStripState => ({
+  identity,
+  snapshot: null,
+  subscribed: false,
+  unsupported: false,
+  terminalError: false,
+  timedOutSeq: 0
+})
+
 export function useAntigravitySwarmStrip(args: {
   sessionId: string
   runtimeTarget: RuntimeClientTarget
   swarmSubmittedSeq: number
   subagentCount: number
+  discoveryTimeoutMs?: number
 }): SwarmSnapshot | null {
-  const { sessionId, runtimeTarget, swarmSubmittedSeq, subagentCount } = args
+  const {
+    sessionId,
+    runtimeTarget,
+    swarmSubmittedSeq,
+    subagentCount,
+    discoveryTimeoutMs = SWARM_DISCOVERY_TIMEOUT_MS
+  } = args
   const identity = targetIdentity(sessionId, runtimeTarget)
-  const [state, setState] = useState<{
-    identity: string
-    snapshot: SwarmSnapshot | null
-    subscribed: boolean
-    unsupported: boolean
-  }>(() => ({
-    identity,
-    snapshot: null,
-    subscribed: false,
-    unsupported: false
-  }))
+  const [state, setState] = useState<SwarmStripState>(() => emptyState(identity))
 
-  const activeState =
-    state.identity === identity
-      ? state
-      : { identity, snapshot: null, subscribed: false, unsupported: false }
+  const activeState = state.identity === identity ? state : emptyState(identity)
+  const blocked = activeState.unsupported || activeState.terminalError
+  const discoveryActive =
+    !blocked &&
+    swarmSubmittedSeq > 0 &&
+    activeState.snapshot === null &&
+    activeState.timedOutSeq !== swarmSubmittedSeq
+  const shouldSubscribe = !blocked && (activeState.subscribed || discoveryActive)
 
-  const shouldSubscribe = activeState.subscribed || swarmSubmittedSeq > 0
+  // Bounded post-`/swarm` discovery window: stop subscribing if no swarm materializes in time.
+  useEffect(() => {
+    if (!sessionId || !discoveryActive) {
+      return
+    }
+    const timer = setTimeout(() => {
+      setState((prev) => {
+        const base = prev.identity === identity ? prev : emptyState(identity)
+        if (base.snapshot !== null) {
+          return base
+        }
+        return { ...base, subscribed: false, timedOutSeq: swarmSubmittedSeq }
+      })
+    }, discoveryTimeoutMs)
+    return () => {
+      clearTimeout(timer)
+    }
+  }, [identity, sessionId, discoveryActive, swarmSubmittedSeq, discoveryTimeoutMs])
 
   // Lightweight one-shot async probe on session mount or when new subagent activity appears.
   // Never starts a recurring poll timer when no Swarm exists on disk.
   useEffect(() => {
-    if (!sessionId || activeState.unsupported || shouldSubscribe) {
+    if (!sessionId || blocked || shouldSubscribe) {
       return
     }
     let cancelled = false
@@ -119,42 +188,41 @@ export function useAntigravitySwarmStrip(args: {
           return
         }
         if (!result.ok) {
-          if (result.error === 'unsupported_location' || result.error === 'session_not_found') {
-            setState({ identity, snapshot: null, subscribed: false, unsupported: false })
+          if (isTerminalError(result.error)) {
+            setState({ ...emptyState(identity), terminalError: true })
           }
           return
         }
         if (result.status === 'snapshot') {
           setState({
-            identity,
+            ...emptyState(identity),
             snapshot: result.snapshot,
-            subscribed: true,
-            unsupported: false
+            subscribed: true
           })
         } else if (result.status === 'none') {
           setState((prev) =>
             prev.identity === identity && prev.snapshot === null
               ? prev
-              : { identity, snapshot: null, subscribed: false, unsupported: false }
+              : {
+                  ...emptyState(identity),
+                  timedOutSeq: prev.identity === identity ? prev.timedOutSeq : 0
+                }
           )
         }
       })
       .catch((error) => {
-        if (cancelled) {
-          return
-        }
-        if (isSwarmMethodNotFound(error)) {
-          setState({ identity, snapshot: null, subscribed: false, unsupported: true })
+        if (!cancelled && isSwarmMethodNotFound(error)) {
+          setState({ ...emptyState(identity), unsupported: true })
         }
       })
     return () => {
       cancelled = true
     }
-  }, [identity, sessionId, runtimeTarget, subagentCount, activeState.unsupported, shouldSubscribe])
+  }, [identity, sessionId, runtimeTarget, subagentCount, blocked, shouldSubscribe])
 
-  // Ref-counted live subscription activated only when a Swarm exists or `/swarm` was submitted.
+  // Ref-counted live subscription activated only when a Swarm exists or `/swarm` was accepted.
   useEffect(() => {
-    if (!sessionId || activeState.unsupported || !shouldSubscribe) {
+    if (!sessionId || !shouldSubscribe) {
       return
     }
     let cancelled = false
@@ -172,31 +240,22 @@ export function useAntigravitySwarmStrip(args: {
           }
           if (raw.type === 'snapshot') {
             setState({
-              identity,
+              ...emptyState(identity),
               snapshot: raw.snapshot,
-              subscribed: true,
-              unsupported: false
+              subscribed: true
             })
           } else if (raw.type === 'none') {
-            setState((prev) => ({
-              identity,
-              snapshot: null,
-              subscribed: prev.identity === identity ? prev.subscribed : false,
-              unsupported: false
-            }))
-          } else if (
-            raw.type === 'error' &&
-            (raw.reason === 'session_not_found' || raw.reason === 'unsupported_location')
-          ) {
-            setState({ identity, snapshot: null, subscribed: false, unsupported: false })
+            setState((prev) => {
+              const base = prev.identity === identity ? prev : emptyState(identity)
+              return { ...base, snapshot: null }
+            })
+          } else if (raw.type === 'error' && isTerminalError(raw.reason)) {
+            setState({ ...emptyState(identity), terminalError: true })
           }
         },
         onError: (error) => {
-          if (cancelled) {
-            return
-          }
-          if (isSwarmMethodNotFound(error)) {
-            setState({ identity, snapshot: null, subscribed: false, unsupported: true })
+          if (!cancelled && isSwarmMethodNotFound(error)) {
+            setState({ ...emptyState(identity), unsupported: true })
           }
         },
         onClose: () => {}
@@ -211,7 +270,7 @@ export function useAntigravitySwarmStrip(args: {
       })
       .catch((error) => {
         if (!cancelled && isSwarmMethodNotFound(error)) {
-          setState({ identity, snapshot: null, subscribed: false, unsupported: true })
+          setState({ ...emptyState(identity), unsupported: true })
         }
       })
 
@@ -219,7 +278,7 @@ export function useAntigravitySwarmStrip(args: {
       cancelled = true
       unsubscribe?.()
     }
-  }, [identity, sessionId, runtimeTarget, activeState.unsupported, shouldSubscribe])
+  }, [identity, sessionId, runtimeTarget, shouldSubscribe])
 
   return activeState.snapshot
 }

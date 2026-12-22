@@ -201,8 +201,9 @@ export function computeSwarmStepFailure(
   if (!modelError && !settledToolError) {
     return null
   }
-  const text = last.error || (modelError ? 'model error' : 'step failed')
-  return { kind: QUOTA_RE.test(text) ? 'quota' : 'error', text }
+  const text = last.error
+  const reasonCode = modelError ? ('model_error' as const) : ('step_failed' as const)
+  return { kind: QUOTA_RE.test(text) ? 'quota' : 'error', text, reasonCode }
 }
 
 /** Computes system-level attention alerts (quota/error/stuck/approval) strictly from roster + transcripts. */
@@ -235,7 +236,8 @@ export function computeSwarmSystemAttention(
         kind: m.failure.kind,
         member: m.name,
         conversationId: m.conversationId,
-        detail: m.failure.text
+        detail: m.failure.text,
+        ...(m.failure.reasonCode ? { reasonCode: m.failure.reasonCode } : {})
       })
     } else if (m.approvalPending) {
       out.push({
