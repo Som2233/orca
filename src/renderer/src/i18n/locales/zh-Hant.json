@@ -23070,6 +23070,47 @@
       "useKnownId": "使用已知的使用者 ID「{{value0}}」"
     },
     "native-chat": {
+      "swarm": {
+        "slashDescriptionWithNote": "協調多個並行代理程式（預覽版，配額消耗較高）",
+        "slashPreviewNote": "（預覽版，配額消耗較高）",
+        "slashArgumentHint": "<任務>",
+        "untitled": "代理程式叢集",
+        "remoteBadge": "遠端面板",
+        "progressLabel": "已完成 {{done}} / {{total}}",
+        "inspectMember": "檢視 {{name}}",
+        "noActiveMembers": "尚無活躍成員。",
+        "counts": {
+          "working": "工作中 {{count}}",
+          "sleeping": "休眠中 {{count}}"
+        },
+        "groups": {
+          "working": "正在工作",
+          "sleeping": "休眠 / 等待",
+          "inactiveFooter": "已停止 / 已結束 · {{count}}"
+        },
+        "role": {
+          "coordinator": "總管",
+          "monitor": "監控",
+          "narrator": "播報",
+          "worker": "成員"
+        },
+        "wake": {
+          "mentions": "等待提及喚醒",
+          "board": "等待留言板訊息",
+          "sleeping": "休眠中"
+        },
+        "status": {
+          "stopped": "已停止",
+          "killed": "已終止"
+        },
+        "attention": {
+          "heading": "需要關注（{{count}}）",
+          "error": "錯誤",
+          "quota": "配額",
+          "approval": "待審批",
+          "stuck": "已停滯"
+        }
+      },
       "install": {
         "checking": "正在檢查 {{agent}} 是否已在此主機上準備就緒…",
         "cliInstall": "安裝",

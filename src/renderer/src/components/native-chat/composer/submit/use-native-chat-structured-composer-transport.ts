@@ -2,7 +2,7 @@ import { openNativeChatAccountUsageModal } from '@/components/native-chat/usage/
 import { useNativeChatMcpTray } from '@/components/native-chat/mcp/use-native-chat-mcp-tray'
 import { useStructuredAgentSessionHostCapabilityState } from '@/runtime/native-chat/host-capabilities/structured-agent-session-host-capability'
 import { AGENT_SESSION_MCP_RUNTIME_CAPABILITY } from '../../../../../../shared/agent-session/capabilities/agent-session-runtime-capabilities'
-import { useMemo, type Dispatch, type SetStateAction } from 'react'
+import { useMemo, useState, type Dispatch, type SetStateAction } from 'react'
 import { dispatchStructuredAgentSessionComposerCommand } from '../../../../../../shared/agent-session/view/structured-agent-session-composer'
 import { localizeStructuredComposerOutcome } from '@/components/native-chat/composer/submit/structured-composer-command-error-text'
 import {
@@ -21,6 +21,7 @@ import type { AgentSessionThreadGoalChange } from '../../../../../../shared/agen
 import { translate } from '@/i18n/i18n'
 import { useTranslate, type Translate } from '@/i18n/use-translate'
 import { structuredAgentLabel } from '@/lib/agent-session/launch/structured-agent-session-launch-label'
+import { isSwarmSlashPrompt } from '@/components/native-chat/swarm/use-antigravity-swarm-strip'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { nativeChatShowsPromptSuggestions } from '../../../../../../shared/native-chat/settings/native-chat-appearance-settings'
 
@@ -112,6 +113,11 @@ export function useNativeChatStructuredComposerTransport(args: {
   const { props, controller, forks, sendThroughLaunch, starting, worktreeId, optionPickerRequest } =
     args
   const { setOptionPickerRequest, onError, harnessSwitch } = args
+  const [swarmTrigger, setSwarmTrigger] = useState<{ sessionId: string; seq: number } | null>(null)
+  const swarmSubmittedSeq =
+    props.agent === 'antigravity' && swarmTrigger?.sessionId === props.sessionId
+      ? swarmTrigger.seq
+      : 0
   const { revealLatest: onSubmitted, captureRevealLatest: captureAdmittedReveal } = args.reveal
   const { transportEnabled } = args
   const t = useTranslate()
@@ -182,6 +188,12 @@ export function useNativeChatStructuredComposerTransport(args: {
         if (starting && requiresSession) {
           onError(nativeChatSessionAttachmentNotReadyNotice(props.agent, true))
           return false
+        }
+        if (props.agent === 'antigravity' && isSwarmSlashPrompt(text)) {
+          setSwarmTrigger((prev) => ({
+            sessionId: props.sessionId,
+            seq: prev?.sessionId === props.sessionId ? prev.seq + 1 : 1
+          }))
         }
         return sendThroughLaunch(text, requiresSession, () =>
           controller.send(
@@ -257,6 +269,7 @@ export function useNativeChatStructuredComposerTransport(args: {
       sessionId: props.sessionId,
       runtimeEnvironmentId:
         props.target.kind === 'local' ? null : (props.target.environmentId ?? null),
+      ...(swarmSubmittedSeq > 0 ? { swarmSubmittedSeq } : {}),
       ...(!transportEnabled
         ? {
             sessionPending: true,
@@ -274,6 +287,7 @@ export function useNativeChatStructuredComposerTransport(args: {
     worktreeId,
     onError,
     onSubmitted,
+    swarmSubmittedSeq,
     captureAdmittedReveal,
     harnessSwitch,
     optionPickerRequest,

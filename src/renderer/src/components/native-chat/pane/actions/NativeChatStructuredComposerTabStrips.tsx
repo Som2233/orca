@@ -6,19 +6,27 @@ import type { NativeChatStructuredComposerTransport } from '../../composer/submi
 import { NativeChatMcpTray } from '../../mcp/NativeChatMcpTray'
 import { NativeChatComposerTrayStack } from '../../composer/tray/NativeChatComposerTrayStack'
 import { NativeChatQueuedMessageList } from '../../queue/NativeChatQueuedMessageList'
+import { NativeChatAntigravitySwarmStrip } from '../../swarm/NativeChatSwarmStrip'
 import type { RuntimeClientTarget } from '../../../../../../shared/remote-runtime/host-catalog/runtime-client-target'
+import type { StructuredAgentSubagentRoster } from '../../../../../../shared/agent-session/view/structured-agent-session-subagent-roster'
 
 type QueuedMessagesProps = Parameters<typeof NativeChatQueuedMessageList>[0]
 
-/** The structured chat's unified composer tray stack: Tasks slot, Goal, MCP, and Queue. */
+/** The structured chat's unified composer tray stack: Swarm strip (Antigravity-only), Tasks slot, Goal, MCP, and Queue. */
 export function NativeChatStructuredComposerTrayStack(props: {
   hideTabStrips: boolean
   runtimeContext: NativeChatImageRuntimeContext
   controller: Pick<
     Parameters<typeof NativeChatStructuredComposerTabStrips>[0],
     'threadGoal' | 'isWorking' | 'turnId' | 'workingStartedAt'
-  >
-  pane: Pick<Parameters<typeof NativeChatStructuredComposerTabStrips>[0], 'isVisible' | 'target'>
+  > & { subagentRoster?: StructuredAgentSubagentRoster }
+  pane: Pick<
+    Parameters<typeof NativeChatStructuredComposerTabStrips>[0],
+    'isVisible' | 'target'
+  > & {
+    agent?: string
+  }
+  paneKey?: string
   transport: NativeChatStructuredComposerTransport
   focusComposer: () => void
   queue: QueuedMessagesProps
@@ -35,6 +43,9 @@ export function NativeChatStructuredComposerTrayStack(props: {
           turnId={props.controller.turnId}
           workingStartedAt={props.controller.workingStartedAt}
           target={props.pane.target}
+          agent={props.pane.agent}
+          paneKey={props.paneKey}
+          subagentCount={props.controller.subagentRoster?.size ?? 0}
           focusComposer={props.focusComposer}
         />
       )}
@@ -43,9 +54,12 @@ export function NativeChatStructuredComposerTrayStack(props: {
   )
 }
 
-/** The strips on the composer's top edge: the thread goal, then `/mcp`'s tray. */
+/** The strips on the composer's top edge: Antigravity Swarm strip, thread goal, then `/mcp`'s tray. */
 export function NativeChatStructuredComposerTabStrips(props: {
   target: RuntimeClientTarget
+  agent?: string
+  paneKey?: string
+  subagentCount?: number
   focusComposer: () => void
   runtimeContext: NativeChatImageRuntimeContext
   threadGoal: StructuredAgentSessionThreadGoal | null | undefined
@@ -58,6 +72,15 @@ export function NativeChatStructuredComposerTabStrips(props: {
   const mcpPanel = props.transport.mcpPanel
   return (
     <>
+      {props.agent === 'antigravity' && props.paneKey ? (
+        <NativeChatAntigravitySwarmStrip
+          sessionId={props.transport.sessionId}
+          runtimeTarget={props.target}
+          paneKey={props.paneKey}
+          swarmSubmittedSeq={props.transport.swarmSubmittedSeq ?? 0}
+          subagentCount={props.subagentCount ?? 0}
+        />
+      ) : null}
       <NativeChatStructuredGoalStrip {...props} sessionId={props.transport.sessionId} />
       {mcpPanel?.isOpen && !props.transport.sessionPending ? (
         <NativeChatMcpTray

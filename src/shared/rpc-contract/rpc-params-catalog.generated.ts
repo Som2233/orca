@@ -161,6 +161,11 @@ import {
   AiVaultSessionTitlesParams
 } from './ai-vault/ai-vault-params'
 import {
+  AntigravitySwarmReadParams,
+  AntigravitySwarmSubscribeParams,
+  AntigravitySwarmUnsubscribeParams
+} from './antigravity-swarm/antigravity-swarm-params'
+import {
   ArtifactsDeleteParams,
   ListOptions,
   MobileArtifactListParams,
@@ -1463,6 +1468,9 @@ export const RPC_PARAMS_BY_METHOD = {
   'aiVault.searchSessions': AiVaultSearchRequestSchema,
   'aiVault.searchStatus': AiVaultSearchStatusRequestSchema,
   'aiVault.setSearchEnabled': AiVaultSetSearchEnabledParamsSchema,
+  'antigravitySwarm.read': AntigravitySwarmReadParams,
+  'antigravitySwarm.subscribe': AntigravitySwarmSubscribeParams,
+  'antigravitySwarm.unsubscribe': AntigravitySwarmUnsubscribeParams,
   'artifacts.delete': ArtifactsDeleteParams,
   'artifacts.getPublishedLink': SourceRequest,
   'artifacts.list': ListOptions,
