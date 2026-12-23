@@ -25369,10 +25369,6 @@
       "attachment": {
         "preview": "Preview attachment"
       },
-      "needsYou": {
-        "tag": "Needs you",
-        "answered": "Answered"
-      },
       "botFold": {
         "count": "{{count}} updates",
         "memoryUpdated": "Memory updated",
@@ -25501,6 +25497,44 @@
         "seconds": "{{seconds}}s",
         "minutesSeconds": "{{minutes}}m {{seconds}}s",
         "hoursMinutesSeconds": "{{hours}}h {{minutes}}m {{seconds}}s"
+      },
+      "decisionCard": {
+        "badgePending": "Decision needed",
+        "badgeAnswered": "Decided",
+        "badgeSuperseded": "Question updated",
+        "badgeCanceled": "Canceled",
+        "badgeDone": "Completed",
+        "badgeResolved": "No longer needed",
+        "sourceAutomation": "From automation",
+        "sourceAutomationNamed": "From automation: {{title}}",
+        "sourceClosedChat": "Original chat closed",
+        "expandBody": "Show full details",
+        "collapseBody": "Collapse details",
+        "openReader": "Expand view",
+        "openReaderTooltip": "Open wide reader and decision view",
+        "stepProgress": "Question {{current}} of {{total}}",
+        "customPlaceholder": "Add custom instructions or type your decision…",
+        "submitDecision": "Confirm decision",
+        "submittingDecision": "Submitting…",
+        "submitConflict": "This question was just updated or closed. Refreshed to the latest state.",
+        "selectedSummary": "Selected: {{answer}}",
+        "customAnswerSummary": "Replied: {{answer}}",
+        "multiAnsweredSummary": "Decided {{count}} questions",
+        "multiAnsweredWithSkipSummary": "Decided {{count}}, skipped {{skipped}}",
+        "supersededHint": "Replaced by a newer question on this item.",
+        "jumpToLatestQuestion": "Jump to latest question",
+        "viewOriginalPlan": "View details",
+        "hideOriginalPlan": "Hide details",
+        "readerClose": "Close reader",
+        "readerArchivedNotice": "Archived decision record (read-only)"
+      },
+      "decisionDock": {
+        "singleLabel": "Decision needed: {{summary}}",
+        "multiLabel": "Decision needed ({{current}}/{{total}}): {{summary}}",
+        "scrollToCardUp": "Scroll to card ↑",
+        "scrollToCardDown": "Scroll to card ↓",
+        "previousCard": "Previous pending decision",
+        "nextCard": "Next pending decision"
       }
     },
     "tab": {
@@ -34212,7 +34246,12 @@
         "pick": "Assignee: {{name}}",
         "paused": "Paused"
       },
-      "commentTextLimit": "A comment takes up to {{max}} characters. Shorten it and try again."
+      "commentTextLimit": "A comment takes up to {{max}} characters. Shorten it and try again.",
+      "decision": {
+        "sidebarJumpHint": "Jump to chat",
+        "viewInChatBanner": "Decisions are handled inline in the conversation so you can read the full context.",
+        "jumpToChatAction": "Jump to chat to decide"
+      }
     },
     "search": {
       "open": "Search bots",
@@ -35630,7 +35669,9 @@
     "clearSearch": "Clear search",
     "filterByStatusActive": "Filter: {{status}}",
     "rowCount_one": "{{count}} item",
-    "rowCount_other": "{{count}} items"
+    "rowCount_other": "{{count}} items",
+    "jumpToDecisionChat": "Jump to chat",
+    "jumpToDecisionChatHint": "Jump to decision card in chat"
   },
   "orchestration": {
     "progressNote": {

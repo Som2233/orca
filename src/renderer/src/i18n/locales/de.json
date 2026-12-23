@@ -25430,10 +25430,6 @@
         "sendAgain": "Erneut senden",
         "notHeld": "Konnte nicht erneut gesendet werden"
       },
-      "needsYou": {
-        "tag": "Braucht dich",
-        "answered": "Beantwortet"
-      },
       "botFold": {
         "count": "{{count}} Updates",
         "memoryUpdated": "Speicher aktualisiert",

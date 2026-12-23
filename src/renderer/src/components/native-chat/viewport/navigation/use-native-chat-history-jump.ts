@@ -1,17 +1,19 @@
 // Page until the target renders, checking committed state after each page; stop on no progress, omission, page bound or aborted navigation.
 
 import { useCallback, useLayoutEffect, useReducer, useRef, useState } from 'react'
+import type { BotDecisionCardTarget } from '@/lib/agent-session/open/bot-link-item-target'
 import type { NativeChatRailItem } from '../rail/native-chat-message-rail-items'
 import type { NativeChatOlderPageResult } from '../history/native-chat-pagination'
 
 /** Bound runaway paging beyond any expected session size. */
 export const NATIVE_CHAT_HISTORY_JUMP_MAX_PAGES = 1000
 
-/** A rail pick, or the subagent a view shows, whose spawn may sit in older history. */
+/** A rail pick, item link, decision card, or subagent whose target may sit in older history. */
 export type NativeChatHistoryJumpTarget =
   | { kind: 'rail'; id: string }
   /** `budget` counts down the older pages it may read, shared by every try; spent, it is `budget-exhausted`. */
   | { kind: 'item'; id: string; offset?: number; sequence?: number; budget?: { pages: number } }
+  | { kind: 'decision-card'; card: BotDecisionCardTarget }
   | { kind: 'subagent'; agentId: string }
 
 /** What the committed transcript can do for a target now; `failed` means a page could not load, `budget-exhausted` means the page limit stopped before proving absence. */
@@ -104,7 +106,10 @@ export function useNativeChatHistoryJump({
       signal: AbortSignal
     ): Promise<HistoryJumpResult> => {
       const budget = target.kind === 'item' ? target.budget : undefined
-      let retryAfterActivation = target.kind === 'subagent' || (target.kind === 'item' && !budget)
+      let retryAfterActivation =
+        target.kind === 'subagent' ||
+        target.kind === 'decision-card' ||
+        (target.kind === 'item' && !budget)
       let pages = 0
       for (;;) {
         if (signal.aborted) {
@@ -114,8 +119,11 @@ export function useNativeChatHistoryJump({
         if (next === 'landed') {
           return 'landed'
         }
-        // A linked message may be newer than the warm tail, even when older history is exhausted.
-        if (target.kind === 'item' && !budget && committedRef.current.readCurrent === false) {
+        // A linked message or decision card may be newer than the warm tail, even when older history is exhausted.
+        if (
+          ((target.kind === 'item' && !budget) || target.kind === 'decision-card') &&
+          committedRef.current.readCurrent === false
+        ) {
           await nextCommit(signal, false)
           continue
         }

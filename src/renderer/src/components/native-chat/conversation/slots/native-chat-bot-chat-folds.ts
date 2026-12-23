@@ -44,7 +44,7 @@ function failedWorker(
 export function nativeChatSlotIsBotUpdate(
   slot: NativeChatTranscriptSlot,
   workers: readonly OrchestrationSessionWorker[],
-  resolvedAskMessageIds?: ReadonlySet<string>
+  _resolvedAskMessageIds?: ReadonlySet<string>
 ): slot is NativeChatMessageSlot {
   if (
     slot.kind !== 'message' ||
@@ -63,10 +63,7 @@ export function nativeChatSlotIsBotUpdate(
   }
   const { message } = slot
   const kind = nativeChatBotChatRowKind(message)
-  return (
-    (kind === 'update' || (kind === 'ask' && resolvedAskMessageIds?.has(message.id) === true)) &&
-    !failedWorker(message, workers)
-  )
+  return kind === 'update' && !failedWorker(message, workers)
 }
 
 /** The oldest row a member stands for: itself, or the earliest row the Dispatch merge folded into it. */
@@ -124,9 +121,6 @@ export function nativeChatGroupedSlots(
     }
     const needsYou = nativeChatBotNoteAskedItems(slot.message.botItemNote)
     if (!needsYou.length) {
-      return slot
-    }
-    if (input.botChat && input.resolvedAskMessageIds?.has(slot.message.id)) {
       return slot
     }
     const next = { ...slot, needsYou }

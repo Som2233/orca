@@ -25433,10 +25433,6 @@
         "sendAgain": "Yeniden gönder",
         "notHeld": "Yeniden gönderilemedi"
       },
-      "needsYou": {
-        "tag": "Sizden işlem bekliyor",
-        "answered": "Yanıtlandı"
-      },
       "botFold": {
         "count": "{{count}} güncelleme",
         "memoryUpdated": "Bellek güncellendi",

@@ -492,7 +492,7 @@ it('estimates folded updates, handoffs, and clamped Needs you rows as one line d
   expect(slots[4]!.estimatedHeight).toBe(28)
 })
 
-it('folds botContext, tidyUp, agent status notes, and resolved asks into one unbroken update fold while leaving open asks standalone', () => {
+it('folds botContext, tidyUp, and agent status notes while keeping both open and resolved asks standalone in place', () => {
   const contextNotice = row('ctx-1', 'system', 'Updated soul applied', {
     blocks: [
       {
@@ -534,13 +534,17 @@ it('folds botContext, tidyUp, agent status notes, and resolved asks into one unb
   ]
   const resolved = new Set(['ask-resolved', 'ask-legacy-resolved'])
   expect(shape(slotsOf(messages, { resolvedAskMessageIds: resolved }))).toEqual([
-    'fold:m1,status-1,ask-resolved,ctx-1,tidy-1,ask-legacy-resolved,m2',
+    'fold:m1,status-1',
+    'needs-you:item-7',
+    'fold:ctx-1,tidy-1',
+    'needs-you:item-7',
+    'm2',
     'needs-you:item-7',
     'm3'
   ])
 })
 
-it('renders pre-change transcripts cleanly: restores agent status moves, keeps legacy asks working, and hides owner/teammate notes', () => {
+it('renders pre-change transcripts cleanly: restores agent status moves, keeps legacy asks in place, and hides owner/teammate notes', () => {
   const legacyOwnerMove = note('legacy-owner-move', {
     noteId: 'm-old-1',
     by: 'owner',
@@ -571,10 +575,10 @@ it('renders pre-change transcripts cleanly: restores agent status moves, keeps l
     'fold:legacy-bot-made,worker-1',
     'needs-you:item-7'
   ])
-  // Once live status confirms legacy ask moved on, it folds into the same update group.
+  // Even after live status confirms legacy ask moved on, archived decision cards remain in place.
   expect(
     shape(slotsOf(messages, { resolvedAskMessageIds: new Set(['legacy-ask-no-id']) }))
-  ).toEqual(['you', 'fold:legacy-bot-made,worker-1,legacy-ask-no-id'])
+  ).toEqual(['you', 'fold:legacy-bot-made,worker-1', 'needs-you:item-7'])
 })
 
 const waitRun = (runId: string): AutomationRunMessage => ({

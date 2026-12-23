@@ -1,8 +1,7 @@
 // @vitest-environment happy-dom
-import { act, cleanup, fireEvent, render } from '@testing-library/react'
+import { act, cleanup, render } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
-import { openBotItem } from '@/components/bots/items/bot-item-open'
 import { emitBotsChangedWindowEvent } from '@/lib/bots-changed-window-event'
 import type { BotItem, BotItemStatus } from '../../../../../shared/bots/bot-items'
 import type { botItemsNoticeParts } from '../../../../../shared/bots/bot-items-notice-parts'
@@ -113,10 +112,8 @@ async function landHeldRead(): Promise<void> {
   await settle()
 }
 
-it('switches from plain Needs you (always-visible arrow) to muted Answered (hover-only arrow) once answered, never showing live item status', async () => {
+it('switches from active Decision needed card to compact archived card once resolved, never showing live item status', async () => {
   const uid = newItemUid()
-  const openMock = vi.mocked(openBotItem)
-  openMock.mockClear()
   const { container, queryByText } = render(
     <NativeChatBotNeedsYouCards
       items={[{ uid, questionId: 'e4', question: 'Ship it?' }]}
@@ -125,42 +122,25 @@ it('switches from plain Needs you (always-visible arrow) to muted Answered (hove
     { wrapper: TooltipProvider }
   )
   await settle()
-  expect(queryByText('Needs you')).not.toBeNull()
-  expect(queryByText('Open')).toBeNull()
-  const waitingRow = container.querySelector<HTMLButtonElement>('[data-bot-needs-you]')
-  expect(waitingRow?.tagName).toBe('BUTTON')
-  expect(waitingRow?.getAttribute('data-bot-needs-you-state')).toBe('waiting')
-  expect(
-    waitingRow
-      ?.querySelector('[data-timeline-right-slot="open"]')
-      ?.getAttribute('data-reveal-on-hover')
-  ).toBe('false')
-  fireEvent.click(waitingRow!)
-  expect(openMock).toHaveBeenCalledWith(BOT, uid, 'bot-1')
+  expect(queryByText('Decision needed')).not.toBeNull()
+  const waitingCard = container.querySelector<HTMLElement>('[data-bot-needs-you]')
+  expect(waitingCard?.getAttribute('data-bot-needs-you-state')).toBe('waiting')
 
   host.status = 'working'
   host.waitingAsk = undefined
   itemsNotice(['another-item'])
   await settle()
   expect(readsOf(uid)).toHaveLength(1)
-  expect(queryByText('Needs you')).not.toBeNull()
+  expect(queryByText('Decision needed')).not.toBeNull()
 
   itemsNotice([uid])
   await settle()
-  expect(queryByText('Needs you')).toBeNull()
-  expect(queryByText('Answered')).not.toBeNull()
+  expect(queryByText('Decision needed')).toBeNull()
+  expect(queryByText('No longer needed')).not.toBeNull()
   expect(queryByText('In progress')).toBeNull()
   expect(container.textContent).toContain('Ship it?')
-  const resolvedRow = container.querySelector<HTMLButtonElement>('[data-bot-needs-you]')
-  expect(resolvedRow?.tagName).toBe('BUTTON')
-  expect(resolvedRow?.getAttribute('data-bot-needs-you-state')).toBe('resolved')
-  expect(
-    resolvedRow
-      ?.querySelector('[data-timeline-right-slot="open"]')
-      ?.getAttribute('data-reveal-on-hover')
-  ).toBe('true')
-  fireEvent.click(resolvedRow!)
-  expect(openMock).toHaveBeenCalledTimes(2)
+  const resolvedCard = container.querySelector<HTMLElement>('[data-bot-needs-you]')
+  expect(resolvedCard?.getAttribute('data-bot-needs-you-state')).toBe('resolved')
 })
 
 it('follows the ask, not the status: a partly answered ask still waits, an older one asked again does not', async () => {
@@ -172,9 +152,9 @@ it('follows the ask, not the status: a partly answered ask still waits, an older
     { wrapper: TooltipProvider }
   )
   // The Items tab's list read names no waiting ask, so the row waits for the host's own read.
-  expect(queryByText('Answered')).toBeNull()
+  expect(queryByText('No longer needed')).toBeNull()
   await settle()
-  expect(queryByText('Needs you')).not.toBeNull()
+  expect(queryByText('Decision needed')).not.toBeNull()
 
   host.status = 'needs_you'
   host.waitingAsk = 'e9'
@@ -188,13 +168,7 @@ it('follows the ask, not the status: a partly answered ask still waits, an older
   await settle()
   const [older, newer] = container.querySelectorAll('[data-bot-needs-you]')
   expect(older?.getAttribute('data-bot-needs-you-state')).toBe('resolved')
-  expect(
-    older?.querySelector('[data-timeline-right-slot="open"]')?.getAttribute('data-reveal-on-hover')
-  ).toBe('true')
   expect(newer?.getAttribute('data-bot-needs-you-state')).toBe('waiting')
-  expect(
-    newer?.querySelector('[data-timeline-right-slot="open"]')?.getAttribute('data-reveal-on-hover')
-  ).toBe('false')
 })
 
 it('decides by the status for a row whose note names no ask', async () => {
@@ -205,13 +179,13 @@ it('decides by the status for a row whose note names no ask', async () => {
     { wrapper: TooltipProvider }
   )
   await settle()
-  expect(queryByText('Needs you')).not.toBeNull()
+  expect(queryByText('Decision needed')).not.toBeNull()
 
   host.status = 'working'
   itemsNotice([uid])
   await settle()
-  expect(queryByText('Needs you')).toBeNull()
-  expect(queryByText('Answered')).not.toBeNull()
+  expect(queryByText('Decision needed')).toBeNull()
+  expect(queryByText('No longer needed')).not.toBeNull()
   expect(queryByText('In progress')).toBeNull()
 })
 
@@ -234,15 +208,15 @@ it('lands the newest read last: a notice during a read waits for it, then reads 
 
   // The read from before the answer lands first, then the one notice read after it.
   await landHeldRead()
-  expect(queryByText('Needs you')).not.toBeNull()
+  expect(queryByText('Decision needed')).not.toBeNull()
   expect(readsOf(uid)).toEqual([{ newest: true }, { after: 'e11' }])
   await landHeldRead()
-  expect(queryByText('Needs you')).toBeNull()
-  expect(queryByText('Answered')).not.toBeNull()
+  expect(queryByText('Decision needed')).toBeNull()
+  expect(queryByText('No longer needed')).not.toBeNull()
   expect(readsOf(uid)).toHaveLength(2)
 })
 
-it('paints an answered ask from the last read when its row mounts again', async () => {
+it('paints a resolved ask from the last read when its card mounts again', async () => {
   const uid = newItemUid()
   const items = [{ uid, questionId: 'e4', question: 'Ship it?' }]
   host.status = 'working'
@@ -251,15 +225,15 @@ it('paints an answered ask from the last read when its row mounts again', async 
     wrapper: TooltipProvider
   })
   await settle()
-  expect(shown.queryByText('Answered')).not.toBeNull()
+  expect(shown.queryByText('No longer needed')).not.toBeNull()
   shown.unmount()
 
   host.held = []
   const { queryByText } = render(<NativeChatBotNeedsYouCards items={items} ownerBotId="bot-1" />, {
     wrapper: TooltipProvider
   })
-  expect(queryByText('Needs you')).toBeNull()
-  expect(queryByText('Answered')).not.toBeNull()
+  expect(queryByText('Decision needed')).toBeNull()
+  expect(queryByText('No longer needed')).not.toBeNull()
   // It still reads again, for any change while no row showed it, and only what came after.
   expect(readsOf(uid)).toEqual([{ newest: true }, { after: 'e11' }])
 })
@@ -483,7 +457,7 @@ it('does not resolve a newer ask from an older cached read, keeps it open on fai
     await settle()
     expect(resolvedIds?.has('ask-e4')).toBe(true)
     expect(resolvedIds?.has('ask-e20')).toBe(false)
-    expect(queryByText('Needs you')).not.toBeNull()
+    expect(queryByText('Decision needed')).not.toBeNull()
 
     // Once a read including e20 lands with an answer (e21), e20 resolves.
     host.byUid[uid] = { status: 'working', waitingAsk: undefined, lastEventId: 'e21' }
@@ -538,7 +512,7 @@ it('unfolds a folded legacy ask when its item returns to needs_you on a named no
   // Only the mounted legacy ask was read; once answered it folds and unmounts its card.
   expect(host.reads.map((read) => read.uid)).toEqual([uid])
   expect(resolvedIds?.has('legacy-1')).toBe(true)
-  expect(queryByText('Needs you')).toBeNull()
+  expect(queryByText('Decision needed')).toBeNull()
 
   // Named notice while still resolved keeps it folded without reading untouched historical asks.
   host.reads = []
@@ -555,7 +529,7 @@ it('unfolds a folded legacy ask when its item returns to needs_you on a named no
   await settle()
   expect(host.reads.map((read) => read.uid)).toEqual([uid])
   expect(resolvedIds?.has('legacy-1') ?? false).toBe(false)
-  expect(queryByText('Needs you')).not.toBeNull()
+  expect(queryByText('Decision needed')).not.toBeNull()
 })
 
 it('re-folds an offscreen legacy ask when answered after an offscreen unfold on named notices without reading untouched asks', async () => {

@@ -12,6 +12,8 @@ import { botNeedsYouCount } from '../../../../shared/bots/bot-now'
 import { botActivityRowTitle } from './bot-activity-row-title'
 import { botConnectorTitleText } from './bot-connector-titles'
 import { pairedAskTitle } from './BotPairedAskNeedRow'
+import { useBotNeedsYouItems } from '@/components/activity/inbox/use-bot-needs-you-items'
+import { jumpToBotDecisionCard } from './items/decision-card-chat-target'
 import { useBotNow, type BotNeedView } from './use-bot-now'
 import { visibleWithOverflow } from '../../../../shared/list-overflow'
 
@@ -83,6 +85,9 @@ export function BotHoverNeedsYou({
   const t = useTranslate()
   const now = useBotNow(bot)
   const items = useListedBotItemsNeedingOwner(bot) ?? 0
+  const needsYouRead = useBotNeedsYouItems(items > 0 ? bot : null)
+  const latestDecisionItem =
+    needsYouRead.read?.items.find((item) => item.status === 'needs_you') ?? null
   const total = botNeedsYouCount(now.needsYou, items)
   if (total === 0) {
     return null
@@ -135,15 +140,27 @@ export function BotHoverNeedsYou({
         </div>
       ) : null}
       {items > 0 ? (
-        <div className="flex min-w-0 items-center gap-1.5 text-xs leading-4">
-          <Inbox className={cn(GLYPH, 'text-muted-foreground')} />
-          <span className="min-w-0 truncate text-foreground">
+        <button
+          type="button"
+          className="group/decision-hover -mx-1 flex min-w-0 cursor-pointer items-center gap-1.5 rounded-sm px-1 py-0.5 text-left text-xs leading-4 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+          onClick={(event) => {
+            event.stopPropagation()
+            if (latestDecisionItem) {
+              void jumpToBotDecisionCard(bot, latestDecisionItem)
+            } else {
+              onReview()
+            }
+          }}
+        >
+          <Inbox className={cn(GLYPH, 'text-agent-question')} />
+          <span className="min-w-0 flex-1 truncate text-foreground">
             {t('bots.hover.itemsNeedYou', '{{count}} items it flagged for you', {
               count: items,
               defaultValue_one: '{{count}} item it flagged for you'
             })}
           </span>
-        </div>
+          <ArrowRight className="size-3 shrink-0 text-muted-foreground group-hover/decision-hover:text-foreground" />
+        </button>
       ) : null}
     </div>
   )

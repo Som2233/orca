@@ -94,6 +94,16 @@ export async function writeResult(
       outcome.eventId,
       item!.links
     )
+    if (
+      record.status === 'needs_you' &&
+      item!.chat.kind === 'automation' &&
+      writer.bot.chatSessionId &&
+      writer.bot.chatSessionId !== writer.sessionId &&
+      writer.bot.chatSessionId !== writer.actor.chatId &&
+      writer.source.kind === 'automation'
+    ) {
+      await noteBotItemWrite(store, writer.bot.chatSessionId, record, outcome.eventId, item!.links)
+    }
     const owner = runtime.bots.list().find((bot) => bot.id === record.ownerBotId)
     notifyBotItemQuestion(
       runtimeBotOwnerNotice(runtime),

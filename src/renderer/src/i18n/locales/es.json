@@ -24654,10 +24654,6 @@
         "sendAgain": "Volver a enviar",
         "notHeld": "No se pudo volver a enviar"
       },
-      "needsYou": {
-        "tag": "Te necesita",
-        "answered": "Respondida"
-      },
       "botFold": {
         "count": "{{count}} actualizaciones",
         "memoryUpdated": "Memoria actualizada",

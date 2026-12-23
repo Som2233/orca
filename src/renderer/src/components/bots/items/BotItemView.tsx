@@ -34,7 +34,7 @@ import { NativeChatLinkPeekProvider } from '../../native-chat/links/previews/nat
 import { BotItemActivityList } from './BotItemActivityList'
 import { useBotItemStatusNotes } from './BotItemStatusNoteDialog'
 import { BotItemClampedText } from './BotItemClampedText'
-import { BotItemCommentBox, type BotItemCommentBoxHandle } from './BotItemCommentBox'
+import type { BotItemCommentBoxHandle } from './BotItemCommentBox'
 import { NativeChatSelectionQuote } from '../../native-chat/selection-quotes/NativeChatSelectionQuote'
 import {
   useBotItemQuestionReveal,
@@ -57,6 +57,7 @@ import {
   useFollowReassignedItem
 } from './BotItemAssigneeMenu'
 import { BotItemChatLink } from './BotItemChatLink'
+import { BotItemDecisionOrFooter } from './BotSidebarDecisionPromptRow'
 import { botItemChatTarget } from './bot-item-chat-target'
 import { useBotItemLinkHost } from './bot-item-link-opened'
 import { BOT_ITEM_GUTTER as GUTTER } from './bot-item-gutter'
@@ -254,9 +255,10 @@ export function BotItemBody({
   // `waitingLine`: the question the comment box names, until a reply is on its way.
   const { steps, sent, quick, fromBox, answerNone, answerWaiting, waitingLine, replyMark } =
     useBotItemQuestionSteps(viewBot, item, view.events, sendLatest, pending.shown, view.eventsRead)
+  const hideReply = deleted || item.status === 'needs_you'
   const quickReplies = useMemo(
     () =>
-      deleted
+      hideReply
         ? undefined
         : {
             send: quick,
@@ -278,7 +280,7 @@ export function BotItemBody({
             // The bot the steps and sends key by, not the card's owning bot, for a reassigned item.
             otherDraftsScope: (askId: string) => botItemOtherDraftsScope(viewBot, item.uid, askId)
           },
-    [deleted, comment, quick, answerNone, answerWaiting, steps, sent, viewBot, item.uid]
+    [hideReply, comment, quick, answerNone, answerWaiting, steps, sent, viewBot, item.uid]
   )
   const headerRef = useScrollToInitialBotItemQuestion(
     scrollRef,
@@ -400,23 +402,21 @@ export function BotItemBody({
               onClose={links.closeLinkActions}
               onOpenSettings={links.onOpenSettings}
             />
-            <NativeChatSelectionQuote rootRef={pane} composerRef={comment} enabled={!deleted} />
-            {deleted ? (
-              nav && <BotItemNavRow nav={nav} />
-            ) : (
-              <BotItemCommentBox
-                ref={comment}
-                bot={viewBot}
-                item={item}
-                attachTo={attachTo}
-                nav={nav}
-                question={waitingOn}
-                replyMark={replyMark}
-                onShowQuestion={questionReveal.show}
-                onHeld={questionReveal.held}
-                onSend={fromBox}
-              />
-            )}
+            <NativeChatSelectionQuote rootRef={pane} composerRef={comment} enabled={!hideReply} />
+            <BotItemDecisionOrFooter
+              deleted={deleted}
+              ownerBot={bot}
+              ref={comment}
+              bot={viewBot}
+              item={item}
+              attachTo={attachTo}
+              nav={nav}
+              question={waitingOn}
+              replyMark={replyMark}
+              onShowQuestion={questionReveal.show}
+              onHeld={questionReveal.held}
+              onSend={fromBox}
+            />
           </NativeChatPaneFileDropSurface>
         </NativeChatTextAttachmentScope>
       </NativeChatMarkdownImageOwnerContext>

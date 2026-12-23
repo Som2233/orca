@@ -24343,10 +24343,6 @@
         "sendAgain": "再送信",
         "notHeld": "再送信できませんでした"
       },
-      "needsYou": {
-        "tag": "要確認",
-        "answered": "回答済み"
-      },
       "botFold": {
         "count": "{{count}} 件の更新",
         "memoryUpdated": "メモリを更新しました",
