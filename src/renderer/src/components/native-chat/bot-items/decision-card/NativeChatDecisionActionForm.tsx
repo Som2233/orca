@@ -19,6 +19,7 @@ import {
   stepAnswerPreview,
   useDecisionCardDraft
 } from './use-decision-card-draft'
+import { NativeChatDecisionStepProgress } from './NativeChatDecisionStepProgress'
 
 function isEditableElement(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) {
@@ -46,6 +47,7 @@ export function NativeChatDecisionActionForm({
   decisions,
   draftKey,
   keyboardShortcutActive,
+  cardFocused = false,
   onSubmitted
 }: {
   bot: BotRef | null
@@ -55,6 +57,8 @@ export function NativeChatDecisionActionForm({
   draftKey: string
   /** True only while pointer hovers this card or focus lives inside it; prevents stealing composer digits. */
   keyboardShortcutActive: boolean
+  /** True while keyboard focus lives inside this card/dialog; takes priority over another hovered card. */
+  cardFocused?: boolean
   onSubmitted?: () => void
 }): React.JSX.Element {
   const t = useTranslate()
@@ -92,6 +96,14 @@ export function NativeChatDecisionActionForm({
       if (isEditableElement(event.target) || isEditableElement(document.activeElement)) {
         return
       }
+      // If another active decision card holds keyboard focus, only that focused card handles 1..N.
+      const focusedCard =
+        document.activeElement instanceof HTMLElement
+          ? document.activeElement.closest<HTMLElement>('[data-decision-card-status="active"]')
+          : null
+      if (focusedCard && !cardFocused) {
+        return
+      }
       if (!/^[1-9]$/.test(event.key)) {
         return
       }
@@ -105,7 +117,14 @@ export function NativeChatDecisionActionForm({
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [activeDecision, activeStep, draft.submitting, keyboardShortcutActive, toggleOption])
+  }, [
+    activeDecision,
+    activeStep,
+    cardFocused,
+    draft.submitting,
+    keyboardShortcutActive,
+    toggleOption
+  ])
 
   const submit = useCallback(async () => {
     if (!bot || draft.submitting || !payload.canSubmit) {
@@ -152,9 +171,13 @@ export function NativeChatDecisionActionForm({
     setSubmitting
   ])
 
+  const isMultiStep = totalSteps > 1
+  const isLastStep = !isMultiStep || activeStep >= totalSteps - 1
+  const canConfirm = payload.canSubmit && (isLastStep || payload.allStepsResolved)
+
   const canAdvanceStep =
-    totalSteps > 1 &&
-    activeStep < totalSteps - 1 &&
+    isMultiStep &&
+    !isLastStep &&
     Boolean(
       activeDecision &&
       (stepAnswerPreview(activeDecision, draft, activeStep) !== null ||
@@ -169,7 +192,7 @@ export function NativeChatDecisionActionForm({
       event.preventDefault()
       if (canAdvanceStep) {
         setActiveStep(activeStep + 1)
-      } else if (payload.canSubmit) {
+      } else if (canConfirm) {
         void submit()
       }
     }
@@ -178,55 +201,12 @@ export function NativeChatDecisionActionForm({
   return (
     <div className="flex flex-col gap-3">
       {totalSteps > 1 ? (
-        <div className="flex flex-col gap-1.5">
-          <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-            <span className="font-medium text-chat-foreground">
-              {t(
-                'components.native-chat.decisionCard.stepProgress',
-                'Question {{current}} of {{total}}',
-                {
-                  current: activeStep + 1,
-                  total: totalSteps
-                }
-              )}
-            </span>
-          </div>
-          <div className="flex flex-col gap-1">
-            {decisions.map((decision, index) => {
-              if (index === activeStep) {
-                return null
-              }
-              const preview = stepAnswerPreview(decision, draft, index)
-              const isSkipped = draft.skipped.includes(index)
-              if (!preview && !isSkipped) {
-                return null
-              }
-              return (
-                <div
-                  key={decision.question}
-                  className="flex items-center gap-2 rounded-lg border border-border bg-muted/50 px-2.5 py-1.5 text-xs"
-                >
-                  <span className="min-w-0 flex-1 truncate text-muted-foreground">
-                    <span className="font-medium text-chat-foreground">
-                      {botItemQuestionLine(decision.question)}
-                    </span>
-                    {preview
-                      ? ` · ${preview}`
-                      : ` · ${t('components.native-chat.question.skip', 'Skip')}`}
-                  </span>
-                  <button
-                    type="button"
-                    disabled={draft.submitting}
-                    onClick={() => setActiveStep(index)}
-                    className="shrink-0 rounded-sm text-xs font-medium text-chat-foreground underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    {t('bots.items.ask.change', 'Change')}
-                  </button>
-                </div>
-              )
-            })}
-          </div>
-        </div>
+        <NativeChatDecisionStepProgress
+          decisions={decisions}
+          draft={draft}
+          activeStep={activeStep}
+          onSelectStep={setActiveStep}
+        />
       ) : null}
 
       {activeDecision ? (
@@ -345,7 +325,7 @@ export function NativeChatDecisionActionForm({
       ) : null}
 
       <div className="flex flex-wrap items-center justify-end gap-2 [&_button:focus-visible]:ring-2 [&_button:focus-visible]:ring-ring @max-[420px]/card:flex-col @max-[420px]/card:items-stretch">
-        {totalSteps > 1 ? (
+        {isMultiStep ? (
           <Button
             type="button"
             variant="ghost"
@@ -356,10 +336,10 @@ export function NativeChatDecisionActionForm({
             {t('components.native-chat.question.skip', 'Skip')}
           </Button>
         ) : null}
-        {totalSteps > 1 && activeStep < totalSteps - 1 ? (
+        {isMultiStep && !isLastStep ? (
           <Button
             type="button"
-            variant="secondary"
+            variant={canConfirm ? 'secondary' : 'default'}
             size="sm"
             disabled={draft.submitting || !canAdvanceStep}
             onClick={() => setActiveStep(activeStep + 1)}
@@ -367,21 +347,23 @@ export function NativeChatDecisionActionForm({
             {t('components.native-chat.question.next', 'Next')}
           </Button>
         ) : null}
-        <Button
-          type="button"
-          size="sm"
-          disabled={!bot || draft.submitting || !payload.canSubmit}
-          onClick={() => void submit()}
-        >
-          {draft.submitting ? (
-            <>
-              <Loader2 className="size-3.5 animate-spin" aria-hidden />
-              {t('components.native-chat.decisionCard.submittingDecision', 'Submitting…')}
-            </>
-          ) : (
-            t('components.native-chat.decisionCard.submitDecision', 'Confirm decision')
-          )}
-        </Button>
+        {isLastStep || payload.allStepsResolved ? (
+          <Button
+            type="button"
+            size="sm"
+            disabled={!bot || draft.submitting || !canConfirm}
+            onClick={() => void submit()}
+          >
+            {draft.submitting ? (
+              <>
+                <Loader2 className="size-3.5 animate-spin" aria-hidden />
+                {t('components.native-chat.decisionCard.submittingDecision', 'Submitting…')}
+              </>
+            ) : (
+              t('components.native-chat.decisionCard.submitDecision', 'Confirm decision')
+            )}
+          </Button>
+        ) : null}
       </div>
     </div>
   )

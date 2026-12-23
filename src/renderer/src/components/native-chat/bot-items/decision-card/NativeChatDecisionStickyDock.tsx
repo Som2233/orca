@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ChevronDown, ChevronUp } from 'lucide-react'
 import type { VirtualItem } from '@tanstack/react-virtual'
 import { Button } from '@/components/ui/button'
 import { useTranslate } from '@/i18n/use-translate'
+import { recomputeOn } from '@/lib/recompute-on'
 import { useBotNeedsYouItems } from '@/components/activity/inbox/use-bot-needs-you-items'
 import { resolveDecisionCardChatTarget } from '@/components/bots/items/decision-card-chat-target'
 import type { BotDecisionCardTarget } from '@/lib/agent-session/open/bot-link-item-target'
@@ -18,94 +19,21 @@ import {
   subscribeAllDecisionCardDrafts
 } from './use-decision-card-draft'
 
-const VIEWPORT_MARGIN_PX = 24
+import {
+  computeOffscreenDecisionCards,
+  cycleStickyDockIndex,
+  sameOffscreenCards,
+  type OffscreenDecisionCard,
+  type StickyDockCandidate
+} from './decision-sticky-dock-model'
 
-export type StickyDockCandidate = {
-  itemUid: string
-  questionId: string | null
-  summary: string
-  slotIndex: number | null
-  lastActivityAt: number
-}
-
-export type OffscreenDecisionCard = StickyDockCandidate & {
-  direction: 'up' | 'down'
-}
-
-export type StickyDockViewportSample = {
-  scrollTop: number
-  clientHeight: number
-  virtualItems: readonly Pick<VirtualItem, 'index' | 'start' | 'end'>[]
-  unanchoredRects?: ReadonlyMap<string, { top: number; bottom: number }>
-  viewportRect?: { top: number; bottom: number } | null
-}
-
-/** Pure visibility & direction calculation for offscreen active decision cards. */
-export function computeOffscreenDecisionCards(
-  candidates: readonly StickyDockCandidate[],
-  sample: StickyDockViewportSample
-): OffscreenDecisionCard[] {
-  const { scrollTop, clientHeight, virtualItems, unanchoredRects, viewportRect } = sample
-  const visibleTop = scrollTop + VIEWPORT_MARGIN_PX
-  const visibleBottom = scrollTop + clientHeight - VIEWPORT_MARGIN_PX
-  const firstVirtualIndex = virtualItems[0]?.index ?? Number.POSITIVE_INFINITY
-  const lastVirtualIndex = virtualItems.at(-1)?.index ?? -1
-
-  const offscreen: OffscreenDecisionCard[] = []
-  for (const candidate of candidates) {
-    if (candidate.slotIndex !== null) {
-      const virtual = virtualItems.find((item) => item.index === candidate.slotIndex)
-      if (virtual) {
-        if (virtual.end > visibleTop && virtual.start < visibleBottom) {
-          continue
-        }
-        offscreen.push({
-          ...candidate,
-          direction: virtual.end <= visibleTop ? 'up' : 'down'
-        })
-      } else {
-        offscreen.push({
-          ...candidate,
-          direction:
-            candidate.slotIndex < firstVirtualIndex
-              ? 'up'
-              : candidate.slotIndex > lastVirtualIndex
-                ? 'down'
-                : 'up'
-        })
-      }
-      continue
-    }
-
-    const rect = unanchoredRects?.get(candidate.itemUid)
-    if (rect && viewportRect) {
-      if (
-        rect.bottom > viewportRect.top + VIEWPORT_MARGIN_PX &&
-        rect.top < viewportRect.bottom - VIEWPORT_MARGIN_PX
-      ) {
-        continue
-      }
-      offscreen.push({
-        ...candidate,
-        direction: rect.bottom <= viewportRect.top + VIEWPORT_MARGIN_PX ? 'up' : 'down'
-      })
-      continue
-    }
-
-    // Not in loaded slots and not mounted as unanchored yet (lives in older unloaded history).
-    offscreen.push({ ...candidate, direction: 'up' })
-  }
-
-  return offscreen.sort((a, b) => a.lastActivityAt - b.lastActivityAt)
-}
-
-/** Cycles the active index cleanly across `total` cards. */
-export function cycleStickyDockIndex(current: number, delta: -1 | 1, total: number): number {
-  if (total <= 1) {
-    return 0
-  }
-  return (current + delta + total) % total
-}
+export {
+  computeOffscreenDecisionCards,
+  cycleStickyDockIndex,
+  type OffscreenDecisionCard,
+  type StickyDockCandidate,
+  type StickyDockViewportSample
+} from './decision-sticky-dock-model'
 
 function useLiveReadVersion(): number {
   const [version, setVersion] = useState(0)
@@ -199,8 +127,22 @@ function StickyDockBar({
             </Button>
           </>
         ) : null}
-        <Button type="button" variant="ghost" size="xs" onClick={() => onJump(active)}>
-          <span className="font-medium text-agent-question-text">{scrollLabel}</span>
+        <Button
+          type="button"
+          variant="ghost"
+          size="xs"
+          aria-label={scrollLabel}
+          onClick={() => onJump(active)}
+        >
+          <span className="font-medium text-agent-question-text @max-[380px]/composer-tray-stack:hidden">
+            {scrollLabel}
+          </span>
+          <span
+            aria-hidden
+            className="hidden font-medium text-agent-question-text @max-[380px]/composer-tray-stack:inline"
+          >
+            {active.direction === 'down' ? '↓' : '↑'}
+          </span>
         </Button>
       </div>
     </div>
@@ -227,130 +169,124 @@ export function NativeChatDecisionStickyDock({
   const traySlot = useNativeChatComposerDecisionDockSlot()
   const needsYou = useBotNeedsYouItems(bot)
   const liveVersion = useLiveReadVersion()
-  const [scrollTick, setScrollTick] = useState(0)
+  const [offscreenCards, setOffscreenCards] = useState<OffscreenDecisionCard[]>([])
   const [cursorIndex, setCursorIndex] = useState<number | null>(null)
 
-  // Listen to scroll and viewport resize only when this chat is a bot chat.
-  useEffect(() => {
+  // Collect all active pending decision cards in this conversation (slotted + unanchored/unloaded).
+  const candidates = useMemo<StickyDockCandidate[]>(
+    () =>
+      recomputeOn([liveVersion], () => {
+        if (!bot || !sessionId) {
+          return []
+        }
+        const byUid = new Map<string, StickyDockCandidate>()
+        const needsYouItemsByUid = new Map(
+          (needsYou.read?.items ?? []).map((item) => [item.uid, item] as const)
+        )
+
+        slots.forEach((slot, slotIndex) => {
+          if (slot.kind !== 'message' || !slot.needsYou?.length) {
+            return
+          }
+          const ownerBotId = slot.message.botItemNote?.owner?.botId ?? bot.id
+          const itemBot = { hostId: bot.hostId, id: ownerBotId }
+          for (const asked of slot.needsYou) {
+            if (isDecisionCardSubmittingByUid(asked.uid)) {
+              continue
+            }
+            const live =
+              getLiveItem(liveItemKey(itemBot, asked.uid)) ?? needsYouItemsByUid.get(asked.uid)
+            if (!live) {
+              continue
+            }
+            if (!isBotAskedItemWaiting(asked, live)) {
+              continue
+            }
+            const summary =
+              live.question?.gist ||
+              botItemQuestionLine(live.question?.text || asked.question) ||
+              live.title
+            byUid.set(asked.uid, {
+              itemUid: asked.uid,
+              questionId: asked.questionId ?? live.waitingAsk ?? live.question?.eventId ?? null,
+              summary,
+              slotIndex,
+              lastActivityAt: live.lastActivityAt
+            })
+          }
+        })
+
+        for (const item of needsYou.read?.items ?? []) {
+          if (item.status !== 'needs_you' || byUid.has(item.uid)) {
+            continue
+          }
+          if (isDecisionCardSubmittingByUid(item.uid)) {
+            continue
+          }
+          const target = resolveDecisionCardChatTarget(bot, item)
+          if (target.sessionId !== sessionId) {
+            continue
+          }
+          const summary =
+            item.question?.gist ||
+            (item.question?.text ? botItemQuestionLine(item.question.text) : '') ||
+            item.title
+          byUid.set(item.uid, {
+            itemUid: item.uid,
+            questionId: item.waitingAsk ?? item.question?.eventId ?? null,
+            summary,
+            slotIndex: null,
+            lastActivityAt: item.lastActivityAt
+          })
+        }
+
+        return [...byUid.values()]
+      }),
+    [bot, liveVersion, needsYou.read?.items, sessionId, slots]
+  )
+
+  // Compute offscreen decision cards from scroll geometry inside an effect (never during render).
+  useLayoutEffect(() => {
     const root = scrollRef.current
-    if (!bot || !sessionId || !root) {
+    if (!bot || !sessionId || !root || candidates.length === 0) {
+      setOffscreenCards((prev) => (prev.length === 0 ? prev : []))
       return
     }
-    const bump = (): void => setScrollTick((n) => n + 1)
-    root.addEventListener('scroll', bump, { passive: true })
+    const update = (): void => {
+      const viewportRect = root.getBoundingClientRect()
+      const unanchoredRects = new Map<string, { top: number; bottom: number }>()
+      for (const candidate of candidates) {
+        if (candidate.slotIndex === null) {
+          const element = root.querySelector<HTMLElement>(
+            `[data-decision-card-unanchored-uid="${CSS.escape(candidate.itemUid)}"]`
+          )
+          if (element) {
+            const rect = element.getBoundingClientRect()
+            unanchoredRects.set(candidate.itemUid, { top: rect.top, bottom: rect.bottom })
+          }
+        }
+      }
+      const next = computeOffscreenDecisionCards(candidates, {
+        scrollTop: root.scrollTop,
+        clientHeight: root.clientHeight,
+        virtualItems,
+        unanchoredRects,
+        viewportRect: { top: viewportRect.top, bottom: viewportRect.bottom }
+      })
+      setOffscreenCards((prev) => (sameOffscreenCards(prev, next) ? prev : next))
+    }
+    update()
+    root.addEventListener('scroll', update, { passive: true })
     let observer: ResizeObserver | null = null
     if (typeof ResizeObserver !== 'undefined') {
-      observer = new ResizeObserver(bump)
+      observer = new ResizeObserver(update)
       observer.observe(root)
     }
     return () => {
-      root.removeEventListener('scroll', bump)
+      root.removeEventListener('scroll', update)
       observer?.disconnect()
     }
-  }, [bot, scrollRef, sessionId])
-
-  // Collect all active pending decision cards in this conversation (slotted + unanchored/unloaded).
-  const candidates = useMemo<StickyDockCandidate[]>(() => {
-    void liveVersion
-    if (!bot || !sessionId) {
-      return []
-    }
-    const byUid = new Map<string, StickyDockCandidate>()
-    const needsYouItemsByUid = new Map(
-      (needsYou.read?.items ?? []).map((item) => [item.uid, item] as const)
-    )
-
-    slots.forEach((slot, slotIndex) => {
-      if (slot.kind !== 'message' || !slot.needsYou?.length) {
-        return
-      }
-      const ownerBotId = slot.message.botItemNote?.owner?.botId ?? bot.id
-      const itemBot = { hostId: bot.hostId, id: ownerBotId }
-      for (const asked of slot.needsYou) {
-        if (isDecisionCardSubmittingByUid(asked.uid)) {
-          continue
-        }
-        const live =
-          getLiveItem(liveItemKey(itemBot, asked.uid)) ?? needsYouItemsByUid.get(asked.uid)
-        if (!live) {
-          continue
-        }
-        if (!isBotAskedItemWaiting(asked, live)) {
-          continue
-        }
-        const summary =
-          live.question?.gist ||
-          botItemQuestionLine(live.question?.text || asked.question) ||
-          live.title
-        byUid.set(asked.uid, {
-          itemUid: asked.uid,
-          questionId: asked.questionId ?? live.waitingAsk ?? live.question?.eventId ?? null,
-          summary,
-          slotIndex,
-          lastActivityAt: live.lastActivityAt
-        })
-      }
-    })
-
-    for (const item of needsYou.read?.items ?? []) {
-      if (item.status !== 'needs_you' || byUid.has(item.uid)) {
-        continue
-      }
-      if (isDecisionCardSubmittingByUid(item.uid)) {
-        continue
-      }
-      const target = resolveDecisionCardChatTarget(bot, item)
-      if (target.sessionId !== sessionId) {
-        continue
-      }
-      const summary =
-        item.question?.gist ||
-        (item.question?.text ? botItemQuestionLine(item.question.text) : '') ||
-        item.title
-      byUid.set(item.uid, {
-        itemUid: item.uid,
-        questionId: item.waitingAsk ?? item.question?.eventId ?? null,
-        summary,
-        slotIndex: null,
-        lastActivityAt: item.lastActivityAt
-      })
-    }
-
-    return [...byUid.values()]
-  }, [bot, liveVersion, needsYou.read?.items, sessionId, slots])
-
-  // Snapshot scroll metrics reactively when scrollTick / virtualItems / candidates change.
-  const subscribeEmpty = useCallback(() => () => {}, [])
-  const scrollMetrics = useSyncExternalStore(subscribeEmpty, () => scrollTick)
-  void scrollMetrics
-
-  const offscreenCards = useMemo(() => {
-    void scrollTick
-    const root = scrollRef.current
-    if (!root || candidates.length === 0) {
-      return []
-    }
-    const viewportRect = root.getBoundingClientRect()
-    const unanchoredRects = new Map<string, { top: number; bottom: number }>()
-    for (const candidate of candidates) {
-      if (candidate.slotIndex === null) {
-        const element = root.querySelector<HTMLElement>(
-          `[data-decision-card-unanchored-uid="${CSS.escape(candidate.itemUid)}"]`
-        )
-        if (element) {
-          const rect = element.getBoundingClientRect()
-          unanchoredRects.set(candidate.itemUid, { top: rect.top, bottom: rect.bottom })
-        }
-      }
-    }
-    return computeOffscreenDecisionCards(candidates, {
-      scrollTop: root.scrollTop,
-      clientHeight: root.clientHeight,
-      virtualItems,
-      unanchoredRects,
-      viewportRect: { top: viewportRect.top, bottom: viewportRect.bottom }
-    })
-  }, [candidates, scrollRef, scrollTick, virtualItems])
+  }, [bot, candidates, scrollRef, sessionId, virtualItems])
 
   const effectiveIndex =
     offscreenCards.length === 0

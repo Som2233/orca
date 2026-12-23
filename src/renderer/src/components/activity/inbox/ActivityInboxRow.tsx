@@ -256,7 +256,7 @@ export function ActivityInboxRow({
             ) : null}
             <span className="flex min-w-0 items-center gap-1.5 pt-0.5 text-[11px] text-muted-foreground">
               <span className="inline-flex shrink-0 items-center">{contextIcon}</span>
-              <span className="truncate">{context}</span>
+              <span className="min-w-0 flex-1 truncate">{context}</span>
             </span>
           </span>
         </span>

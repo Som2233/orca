@@ -10,6 +10,7 @@ import type { NativeChatMessage } from '../../../../../../shared/native-chat/nat
 import { buildNativeChatTranscriptSlots } from '../../conversation/slots/native-chat-transcript-slots'
 import { resolveDecisionCardChatTarget } from '@/components/bots/items/decision-card-chat-target'
 import {
+  collectAnchoredDecisions,
   collectAnchoredDecisionUids,
   deriveDecisionCardState,
   filterUnanchoredNeedsYouItems,
@@ -35,6 +36,10 @@ import { NativeChatDecisionCard } from './NativeChatDecisionCard'
 const mockState = vi.hoisted(
   (): {
     snapshot: { item: BotItem | null; events: BotItemEvent[]; earlierCursor: string | null }
+    snapshotsByUid: Record<
+      string,
+      { item: BotItem | null; events: BotItemEvent[]; earlierCursor: string | null }
+    >
     commentCalls: unknown[][]
   } => ({
     snapshot: {
@@ -42,6 +47,7 @@ const mockState = vi.hoisted(
       events: [],
       earlierCursor: null
     },
+    snapshotsByUid: {},
     commentCalls: []
   })
 )
@@ -50,7 +56,8 @@ vi.mock('../bot-item-live-read', async (importOriginal) => {
   const actual = await importOriginal<typeof BotItemLiveReadModule>()
   return {
     ...actual,
-    useBotItemLiveSnapshot: () => mockState.snapshot
+    useBotItemLiveSnapshot: (_bot: unknown, uid: string) =>
+      mockState.snapshotsByUid[uid] ?? mockState.snapshot
   }
 })
 
@@ -164,6 +171,7 @@ afterEach(() => {
   cleanup()
   resetDecisionCardDraftStore()
   mockState.snapshot = { item: null, events: [], earlierCursor: null }
+  mockState.snapshotsByUid = {}
   mockState.commentCalls = []
 })
 
@@ -302,6 +310,60 @@ describe('deriveDecisionCardState (5-state machine)', () => {
     expect(canceled.itemStatus).toBe('canceled')
     expect(canceled.closeNote).toBe('No longer required')
   })
+
+  it('does not bleed a newer ask body or images into an archived questionId outside the event window', () => {
+    const newerAsk: BotItemEvent = {
+      id: 'e60',
+      kind: 'commented',
+      actor: { kind: 'bot', botId: TEST_BOT.id, chatId: 'session-home-0001' },
+      at: 9_000,
+      data: {
+        text: 'Brand new prompt',
+        images: [{ path: 'diagram-new.png', mime: 'image/png', bytes: 1024 }],
+        ask: {
+          context: '### New Context\n\nShould never appear on e1.',
+          questions: [
+            {
+              prompt: 'Brand new prompt',
+              options: [{ label: 'New Option A' }, { label: 'New Option B' }]
+            }
+          ]
+        }
+      }
+    }
+    const item = makeTestBotItem(16, {
+      uid: 'item-0016',
+      title: 'Multi-round task',
+      status: 'needs_you',
+      waitingAsk: 'e60',
+      lastEventId: 'e60',
+      question: {
+        eventId: 'e60',
+        text: 'Brand new prompt',
+        gist: 'Brand new prompt',
+        decisions: [
+          {
+            question: 'Brand new prompt',
+            replies: [
+              { label: 'New Option A', recommended: false },
+              { label: 'New Option B', recommended: false }
+            ]
+          }
+        ]
+      }
+    })
+
+    const state = deriveDecisionCardState({
+      asked: { uid: item.uid, questionId: 'e1', question: 'Original archived prompt' },
+      liveItem: item,
+      events: [newerAsk]
+    })
+
+    expect(state.status).toBe('superseded')
+    expect(state.bodyMarkdown).toBe('Original archived prompt')
+    expect(state.images).toEqual([])
+    expect(state.decisions).toEqual([])
+  })
 })
 
 describe('transcript grouping keeps archived decision cards in place', () => {
@@ -383,9 +445,43 @@ describe('transcript grouping keeps archived decision cards in place', () => {
     expect(drawn[1]?.kind === 'message' && drawn[1].needsYou?.[0]?.uid).toBe('item-0020')
     expect(drawn[1]?.kind === 'message' && drawn[1].updates).toBeUndefined()
     expect(nativeChatDecisionCardSlotIndexOf(slots, 'item-0020', 'e4')).toBe(1)
+    expect(nativeChatDecisionCardSlotIndexOf(slots, 'item-0020', 'e9')).toBe(-1)
     expect(nativeChatDecisionCardSlotIndexOf(slots, 'item-0020')).toBe(1)
     expect(nativeChatDecisionCardSlotIndexOf(slots, 'item-missing')).toBe(-1)
     expect(collectAnchoredDecisionUids(slots).has('item-0020')).toBe(true)
+
+    const anchors = collectAnchoredDecisions(slots)
+    const olderAnchoredItem = makeTestBotItem(20, {
+      uid: 'item-0020',
+      status: 'needs_you',
+      waitingAsk: 'e4',
+      chat: { id: 'session-home-0001', kind: 'home', title: null }
+    })
+    const newerUnanchoredRound = makeTestBotItem(20, {
+      uid: 'item-0020',
+      status: 'needs_you',
+      waitingAsk: 'e9',
+      chat: { id: 'session-home-0001', kind: 'home', title: null }
+    })
+
+    expect(
+      filterUnanchoredNeedsYouItems({
+        items: [olderAnchoredItem],
+        bot: TEST_BOT,
+        sessionId: 'session-home-0001',
+        anchors,
+        hasMoreHistory: false
+      })
+    ).toEqual([])
+    expect(
+      filterUnanchoredNeedsYouItems({
+        items: [newerUnanchoredRound],
+        bot: TEST_BOT,
+        sessionId: 'session-home-0001',
+        anchors,
+        hasMoreHistory: false
+      }).map((item) => item.uid)
+    ).toEqual(['item-0020'])
   })
 })
 
@@ -610,5 +706,145 @@ describe('inline decision card and wide reader shared draft synchronization', ()
       updateDecisionCardDraft(key, (curr) => ({ ...curr, activeStep: 0 }))
     })
     expect(container.querySelector('[data-decision-card-uid="item-0055"]')).not.toBeNull()
+  })
+
+  it('requires advancing through multi-step questions before activating Confirm decision', () => {
+    const multiAsk = makeMultiAskEvent('e20', 5_000)
+    const item = makeTestBotItem(56, {
+      uid: 'item-0056',
+      title: 'Multi-step rollout',
+      status: 'needs_you',
+      waitingAsk: 'e20',
+      lastEventId: 'e20',
+      question: {
+        eventId: 'e20',
+        text: 'Two questions',
+        gist: 'Target environment?',
+        decisions: [
+          {
+            question: 'Target environment?',
+            replies: [
+              { label: 'Staging', recommended: true },
+              { label: 'Production', recommended: false }
+            ]
+          },
+          {
+            question: 'Notify subscribers?',
+            replies: [
+              { label: 'Yes', recommended: false },
+              { label: 'No', recommended: false }
+            ]
+          }
+        ]
+      }
+    })
+    mockState.snapshot = { item, events: [multiAsk], earlierCursor: null }
+
+    render(
+      <TooltipProvider>
+        <NativeChatDecisionCard
+          asked={{ uid: item.uid, questionId: 'e20', question: 'Target environment?' }}
+          bot={TEST_BOT}
+          itemBot={TEST_BOT}
+        />
+      </TooltipProvider>
+    )
+
+    // Step 1 before picking: Confirm decision is hidden and Next is disabled.
+    expect(screen.queryByRole('button', { name: 'Confirm decision' })).toBeNull()
+    const nextButton = screen.getByRole('button', { name: 'Next' })
+    expect(nextButton.hasAttribute('disabled')).toBe(true)
+
+    // Pick Staging on Step 1: Confirm decision stays hidden; Next becomes enabled.
+    fireEvent.click(screen.getByRole('radio', { name: /Staging/ }))
+    expect(screen.queryByRole('button', { name: 'Confirm decision' })).toBeNull()
+    expect(nextButton.hasAttribute('disabled')).toBe(false)
+
+    // Advance to Step 2 (last step): Confirm decision is now rendered and enabled.
+    fireEvent.click(nextButton)
+    expect(screen.getByText('Notify subscribers?')).toBeTruthy()
+    const confirmButton = screen.getByRole('button', { name: 'Confirm decision' })
+    expect(confirmButton.hasAttribute('disabled')).toBe(false)
+
+    // Pick Yes on Step 2 and return to Step 1 via Change: all steps are resolved so Confirm stays available.
+    fireEvent.click(screen.getByRole('radio', { name: /Yes/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Change' }))
+    expect(screen.getByRole('button', { name: 'Confirm decision' }).hasAttribute('disabled')).toBe(
+      false
+    )
+  })
+
+  it('scopes 1..N shortcuts to the focused card when another active card is hovered and clears drafts when superseded', () => {
+    const firstAsk = makeAskEvent('e30', 6_000, 'First question?')
+    const secondAsk = makeAskEvent('e31', 7_000, 'Second question?')
+    const firstItem = makeTestBotItem(57, {
+      uid: 'item-0057',
+      title: 'Card one',
+      status: 'needs_you',
+      waitingAsk: 'e30',
+      lastEventId: 'e30'
+    })
+    const secondItem = makeTestBotItem(58, {
+      uid: 'item-0058',
+      title: 'Card two',
+      status: 'needs_you',
+      waitingAsk: 'e31',
+      lastEventId: 'e31'
+    })
+
+    // Both cards are simultaneously active so we can verify focus-vs-hover 1..N isolation.
+    mockState.snapshotsByUid = {
+      [firstItem.uid]: { item: firstItem, events: [firstAsk], earlierCursor: null },
+      [secondItem.uid]: { item: secondItem, events: [secondAsk], earlierCursor: null }
+    }
+    const { container, rerender } = render(
+      <TooltipProvider>
+        <NativeChatDecisionCard
+          asked={{ uid: firstItem.uid, questionId: 'e30', question: 'First question?' }}
+          bot={TEST_BOT}
+          itemBot={TEST_BOT}
+        />
+        <NativeChatDecisionCard
+          asked={{ uid: secondItem.uid, questionId: 'e31', question: 'Second question?' }}
+          bot={TEST_BOT}
+          itemBot={TEST_BOT}
+        />
+      </TooltipProvider>
+    )
+
+    const cards = container.querySelectorAll<HTMLElement>('[data-decision-card-status="active"]')
+    expect(cards).toHaveLength(2)
+    const firstCard = cards[0]!
+    const secondCard = cards[1]!
+    const firstOptionBtn = firstCard.querySelector<HTMLButtonElement>('[role="radio"]')!
+
+    // Focus inside Card 1 while hovering Card 2.
+    firstOptionBtn.focus()
+    fireEvent.focus(firstCard)
+    fireEvent.mouseEnter(secondCard)
+
+    fireEvent.keyDown(window, { key: '1' })
+
+    const firstKey = decisionCardDraftKey(botRefKey(TEST_BOT), firstItem.uid, 'e30')
+    const secondKey = decisionCardDraftKey(botRefKey(TEST_BOT), secondItem.uid, 'e31')
+    expect(getDecisionCardDraft(firstKey).selections[0]).toEqual(['Plan A'])
+    expect(getDecisionCardDraft(secondKey).selections[0]).toBeUndefined()
+
+    // When Card 1 is superseded by a newer ask, its stale draft is evicted automatically.
+    mockState.snapshotsByUid[firstItem.uid] = {
+      item: { ...firstItem, waitingAsk: 'e32', lastEventId: 'e32' },
+      events: [firstAsk, makeAskEvent('e32', 8_000, 'Replacement question?')],
+      earlierCursor: null
+    }
+    rerender(
+      <TooltipProvider>
+        <NativeChatDecisionCard
+          asked={{ uid: firstItem.uid, questionId: 'e30', question: 'First question?' }}
+          bot={TEST_BOT}
+          itemBot={TEST_BOT}
+        />
+      </TooltipProvider>
+    )
+    expect(getDecisionCardDraft(firstKey).selections[0]).toBeUndefined()
   })
 })

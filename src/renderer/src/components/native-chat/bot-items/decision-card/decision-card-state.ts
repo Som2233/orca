@@ -20,9 +20,12 @@ import type { NativeChatBotAskedItem } from '../../../../../../shared/native-cha
 import { isBotAskedItemWaiting } from '../bot-item-live-read'
 
 export {
+  collectAnchoredDecisions,
   collectAnchoredDecisionUids,
   filterUnanchoredNeedsYouItems,
-  nativeChatDecisionCardSlotIndexOf
+  isDecisionItemAnchored,
+  nativeChatDecisionCardSlotIndexOf,
+  type AnchoredDecisionIndex
 } from './decision-card-slots'
 
 export type DecisionCardStatus =
@@ -96,12 +99,9 @@ function findAskEvent(
   events: readonly BotItemEvent[]
 ): BotItemEvent | null {
   if (asked.questionId) {
-    const exact = events.find((event) => event.id === asked.questionId)
-    if (exact) {
-      return exact
-    }
+    return events.find((event) => event.id === asked.questionId) ?? null
   }
-  if (!asked.questionId && liveItem?.question?.eventId) {
+  if (liveItem?.question?.eventId) {
     const byLive = events.find((event) => event.id === liveItem.question?.eventId)
     if (byLive) {
       return byLive

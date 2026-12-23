@@ -1,9 +1,9 @@
 import { useCallback, useSyncExternalStore } from 'react'
-import { botItemPicksText, type BotItemDecision } from '../../../../../../shared/bots/bot-item-ask'
-import {
-  botItemAnswersText,
-  botItemRideAlongText
-} from '../../../../../../shared/bots/bot-item-answer-lines'
+export {
+  buildDecisionSubmissionPayload,
+  stepAnswerPreview,
+  type DecisionSubmissionPayload
+} from './decision-card-draft-payload'
 
 export type DecisionCardDraft = {
   selections: Readonly<Record<number, readonly string[]>>
@@ -25,9 +25,24 @@ export const EMPTY_DECISION_CARD_DRAFT: DecisionCardDraft = {
   conflictNotice: false
 }
 
+const MAX_DECISION_CARD_DRAFTS = 100
 const drafts = new Map<string, DecisionCardDraft>()
 const listeners = new Map<string, Set<() => void>>()
 const globalListeners = new Set<() => void>()
+
+function trimDraftsIfNeeded(): void {
+  if (drafts.size <= MAX_DECISION_CARD_DRAFTS) {
+    return
+  }
+  for (const [candidateKey, candidateDraft] of drafts) {
+    if (drafts.size <= MAX_DECISION_CARD_DRAFTS) {
+      break
+    }
+    if (!candidateDraft.submitting) {
+      drafts.delete(candidateKey)
+    }
+  }
+}
 
 function emit(key: string): void {
   const bucket = listeners.get(key)
@@ -62,7 +77,9 @@ export function updateDecisionCardDraft(
   if (next === current) {
     return
   }
+  drafts.delete(key)
   drafts.set(key, next)
+  trimDraftsIfNeeded()
   emit(key)
 }
 
@@ -249,67 +266,5 @@ export function useDecisionCardDraft(key: string): {
     setError,
     setConflictNotice,
     clear
-  }
-}
-
-export function stepAnswerPreview(
-  decision: BotItemDecision,
-  draft: DecisionCardDraft,
-  stepIndex: number
-): string | null {
-  const selected = new Set(draft.selections[stepIndex] ?? [])
-  const custom = (draft.customTexts[stepIndex] ?? '').trim()
-  if (decision.multi) {
-    const joined = botItemPicksText(decision.replies, selected, custom)
-    return joined || null
-  }
-  const pick = [...selected][0] ?? ''
-  if (pick && custom) {
-    return `${pick} — ${custom}`
-  }
-  return pick || custom || null
-}
-
-export type DecisionSubmissionPayload = {
-  text: string
-  skipped: number[]
-  canSubmit: boolean
-}
-
-/** Builds the owner comment payload from the current decision card draft. */
-export function buildDecisionSubmissionPayload(
-  decisions: readonly BotItemDecision[],
-  draft: DecisionCardDraft
-): DecisionSubmissionPayload {
-  if (decisions.length === 0) {
-    const text = (draft.customTexts[0] ?? '').trim()
-    return { text, skipped: [], canSubmit: text.length > 0 }
-  }
-  const shape = { body: '', decisions: [...decisions] }
-  if (decisions.length === 1) {
-    const decision = decisions[0]!
-    const selected = new Set(draft.selections[0] ?? [])
-    const custom = (draft.customTexts[0] ?? '').trim()
-    const pick = [...selected][0] ?? ''
-    const text = decision.multi
-      ? botItemPicksText(decision.replies, selected, custom)
-      : pick && custom
-        ? botItemRideAlongText(shape, [pick], custom)
-        : pick || custom
-    return { text, skipped: [], canSubmit: text.trim().length > 0 }
-  }
-  const answers: (string | null)[] = decisions.map((decision, index) => {
-    if (draft.skipped.includes(index)) {
-      return null
-    }
-    return stepAnswerPreview(decision, draft, index)
-  })
-  const answeredCount = answers.filter(Boolean).length
-  const skipped = decisions.flatMap((_, index) => (answers[index] ? [] : [index]))
-  const text = answeredCount > 0 ? botItemAnswersText(shape, answers) : ''
-  return {
-    text,
-    skipped,
-    canSubmit: answeredCount > 0 && text.trim().length > 0
   }
 }

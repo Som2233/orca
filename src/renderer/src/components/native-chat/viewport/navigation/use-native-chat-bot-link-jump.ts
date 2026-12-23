@@ -51,6 +51,7 @@ export function useNativeChatBotLinkJump({
       sessionId,
       beginNavigation,
       readerLeavesEnd,
+      releaseHistory,
       startHistoryJump
     )
   const linkTarget = useBotLinkItemTarget((state) =>
@@ -67,6 +68,10 @@ export function useNativeChatBotLinkJump({
       beginNavigation()
       if (linkTarget.decisionCard) {
         const card = linkTarget.decisionCard
+        if (scrollToUnanchoredDecisionCard(card)) {
+          consumeBotLinkItem(linkTarget)
+          return
+        }
         startHistoryJump({ kind: 'decision-card', card }, (result) => {
           if (useBotLinkItemTarget.getState().target !== linkTarget) {
             return
@@ -75,10 +80,10 @@ export function useNativeChatBotLinkJump({
           if (result === 'landed' || result === 'aborted' || result === 'superseded') {
             return
           }
+          releaseHistory()
           if (scrollToUnanchoredDecisionCard(card)) {
             return
           }
-          releaseHistory()
           scrollToBottom()
           toast.info(translate('nativeChat.linkedMessageMissing', "Couldn't find that message."))
         })

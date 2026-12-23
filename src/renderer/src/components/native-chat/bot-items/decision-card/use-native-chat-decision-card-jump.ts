@@ -43,6 +43,7 @@ export function useNativeChatDecisionCardJump(
   sessionId: string | null,
   beginNavigation: () => void,
   readerLeavesEnd: () => void,
+  releaseHistory: () => void,
   startHistoryJump: (
     target: NativeChatHistoryJumpTarget,
     settled?: (result: HistoryJumpResult) => void
@@ -82,14 +83,24 @@ export function useNativeChatDecisionCardJump(
   const jumpToDecisionCard = useCallback(
     (card: BotDecisionCardTarget) => {
       beginNavigation()
+      if (scrollToUnanchoredDecisionCard(card)) {
+        return
+      }
       readerLeavesEnd()
       startHistoryJump({ kind: 'decision-card', card }, (result) => {
         if (result !== 'landed' && result !== 'aborted' && result !== 'superseded') {
+          releaseHistory()
           scrollToUnanchoredDecisionCard(card)
         }
       })
     },
-    [beginNavigation, readerLeavesEnd, scrollToUnanchoredDecisionCard, startHistoryJump]
+    [
+      beginNavigation,
+      readerLeavesEnd,
+      releaseHistory,
+      scrollToUnanchoredDecisionCard,
+      startHistoryJump
+    ]
   )
 
   const onDecisionCardLanded = useCallback(

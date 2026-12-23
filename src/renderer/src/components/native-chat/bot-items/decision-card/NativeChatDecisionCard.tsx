@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ChevronDown, ChevronUp, Maximize2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -24,7 +24,12 @@ import {
   NativeChatDecisionReaderDialog
 } from './NativeChatDecisionReaderDialog'
 import { useNativeChatDecisionCardHost } from './native-chat-decision-card-context'
-import { decisionCardDraftKey, useDecisionCardDraft } from './use-decision-card-draft'
+import {
+  clearDecisionCardDraft,
+  decisionCardDraftKey,
+  EMPTY_DECISION_CARD_DRAFT,
+  useDecisionCardDraft
+} from './use-decision-card-draft'
 
 const COLLAPSE_THRESHOLD_PX = 280
 
@@ -75,6 +80,12 @@ export function NativeChatDecisionCard({
   const bodyExpanded = expandedQuestionKey === questionStateKey
   const archivePlanOpen = archivePlanQuestionKey === questionStateKey
   const isActionable = state.status === 'active' || state.status === 'submitting'
+
+  useEffect(() => {
+    if (!isActionable && !draft.submitting && draft !== EMPTY_DECISION_CARD_DRAFT) {
+      clearDecisionCardDraft(draftKey)
+    }
+  }, [draft, draftKey, isActionable])
 
   useLayoutEffect(() => {
     const node = bodyRef.current
@@ -293,6 +304,7 @@ export function NativeChatDecisionCard({
             decisions={state.decisions}
             draftKey={draftKey}
             keyboardShortcutActive={(hovered || focusedWithin) && !readerOpen}
+            cardFocused={focusedWithin}
             onSubmitted={onSubmitted}
           />
         </div>

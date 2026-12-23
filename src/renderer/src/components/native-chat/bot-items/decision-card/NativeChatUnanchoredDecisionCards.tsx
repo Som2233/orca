@@ -3,7 +3,11 @@ import { useBotNeedsYouItems } from '@/components/activity/inbox/use-bot-needs-y
 import type { Bot } from '../../../../../../shared/bot-types'
 import type { BotItem } from '../../../../../../shared/bots/bot-items'
 import type { NativeChatTranscriptSlot } from '../../conversation/slots/native-chat-transcript-slots'
-import { collectAnchoredDecisionUids, filterUnanchoredNeedsYouItems } from './decision-card-state'
+import {
+  collectAnchoredDecisions,
+  filterUnanchoredNeedsYouItems,
+  isDecisionItemAnchored
+} from './decision-card-state'
 import { NativeChatDecisionCard } from './NativeChatDecisionCard'
 
 /** Fallback slot at the end of a bot chat for active `needs_you` items without a Journal anchor
@@ -29,7 +33,7 @@ export function NativeChatUnanchoredDecisionCards({
     setRecentlyResolved(new Map())
   }, [sessionId])
 
-  const anchoredUids = useMemo(() => collectAnchoredDecisionUids(slots), [slots])
+  const anchors = useMemo(() => collectAnchoredDecisions(slots), [slots])
 
   const activeUnanchored = useMemo(() => {
     if (!bot || !sessionId || !needsYou.read) {
@@ -39,10 +43,10 @@ export function NativeChatUnanchoredDecisionCards({
       items: needsYou.read.items,
       bot,
       sessionId,
-      anchoredUids,
+      anchors,
       hasMoreHistory
     })
-  }, [anchoredUids, bot, hasMoreHistory, needsYou.read, sessionId])
+  }, [anchors, bot, hasMoreHistory, needsYou.read, sessionId])
 
   const displayedItems = useMemo(() => {
     const byUid = new Map<string, BotItem>()
@@ -50,12 +54,12 @@ export function NativeChatUnanchoredDecisionCards({
       byUid.set(item.uid, item)
     }
     for (const [uid, item] of recentlyResolved) {
-      if (!anchoredUids.has(uid) && !byUid.has(uid)) {
+      if (!isDecisionItemAnchored(anchors, item) && !byUid.has(uid)) {
         byUid.set(uid, item)
       }
     }
     return [...byUid.values()].sort((a, b) => a.lastActivityAt - b.lastActivityAt)
-  }, [activeUnanchored, anchoredUids, recentlyResolved])
+  }, [activeUnanchored, anchors, recentlyResolved])
 
   if (!bot || !sessionId || displayedItems.length === 0) {
     return null

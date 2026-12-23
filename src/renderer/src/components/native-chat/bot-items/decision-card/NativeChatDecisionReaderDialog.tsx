@@ -203,6 +203,7 @@ export function NativeChatDecisionReaderDialog({
               decisions={state.decisions}
               draftKey={draftKey}
               keyboardShortcutActive={open}
+              cardFocused={open}
               onSubmitted={() => {
                 onSubmitted?.()
                 onOpenChange(false)
