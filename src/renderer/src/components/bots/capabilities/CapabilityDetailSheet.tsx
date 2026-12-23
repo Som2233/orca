@@ -169,7 +169,11 @@ export function CapabilityDetailSheet({
                     <span className="text-2xs font-semibold tracking-wider text-muted-foreground uppercase">
                       {t('botCapabilities.detail.transport', 'Transport')}
                     </span>
-                    <span className="font-mono text-foreground">{selected.item.transport}</span>
+                    <span className="font-mono text-foreground">
+                      {selected.item.transport === 'unknown'
+                        ? t('botCapabilities.detail.transportUnknown', 'Unknown')
+                        : selected.item.transport}
+                    </span>
                   </div>
                   {selected.item.detail ? (
                     <div className="flex flex-col gap-1">

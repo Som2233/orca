@@ -30,6 +30,7 @@ import {
 } from '../../../../cli-tools/cli-registry-store'
 import {
   getCachedCliVersionProbe,
+  invalidateCliProbeCache,
   probeCliPresencePhase1,
   probeCliVersionsPhase2
 } from '../../../../cli-tools/cli-tool-probe'
@@ -90,6 +91,7 @@ export const BOT_CAPABILITIES_METHODS = [
     handler: async (params) => {
       try {
         const entry = await addCliRegistryEntry(params)
+        invalidateCliProbeCache(entry.command)
         return { entry }
       } catch (error) {
         throw new InvalidArgumentError(error instanceof Error ? error.message : String(error))
@@ -102,7 +104,9 @@ export const BOT_CAPABILITIES_METHODS = [
     params: BotCapabilitiesCliRegistryRemoveParams,
     handler: async (params) => {
       try {
-        return await removeCliRegistryEntry(params.command)
+        const result = await removeCliRegistryEntry(params.command)
+        invalidateCliProbeCache(result.command)
+        return result
       } catch (error) {
         throw new InvalidArgumentError(error instanceof Error ? error.message : String(error))
       }
@@ -125,7 +129,9 @@ export const BOT_CAPABILITIES_METHODS = [
       refuseFromLook(params, context)
       const bot = targetBot(params, context)
       try {
-        return await addBotCliAuthorization(botHomeFolder(bot), params.command)
+        const result = await addBotCliAuthorization(botHomeFolder(bot), params.command)
+        invalidateCliProbeCache(result.command)
+        return result
       } catch (error) {
         throw new InvalidArgumentError(error instanceof Error ? error.message : String(error))
       }
@@ -139,7 +145,9 @@ export const BOT_CAPABILITIES_METHODS = [
       refuseFromLook(params, context)
       const bot = targetBot(params, context)
       try {
-        return await removeBotCliAuthorization(botHomeFolder(bot), params.command)
+        const result = await removeBotCliAuthorization(botHomeFolder(bot), params.command)
+        invalidateCliProbeCache(result.command)
+        return result
       } catch (error) {
         throw new InvalidArgumentError(error instanceof Error ? error.message : String(error))
       }

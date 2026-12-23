@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import type {
-  BotCapabilitiesCliListResult,
   BotCapabilitiesCliProbeResult,
   BotCapabilitiesSkillDetail,
   BotCapabilitiesSkillsResult,
@@ -9,13 +8,22 @@ import type {
   BotCapabilitySkillEntry
 } from '../../../../../shared/bot-capabilities/bot-capabilities-types'
 import type { Bot } from '../../../../../shared/bot-types'
-import { botTarget, callBotRpc } from '@/lib/bot-hosts'
+import { botTarget } from '@/lib/bot-hosts'
 import { useTranslate } from '@/i18n/use-translate'
 import { useBotTools } from '../bot-tool-checks'
-import { botToolErrorMessage, removeBotTool } from '../bot-tools-client'
+import { botToolErrorMessage } from '../bot-tools-client'
 import { changed as notifyToolsChanged } from '../bot-tools-revision'
-import { readMcpServerList, type McpServerList } from '@/runtime/mcp-servers/mcp-servers-client'
+import type { McpServerList } from '@/runtime/mcp-servers/mcp-servers-client'
 import { useStableMcpTarget } from '../../settings/mcp-servers/use-mcp-servers'
+import {
+  EMPTY_SKILLS_RESULT,
+  loadCapabilitiesSnapshot,
+  runCliVersionProbe,
+  runLoadSkillDetail,
+  runRemoveCliCommand,
+  runRemoveMcpTool,
+  runUnmountSkill
+} from './bot-capabilities-actions'
 import { buildBotCapabilityMcpItems, type BotCapabilityMcpItem } from './bot-capabilities-mcp-items'
 
 export type BotCapabilitiesData = {
@@ -44,18 +52,14 @@ export function useBotCapabilitiesData(options: {
 }): BotCapabilitiesData {
   const { bot, readOnly, isSharedBot, includeBuiltins } = options
   const t = useTranslate()
-  const hideLocalCli = readOnly || isSharedBot
+  const restrictedView = readOnly || isSharedBot
 
   const { view: toolsView } = useBotTools(bot, 'check')
   const stableMcpTarget = useStableMcpTarget(botTarget(bot))
 
   const [hostMcpList, setHostMcpList] = useState<McpServerList | null>(null)
   const [cliEntries, setCliEntries] = useState<BotCapabilityCliEntry[]>([])
-  const [skillsData, setSkillsData] = useState<BotCapabilitiesSkillsResult>({
-    skills: [],
-    builtins: [],
-    builtinCount: 0
-  })
+  const [skillsData, setSkillsData] = useState<BotCapabilitiesSkillsResult>(EMPTY_SKILLS_RESULT)
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [probingCommand, setProbingCommand] = useState<string | null>(null)
@@ -69,43 +73,23 @@ export function useBotCapabilitiesData(options: {
       if (refresh) {
         setRefreshing(true)
       }
-      try {
-        const [cliResult, skillsResult, nextHostMcpList] = await Promise.all([
-          hideLocalCli
-            ? Promise.resolve<BotCapabilitiesCliListResult>({ entries: [] })
-            : callBotRpc<BotCapabilitiesCliListResult>(bot, 'bots.capabilities.cli.list', {
-                botId: bot.id,
-                ...(refresh ? { refresh: true } : {})
-              }).catch(() => ({ entries: [] })),
-          isSharedBot
-            ? Promise.resolve<BotCapabilitiesSkillsResult>({
-                skills: [],
-                builtins: [],
-                builtinCount: 0
-              })
-            : callBotRpc<BotCapabilitiesSkillsResult>(bot, 'bots.capabilities.skills.list', {
-                botId: bot.id,
-                includeBuiltins,
-                ...(refresh ? { refresh: true } : {})
-              }).catch(() => ({ skills: [], builtins: [], builtinCount: 0 })),
-          isSharedBot
-            ? Promise.resolve<McpServerList | null>(null)
-            : readMcpServerList(stableMcpTarget).catch(() => null)
-        ])
-        if (requestSeqRef.current !== seq) {
-          return
-        }
-        setCliEntries(cliResult.entries)
-        setSkillsData(skillsResult)
-        setHostMcpList(nextHostMcpList)
-      } finally {
-        if (requestSeqRef.current === seq) {
-          setLoading(false)
-          setRefreshing(false)
-        }
+      const snapshot = await loadCapabilitiesSnapshot({
+        bot,
+        restrictedView,
+        includeBuiltins,
+        refresh,
+        stableMcpTarget
+      })
+      if (requestSeqRef.current !== seq) {
+        return
       }
+      setCliEntries(snapshot.cliEntries)
+      setSkillsData(snapshot.skillsData)
+      setHostMcpList(snapshot.hostMcpList)
+      setLoading(false)
+      setRefreshing(false)
     },
-    [bot, hideLocalCli, includeBuiltins, isSharedBot, stableMcpTarget]
+    [bot, includeBuiltins, restrictedView, stableMcpTarget]
   )
 
   useEffect(() => {
@@ -134,60 +118,52 @@ export function useBotCapabilitiesData(options: {
 
   const probeCli = useCallback(
     async (command: string): Promise<BotCapabilitiesCliProbeResult | null> => {
-      if (hideLocalCli) {
+      if (restrictedView) {
         return null
       }
       setProbingCommand(command)
-      try {
-        const response = await callBotRpc<{ results: BotCapabilitiesCliProbeResult[] }>(
-          bot,
-          'bots.capabilities.cli.probe',
-          { botId: bot.id, command, refresh: true }
-        )
-        const probed = response.results[0] ?? null
-        if (probed) {
-          setCliEntries((prev) =>
-            prev.map((entry) =>
-              entry.command === command
-                ? {
-                    ...entry,
-                    present: probed.present,
-                    resolvedPath: probed.resolvedPath,
-                    version: probed.version,
-                    versionProbeError: probed.error,
-                    probedAt: probed.probedAt
-                  }
-                : entry
-            )
-          )
-        }
-        return probed
-      } catch (error) {
+      const outcome = await runCliVersionProbe(bot, command)
+      setProbingCommand(null)
+      if (!outcome.ok) {
         toast.error(
-          error instanceof Error
-            ? error.message
+          outcome.error instanceof Error
+            ? outcome.error.message
             : t('botCapabilities.errors.probeFailed', 'Failed to check CLI version')
         )
         return null
-      } finally {
-        setProbingCommand(null)
       }
+      const probed = outcome.value
+      if (probed) {
+        setCliEntries((prev) =>
+          prev.map((entry) =>
+            entry.command === command
+              ? {
+                  ...entry,
+                  present: probed.present,
+                  resolvedPath: probed.resolvedPath,
+                  version: probed.version,
+                  versionProbeError: probed.error,
+                  probedAt: probed.probedAt
+                }
+              : entry
+          )
+        )
+      }
+      return probed
     },
-    [bot, hideLocalCli, t]
+    [bot, restrictedView, t]
   )
 
   const removeMcp = useCallback(
     async (name: string): Promise<boolean> => {
       setRemovingKey(`mcp:${name}`)
-      try {
-        await removeBotTool(bot, name)
-        return true
-      } catch (error) {
-        toast.error(botToolErrorMessage(error))
+      const outcome = await runRemoveMcpTool(bot, name)
+      setRemovingKey(null)
+      if (!outcome.ok) {
+        toast.error(botToolErrorMessage(outcome.error))
         return false
-      } finally {
-        setRemovingKey(null)
       }
+      return true
     },
     [bot]
   )
@@ -195,20 +171,18 @@ export function useBotCapabilitiesData(options: {
   const removeCli = useCallback(
     async (command: string): Promise<boolean> => {
       setRemovingKey(`cli:${command}`)
-      try {
-        await callBotRpc(bot, 'bots.capabilities.cli.remove', { botId: bot.id, command })
-        setCliEntries((prev) => prev.filter((entry) => entry.command !== command))
-        return true
-      } catch (error) {
+      const outcome = await runRemoveCliCommand(bot, command)
+      setRemovingKey(null)
+      if (!outcome.ok) {
         toast.error(
-          error instanceof Error
-            ? error.message
+          outcome.error instanceof Error
+            ? outcome.error.message
             : t('botCapabilities.errors.removeFailed', 'Failed to remove capability')
         )
         return false
-      } finally {
-        setRemovingKey(null)
       }
+      setCliEntries((prev) => prev.filter((entry) => entry.command !== command))
+      return true
     },
     [bot, t]
   )
@@ -216,51 +190,40 @@ export function useBotCapabilitiesData(options: {
   const removeSkill = useCallback(
     async (folderName: string): Promise<boolean> => {
       setRemovingKey(`skill:${folderName}`)
-      try {
-        await callBotRpc(bot, 'bots.capabilities.skills.unmount', {
-          botId: bot.id,
-          skillId: folderName
-        })
-        await fetchCustomCapabilities(true)
-        return true
-      } catch (error) {
+      const outcome = await runUnmountSkill(bot, folderName)
+      if (!outcome.ok) {
+        setRemovingKey(null)
         toast.error(
-          error instanceof Error
-            ? error.message
+          outcome.error instanceof Error
+            ? outcome.error.message
             : t('botCapabilities.errors.removeFailed', 'Failed to remove capability')
         )
         return false
-      } finally {
-        setRemovingKey(null)
       }
+      await fetchCustomCapabilities(true)
+      setRemovingKey(null)
+      return true
     },
     [bot, fetchCustomCapabilities, t]
   )
 
   const loadSkillDetail = useCallback(
     async (id: string): Promise<BotCapabilitiesSkillDetail | null> => {
-      if (isSharedBot) {
+      if (restrictedView) {
         return null
       }
-      try {
-        return await callBotRpc<BotCapabilitiesSkillDetail>(
-          bot,
-          'bots.capabilities.skills.detail',
-          {
-            botId: bot.id,
-            id
-          }
-        )
-      } catch (error) {
+      const outcome = await runLoadSkillDetail(bot, id)
+      if (!outcome.ok) {
         toast.error(
-          error instanceof Error
-            ? error.message
+          outcome.error instanceof Error
+            ? outcome.error.message
             : t('botCapabilities.errors.detailFailed', 'Failed to load skill details')
         )
         return null
       }
+      return outcome.value
     },
-    [bot, isSharedBot, t]
+    [bot, restrictedView, t]
   )
 
   return {

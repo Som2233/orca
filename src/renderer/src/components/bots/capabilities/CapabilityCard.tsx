@@ -83,7 +83,7 @@ export function CollapsibleCapabilitySection({
         ) : (
           <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
         )}
-        <span className="min-w-0 flex-1 truncate text-2xs font-semibold tracking-wider text-muted-foreground uppercase">
+        <span className="min-w-0 flex-1 truncate text-2xs font-semibold text-muted-foreground">
           {title}
         </span>
         {count !== undefined ? (

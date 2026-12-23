@@ -15,7 +15,11 @@ import {
   findCommandsOnLocalPath,
   resolveCommandOnLocalPath
 } from '../ipc/command-path/command-path-resolver'
-import { buildLocalPreflightEnv } from '../ipc/preflight/preflight-local-env'
+import { mergePersistedWindowsPathAsync } from '../pty/environment/windows-environment-path'
+import {
+  readGuestWindowsDriveMountsAsync,
+  withoutWindowsDriveMountDirs
+} from '../wsl/filesystem/wsl-guest-windows-drive-path'
 import { effectiveVersionArgs } from './cli-registry-store'
 
 const PRESENCE_CACHE_TTL_MS = 20_000
@@ -57,12 +61,32 @@ export function clearCliProbeCaches(): void {
   versionCache.clear()
 }
 
+export function invalidateCliProbeCache(command: string): void {
+  presenceCache.delete(command)
+  versionCache.delete(command)
+}
+
 export function getCachedCliVersionProbe(command: string): BotCapabilitiesCliProbeResult | null {
   return versionCache.get(command) ?? null
 }
 
 async function resolveDefaultEnv(): Promise<NodeJS.ProcessEnv> {
-  return (await buildLocalPreflightEnv()) ?? process.env
+  const env: Record<string, string> = {}
+  for (const [key, value] of Object.entries(process.env)) {
+    if (value !== undefined) {
+      env[key] = value
+    }
+  }
+  if (process.platform === 'win32') {
+    await mergePersistedWindowsPathAsync(env)
+    return env
+  }
+  const guestMounts = await readGuestWindowsDriveMountsAsync()
+  if (guestMounts.length === 0) {
+    return env
+  }
+  env.PATH = withoutWindowsDriveMountDirs(env.PATH ?? '', guestMounts)
+  return env
 }
 
 /** Phase 1: fast PATH presence detection with zero child processes and TTL caching. */

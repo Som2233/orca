@@ -59,6 +59,7 @@ export function buildBotCapabilityMcpItems(params: {
     return []
   }
 
+  const restrictedView = readOnly || isSharedBot
   const items: BotCapabilityMcpItem[] = []
   const seenNames = new Set<string>()
 
@@ -66,7 +67,7 @@ export function buildBotCapabilityMcpItems(params: {
     seenNames.add(own.name.toLowerCase())
     const problem = problems[own.name]
     const problemText = problem ? (botToolProblemText(problem, t) ?? null) : null
-    const sanitizedDetail = redactSharedMcpDetail(own.detail, own.remote, readOnly || isSharedBot)
+    const sanitizedDetail = redactSharedMcpDetail(own.detail, own.remote, restrictedView)
     items.push({
       id: `mcp:own:${own.name}`,
       name: own.name,
@@ -77,12 +78,12 @@ export function buildBotCapabilityMcpItems(params: {
       detail: sanitizedDetail,
       problemKind: problem?.kind ?? (own.keyMissing ? 'failed' : null),
       problemText,
-      removable: !readOnly && !isSharedBot
+      removable: !restrictedView
     })
   }
 
   const hostMcpEnabled = tools.hostMcpServers ?? bot.hostMcpServers === true
-  if (hostMcpEnabled && !isSharedBot && hostMcpList) {
+  if (hostMcpEnabled && !restrictedView && hostMcpList) {
     const agentId = normalizeMcpAgentId(bot.agent)
     const workspaceKey = tools.hostMcpWorkspaceKey ?? null
     for (const server of hostMcpList.servers) {

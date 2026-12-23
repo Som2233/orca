@@ -23,6 +23,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
 }
 
+function collapseSingleLine(value: string): string {
+  return value.replace(/[\r\n]+/g, ' ').trim()
+}
+
 function normalizeEntry(raw: unknown): CliRegistryEntry | null {
   if (!isRecord(raw)) {
     return null
@@ -32,11 +36,10 @@ function normalizeEntry(raw: unknown): CliRegistryEntry | null {
   if (!isValidCliCommandName(command)) {
     return null
   }
-  const label =
-    typeof candidate.label === 'string' && candidate.label.trim().length > 0
-      ? candidate.label.trim()
-      : command
-  const description = typeof candidate.description === 'string' ? candidate.description.trim() : ''
+  const rawLabel = typeof candidate.label === 'string' ? collapseSingleLine(candidate.label) : ''
+  const label = rawLabel.length > 0 ? rawLabel : command
+  const description =
+    typeof candidate.description === 'string' ? collapseSingleLine(candidate.description) : ''
   const versionArgs =
     Array.isArray(candidate.versionArgs) &&
     candidate.versionArgs.every((item): item is string => typeof item === 'string') &&
@@ -117,8 +120,8 @@ export async function addCliRegistryEntry(
   }
   const entry: CliRegistryEntry = {
     command,
-    label: input.label?.trim() || command,
-    description: input.description?.trim() ?? '',
+    label: (input.label ? collapseSingleLine(input.label) : '') || command,
+    description: input.description ? collapseSingleLine(input.description) : '',
     ...(versionArgs && versionArgs.length > 0 ? { versionArgs } : {}),
     ...(input.docsUrl?.trim() ? { docsUrl: input.docsUrl.trim() } : {})
   }

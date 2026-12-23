@@ -296,4 +296,22 @@ describe('BotCapabilitiesPanel', () => {
     expect(document.body.textContent).not.toContain('secret123')
     expect(document.body.textContent).not.toContain('leak')
   })
+
+  it('hides Local CLI, Local Skills, Built-in toggle, and Host MCP when readOnly is true with isSharedBot false', async () => {
+    renderPanel({ readOnly: true, isSharedBot: false })
+
+    await waitFor(() => {
+      expect(screen.getByText('docs-mcp')).toBeTruthy()
+    })
+    expect(screen.queryByRole('tab', { name: 'CLI' })).toBeNull()
+    expect(screen.queryByRole('tab', { name: 'Skills' })).toBeNull()
+    expect(screen.queryByText('Local CLI')).toBeNull()
+    expect(screen.queryByText('Extended & Bot Skills')).toBeNull()
+    expect(screen.queryByRole('switch')).toBeNull()
+    expect(screen.queryByText('host-mcp')).toBeNull()
+    expect(callBotRpcMock).not.toHaveBeenCalled()
+    expect(readMcpServerListMock).not.toHaveBeenCalled()
+    expect(document.body.textContent).not.toContain('secret123')
+    expect(document.body.textContent).not.toContain('leak')
+  })
 })

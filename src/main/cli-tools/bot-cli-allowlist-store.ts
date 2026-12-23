@@ -112,9 +112,12 @@ export async function buildBotAuthorizedCliInstructions(
   if (authorized.length === 0) {
     return null
   }
+  const collapseLine = (value: string): string => value.replace(/[\r\n]+/g, ' ').trim()
   const lines = authorized.map((entry) => {
-    const desc = entry.description ? `: ${entry.description}` : ''
-    const labelPart = entry.label && entry.label !== entry.command ? `**${entry.label}** ` : ''
+    const cleanDescription = collapseLine(entry.description)
+    const cleanLabel = collapseLine(entry.label)
+    const desc = cleanDescription ? `: ${cleanDescription}` : ''
+    const labelPart = cleanLabel && cleanLabel !== entry.command ? `**${cleanLabel}** ` : ''
     return `- ${labelPart}(\`${entry.command}\`)${desc}`
   })
   return [

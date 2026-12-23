@@ -35987,7 +35987,6 @@
     },
     "filter": {
       "all": "All",
-      "connectors": "Connectors",
       "mcp": "MCP",
       "cli": "CLI",
       "skills": "Skills",
@@ -36000,7 +35999,6 @@
       "showBuiltins": "Show built-in basics ({{count}})"
     },
     "sections": {
-      "connectors": "Service Connectors",
       "mcp": "MCP Services",
       "cli": "Local CLI",
       "skills": "Extended & Bot Skills"
@@ -36040,7 +36038,8 @@
       "skillPreview": "SKILL.md preview",
       "loading": "Loading…",
       "emptyPreview": "No preview available.",
-      "previewTruncated": "Preview truncated to 32 KB."
+      "previewTruncated": "Preview truncated to 32 KB.",
+      "transportUnknown": "Unknown"
     },
     "actions": {
       "removeFromBot": "Remove from this bot",

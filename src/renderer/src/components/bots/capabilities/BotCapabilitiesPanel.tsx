@@ -26,7 +26,7 @@ export function BotCapabilitiesPanel({
   isSharedBot?: boolean
 }): React.JSX.Element {
   const t = useTranslate()
-  const hideLocalCli = readOnly || isSharedBot
+  const restrictedView = readOnly || isSharedBot
   const [filter, setFilter] = useState<CapabilityFilter>('all')
   const [search, setSearch] = useState('')
   const [showBuiltins, setShowBuiltins] = useState(false)
@@ -55,7 +55,7 @@ export function BotCapabilitiesPanel({
   }, [data.mcpItems, query])
 
   const filteredCli = useMemo(() => {
-    if (hideLocalCli) {
+    if (restrictedView) {
       return []
     }
     if (!query) {
@@ -67,7 +67,7 @@ export function BotCapabilitiesPanel({
         entry.label.toLowerCase().includes(query) ||
         entry.description.toLowerCase().includes(query)
     )
-  }, [data.cliEntries, hideLocalCli, query])
+  }, [data.cliEntries, query, restrictedView])
 
   const combinedSkills = useMemo(
     () => (showBuiltins ? [...data.skills, ...data.builtins] : data.skills),
@@ -111,22 +111,22 @@ export function BotCapabilitiesPanel({
 
   const filterTabs: { id: CapabilityFilter; label: string }[] = [
     { id: 'all', label: t('botCapabilities.filter.all', 'All') },
-    { id: 'connectors', label: t('botCapabilities.filter.connectors', 'Connectors') },
+    { id: 'connectors', label: t('bots.connectors.tab', 'Connectors') },
     { id: 'mcp', label: t('botCapabilities.filter.mcp', 'MCP') },
-    ...(!hideLocalCli
-      ? [{ id: 'cli' as const, label: t('botCapabilities.filter.cli', 'CLI') }]
-      : []),
-    ...(!isSharedBot
-      ? [{ id: 'skills' as const, label: t('botCapabilities.filter.skills', 'Skills') }]
+    ...(!restrictedView
+      ? [
+          { id: 'cli' as const, label: t('botCapabilities.filter.cli', 'CLI') },
+          { id: 'skills' as const, label: t('botCapabilities.filter.skills', 'Skills') }
+        ]
       : [])
   ]
 
   const effectiveFilter =
-    (hideLocalCli && filter === 'cli') || (isSharedBot && filter === 'skills') ? 'all' : filter
+    restrictedView && (filter === 'cli' || filter === 'skills') ? 'all' : filter
   const showConnectors = effectiveFilter === 'all' || effectiveFilter === 'connectors'
   const showMcp = effectiveFilter === 'all' || effectiveFilter === 'mcp'
-  const showCli = !hideLocalCli && (effectiveFilter === 'all' || effectiveFilter === 'cli')
-  const showSkills = !isSharedBot && (effectiveFilter === 'all' || effectiveFilter === 'skills')
+  const showCli = !restrictedView && (effectiveFilter === 'all' || effectiveFilter === 'cli')
+  const showSkills = !restrictedView && (effectiveFilter === 'all' || effectiveFilter === 'skills')
 
   const refreshLabel = t('botCapabilities.toolbar.refresh', 'Refresh capabilities')
 
@@ -196,7 +196,7 @@ export function BotCapabilitiesPanel({
           </Tooltip>
         </div>
 
-        {!isSharedBot ? (
+        {!restrictedView ? (
           <label className="flex cursor-pointer items-center justify-between gap-2 px-1 text-2xs text-muted-foreground">
             <span className="truncate">
               {t('botCapabilities.toolbar.showBuiltins', 'Show built-in basics ({{count}})', {
@@ -222,15 +222,9 @@ export function BotCapabilitiesPanel({
       {/* 4 collapsible capability sections */}
       <div className="flex min-w-0 flex-col gap-2.5">
         {showConnectors ? (
-          <CollapsibleCapabilitySection
-            title={t('botCapabilities.sections.connectors', 'Service Connectors')}
-            open={isSectionOpen('connectors', true)}
-            onToggle={() => toggleSection('connectors', true)}
-          >
-            <fieldset disabled={offline || readOnly} className="contents">
-              <BotConnectorsSection bot={bot} readOnly={readOnly} />
-            </fieldset>
-          </CollapsibleCapabilitySection>
+          <fieldset disabled={offline || readOnly} className="contents">
+            <BotConnectorsSection bot={bot} readOnly={readOnly} />
+          </fieldset>
         ) : null}
 
         {showMcp ? (
@@ -283,10 +277,9 @@ export function BotCapabilitiesPanel({
                     icon={<Terminal className="size-3.5" />}
                     name={entry.label}
                     summary={
-                      entry.version ??
-                      entry.resolvedPath ??
-                      entry.description ??
-                      t('botCapabilities.cli.notFoundOnPath', 'Not found on PATH')
+                      entry.present
+                        ? entry.version || entry.resolvedPath || entry.description || entry.command
+                        : t('botCapabilities.cli.notFoundOnPath', 'Not found on PATH')
                     }
                     source={entry.source}
                     statusTone={entry.present ? 'healthy' : 'warning'}

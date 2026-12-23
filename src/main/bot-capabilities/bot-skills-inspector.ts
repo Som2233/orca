@@ -16,7 +16,11 @@ import type { Repo } from '../../shared/repository/repo-types'
 import { collapseHomePath } from '../../shared/skills/bundled/bundled-skill-locations'
 import type { SkillDiscoveryResult } from '../../shared/skills/discovery/skills'
 import { botOwnSkillsView } from '../bots/bot-own-skills'
-import { botLinkedSkillsFolder, botSkillProjectViews } from '../bots/bot-skill-projects'
+import {
+  botLinkedSkillsFolder,
+  localSkillProjects,
+  scanSkillProject
+} from '../bots/bot-skill-projects'
 import { probeCliPresencePhase1, type CliPresenceProbeDeps } from '../cli-tools/cli-tool-probe'
 import { discoverSkillsOnTarget } from '../skills/discovery/skill-discovery-target'
 import type { SkillProviderRootOverrides } from '../skills/providers/skill-provider-destinations'
@@ -63,9 +67,14 @@ export async function inspectBotSkillsResolved(options: {
   const platform = deps.platform ?? process.platform
   const linkedSkillsFolder = deps.linkedSkillsFolder ?? botLinkedSkillsFolder(options.bot.id)
 
-  const [ownView, linkedProjects, mountsFile, discovery] = await Promise.all([
+  const [ownView, scannedLinkedProjects, mountsFile, discovery] = await Promise.all([
     botOwnSkillsView(options.botHome, platform),
-    botSkillProjectViews(options.bot.skillProjects ?? [], options.repos),
+    Promise.all(
+      localSkillProjects(options.bot.skillProjects ?? [], options.repos).map(async (repo) => ({
+        repo,
+        scanned: await scanSkillProject(repo.path)
+      }))
+    ),
     readBotSkillMounts(options.botHome),
     deps.discoverSkills
       ? deps.discoverSkills({
@@ -95,6 +104,7 @@ export async function inspectBotSkillsResolved(options: {
 
   for (const own of ownView.skills) {
     const folderName = basename(own.folder)
+    const mountedFromVault = Object.hasOwn(mountsFile.mounts, folderName)
     excludedRoots.push(own.folder)
     tier4.push({
       skillFilePath: join(own.folder, 'SKILL.md'),
@@ -106,8 +116,8 @@ export async function inspectBotSkillsResolved(options: {
         origin: 'bot-own',
         displayPath: collapseHomePath(own.folder, homeDir),
         folderName,
-        removable: true,
-        mountedFromVault: Object.hasOwn(mountsFile.mounts, folderName)
+        removable: mountedFromVault,
+        mountedFromVault
       }
     })
   }
@@ -130,23 +140,24 @@ export async function inspectBotSkillsResolved(options: {
     })
   }
 
-  for (const project of linkedProjects) {
-    if (project.status !== 'local' || !project.skillsDir) {
+  for (const { repo, scanned } of scannedLinkedProjects) {
+    if (!scanned) {
       continue
     }
-    excludedRoots.push(project.skillsDir)
-    for (const skill of project.skills) {
+    excludedRoots.push(scanned.skillsDir)
+    for (const skill of scanned.skills) {
+      excludedRoots.push(skill.folder)
       tier4.push({
-        skillFilePath: join(project.skillsDir, skill.name, 'SKILL.md'),
+        skillFilePath: skill.skillFile,
         entry: {
-          id: `linked:${project.repoId}:${skill.name}`,
+          id: `linked:${repo.id}:${normalizePathForSkillDedup(skill.folder, platform)}`,
           name: skill.name,
           description: skill.description ?? '',
           source: 'bot-mounted',
           origin: 'linked-project',
-          displayPath: collapseHomePath(project.skillsDir, homeDir),
+          displayPath: collapseHomePath(skill.folder, homeDir),
           removable: false,
-          providerLabel: project.name
+          providerLabel: repo.displayName
         }
       })
     }

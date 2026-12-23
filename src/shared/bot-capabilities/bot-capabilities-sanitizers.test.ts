@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   isPathEqualOrUnder,
   isValidCliCommandName,
+  isValidCliVersionArgs,
   isValidVaultSkillId,
   normalizePathForSkillDedup,
   parseSkillFrontmatterCliHints,
@@ -69,6 +70,26 @@ describe('bot-capabilities sanitizers & validators', () => {
     expect(isValidVaultSkillId('CON')).toBe(false)
     expect(isValidVaultSkillId('nul.txt')).toBe(false)
     expect(isValidVaultSkillId('trailing.')).toBe(false)
+  })
+
+  it('rejects execution-style flags and >4 args in versionArgs', () => {
+    expect(isValidCliVersionArgs(['--version'])).toBe(true)
+    expect(isValidCliVersionArgs(['version', '--short'])).toBe(true)
+    expect(isValidCliVersionArgs(['-v', '-a', '-b', '-d'])).toBe(true)
+    expect(isValidCliVersionArgs([])).toBe(false)
+    expect(isValidCliVersionArgs(['-a', '-b', '-d', '-f', '-g'])).toBe(false)
+    for (const bad of [
+      ['-e', 'console.log(1)'],
+      ['-e=1'],
+      ['--eval', '1+1'],
+      ['--eval=1+1'],
+      ['-c', 'id'],
+      ['-c=id'],
+      ['--command', 'whoami'],
+      ['--command=whoami']
+    ]) {
+      expect(isValidCliVersionArgs(bad)).toBe(false)
+    }
   })
 
   it('parses only safe CLI command hints from SKILL.md frontmatter', () => {

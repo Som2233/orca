@@ -1846,8 +1846,7 @@
     },
     "connectors": {
       "needYou_one": "{{count}} needs you",
-      "needYou_other": "{{count}} need you",
-      "tab": "Connectors"
+      "needYou_other": "{{count}} need you"
     },
     "failures": {
       "attachmentExpired": "{{names}}: this attachment expired. Attach it again.",

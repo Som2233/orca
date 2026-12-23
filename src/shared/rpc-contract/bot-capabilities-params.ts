@@ -34,7 +34,7 @@ const CliVersionArgs = lazyZodSchema(() =>
   z
     .array(z.string().min(1).max(64))
     .min(1)
-    .max(8)
+    .max(4)
     .refine(isValidCliVersionArgs, 'Invalid version probe arguments')
 )
 

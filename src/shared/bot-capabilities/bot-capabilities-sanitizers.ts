@@ -38,12 +38,19 @@ export function isValidVaultSkillId(skillId: string): boolean {
   return true
 }
 
+const DISALLOWED_VERSION_ARG_PATTERN = /^(?:-(?:e|c)(?:=|$)|--(?:eval|command)(?:=|$))/i
+
 export function isValidCliVersionArgs(args: readonly string[]): boolean {
-  if (args.length === 0 || args.length > 8) {
+  if (args.length === 0 || args.length > 4) {
     return false
   }
   return args.every(
-    (arg) => typeof arg === 'string' && arg.length > 0 && arg.length <= 64 && !/[\0\r\n]/.test(arg)
+    (arg) =>
+      typeof arg === 'string' &&
+      arg.length > 0 &&
+      arg.length <= 64 &&
+      !/[\0\r\n]/.test(arg) &&
+      !DISALLOWED_VERSION_ARG_PATTERN.test(arg.trim())
   )
 }
 

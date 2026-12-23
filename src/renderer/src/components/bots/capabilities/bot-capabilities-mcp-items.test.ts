@@ -106,4 +106,24 @@ describe('buildBotCapabilityMcpItems', () => {
     expect(stdio?.detail).toBe('stdio')
     expect(stdio?.removable).toBe(false)
   })
+
+  it('also hides host MCP servers and redacts raw details when readOnly is true and isSharedBot is false', () => {
+    const items = buildBotCapabilityMcpItems({
+      bot: { agent: 'codex', hostMcpServers: true },
+      tools: sampleTools,
+      problems: {},
+      hostMcpList,
+      readOnly: true,
+      isSharedBot: false,
+      t
+    })
+
+    expect(items.some((item) => item.name === 'host-sentry')).toBe(false)
+    const docs = items.find((item) => item.name === 'docs-http')
+    const stdio = items.find((item) => item.name === 'local-stdio')
+    expect(docs?.detail).toBe('https://mcp.example.com')
+    expect(docs?.removable).toBe(false)
+    expect(stdio?.detail).toBe('stdio')
+    expect(stdio?.removable).toBe(false)
+  })
 })

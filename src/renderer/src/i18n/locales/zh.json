@@ -35973,7 +35973,6 @@
     },
     "filter": {
       "all": "全部",
-      "connectors": "连接器",
       "mcp": "MCP",
       "cli": "CLI",
       "skills": "Skill",
@@ -35986,7 +35985,6 @@
       "showBuiltins": "显示内置基础项 ({{count}})"
     },
     "sections": {
-      "connectors": "服务连接器",
       "mcp": "MCP 服务",
       "cli": "本地 CLI",
       "skills": "扩展与专属 Skill"
@@ -36026,7 +36024,8 @@
       "skillPreview": "SKILL.md 预览",
       "loading": "加载中…",
       "emptyPreview": "暂无预览内容。",
-      "previewTruncated": "预览已截断至 32 KB。"
+      "previewTruncated": "预览已截断至 32 KB。",
+      "transportUnknown": "未知"
     },
     "actions": {
       "removeFromBot": "从当前 Bot 移除",

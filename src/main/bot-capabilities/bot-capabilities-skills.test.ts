@@ -1,7 +1,9 @@
-import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { errnoCodeOrUnknown } from '../../shared/errors/errno-code'
+import type { Repo } from '../../shared/repository/repo-types'
 import type { SkillDiscoveryResult } from '../../shared/skills/discovery/skills'
 import { BUNDLED_SKILL_SOURCES } from '../skills/bundled-skill-install/bundled-skill-sources'
 import {
@@ -370,5 +372,156 @@ describe('skill vault mount/unmount and 4-tier bot skill inspection', () => {
         resolvedPath: process.platform === 'win32' ? 'C:\\tools\\git.exe' : '/usr/bin/git'
       }
     ])
+  })
+
+  it('refuses to overwrite or unmount native private skills not mounted from the skill vault', async () => {
+    const nativeDir = join(botHomeDir, 'skills', 'native-private')
+    await writeSkill(
+      nativeDir,
+      '---\nname: native-private\ndescription: Authored directly in bot home\n---\n# Native\n'
+    )
+
+    const vaultSkillDir = join(skillVaultDirectory(userDataDir), 'native-private')
+    await writeSkill(
+      vaultSkillDir,
+      '---\nname: native-private\ndescription: Vault version\n---\n# Vault\n'
+    )
+
+    // Refuses to mount/overwrite native private skill
+    await expect(
+      mountVaultSkillToBot({
+        botHome: botHomeDir,
+        skillId: 'native-private',
+        agent: 'codex',
+        userDataPath: userDataDir
+      })
+    ).rejects.toThrow(/native private skill/)
+    expect(await readFile(join(nativeDir, 'SKILL.md'), 'utf8')).toContain('# Native')
+
+    // Refuses to unmount/delete native private skill
+    await expect(
+      unmountSkillFromBot({
+        botHome: botHomeDir,
+        skillId: 'native-private',
+        agent: 'codex'
+      })
+    ).rejects.toThrow(/not mounted from the skill vault/)
+    expect(await readFile(join(nativeDir, 'SKILL.md'), 'utf8')).toContain('# Native')
+
+    // Inspector marks native private skill as non-removable
+    const inspected = await inspectBotSkills({
+      bot: { id: 'bot-1', agent: 'codex', skillProjects: [] },
+      botHome: botHomeDir,
+      repos: [],
+      deps: {
+        homeDir: rootDir,
+        linkedSkillsFolder: join(rootDir, 'linked'),
+        discoverSkills: async () => ({ scannedAt: 0, sources: [], skills: [] })
+      }
+    })
+    const nativeEntry = inspected.skills.find((item) => item.name === 'native-private')
+    expect(nativeEntry?.mountedFromVault).toBe(false)
+    expect(nativeEntry?.removable).toBe(false)
+  })
+
+  it('rejects both file symlinks and directory symlinks inside a vault skill', async () => {
+    const outsideFile = join(rootDir, 'outside.txt')
+    const outsideDir = join(rootDir, 'outside-dir')
+    await writeFile(outsideFile, 'secret', 'utf8')
+    await mkdir(outsideDir, { recursive: true })
+    await writeFile(join(outsideDir, 'data.txt'), 'secret-dir', 'utf8')
+
+    // Directory symlink inside vault skill (junction on win32 works without elevation)
+    const dirLinkSkill = join(skillVaultDirectory(userDataDir), 'has-dir-link')
+    await writeSkill(dirLinkSkill, '---\nname: has-dir-link\ndescription: Test\n---\n# Body\n')
+    await symlink(
+      outsideDir,
+      join(dirLinkSkill, 'linked-sub'),
+      process.platform === 'win32' ? 'junction' : 'dir'
+    )
+    await expect(
+      mountVaultSkillToBot({
+        botHome: botHomeDir,
+        skillId: 'has-dir-link',
+        userDataPath: userDataDir
+      })
+    ).rejects.toThrow(/disallowed symlink/)
+
+    // File symlink inside vault skill (skip only if OS denies unprivileged file symlinks)
+    const fileLinkSkill = join(skillVaultDirectory(userDataDir), 'has-file-link')
+    await writeSkill(fileLinkSkill, '---\nname: has-file-link\ndescription: Test\n---\n# Body\n')
+    let fileSymlinkCreated = true
+    try {
+      await symlink(outsideFile, join(fileLinkSkill, 'linked.txt'), 'file')
+    } catch (error) {
+      if (errnoCodeOrUnknown(error) === 'EPERM') {
+        fileSymlinkCreated = false
+      } else {
+        throw error
+      }
+    }
+    if (fileSymlinkCreated) {
+      await expect(
+        mountVaultSkillToBot({
+          botHome: botHomeDir,
+          skillId: 'has-file-link',
+          userDataPath: userDataDir
+        })
+      ).rejects.toThrow(/disallowed symlink/)
+    }
+  })
+
+  it('reads nested linked project skills with custom frontmatter names accurately for preview and cliHints', async () => {
+    const repoRoot = join(rootDir, 'linked-repo')
+    const nestedSkillDir = join(repoRoot, '.agents', 'skills', 'team', 'deep-folder')
+    await writeSkill(
+      nestedSkillDir,
+      '---\nname: custom-nested-skill\ndescription: Nested repo skill\nrequires_cli:\n  - git\n---\n# Nested Skill Body\n'
+    )
+
+    const repo: Repo = {
+      id: 'repo-nested',
+      path: repoRoot,
+      displayName: 'Linked Repo',
+      badgeColor: '#000000',
+      addedAt: 1
+    }
+
+    const inspected = await inspectBotSkills({
+      bot: { id: 'bot-1', agent: 'codex', skillProjects: ['repo-nested'] },
+      botHome: botHomeDir,
+      repos: [repo],
+      deps: {
+        homeDir: rootDir,
+        linkedSkillsFolder: join(rootDir, 'linked'),
+        discoverSkills: async () => ({ scannedAt: 0, sources: [], skills: [] })
+      }
+    })
+
+    const linkedEntry = inspected.skills.find((item) => item.name === 'custom-nested-skill')
+    expect(linkedEntry).toBeDefined()
+    expect(linkedEntry?.origin).toBe('linked-project')
+    expect(linkedEntry?.displayPath).toContain('deep-folder')
+
+    const detail = await readBotSkillDetail({
+      bot: { id: 'bot-1', agent: 'codex', skillProjects: ['repo-nested'] },
+      botHome: botHomeDir,
+      repos: [repo],
+      skillId: linkedEntry!.id,
+      deps: {
+        homeDir: rootDir,
+        linkedSkillsFolder: join(rootDir, 'linked'),
+        discoverSkills: async () => ({ scannedAt: 0, sources: [], skills: [] }),
+        probeCliDeps: {
+          homeDir: rootDir,
+          getEnv: async () => ({ PATH: '/usr/bin' }),
+          findCommands: async () => new Set(['git']),
+          resolveCommand: async () =>
+            process.platform === 'win32' ? 'C:\\tools\\git.exe' : '/usr/bin/git'
+        }
+      }
+    })
+    expect(detail.content).toContain('# Nested Skill Body')
+    expect(detail.cliHints.map((hint) => hint.command)).toEqual(['git'])
   })
 })
