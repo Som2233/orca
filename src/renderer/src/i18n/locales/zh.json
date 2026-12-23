@@ -36282,5 +36282,83 @@
       "snoozeFailed": "暂缓任务项失败。"
     },
     "projectMdLabel": "PROJECT.md"
+  },
+  "botCapabilities": {
+    "mcp": {
+      "inheritedPluginSummary": "继承自 Agent 插件",
+      "inheritedSummary": "继承自 Agent 原生配置",
+      "hostListSource": "Orca 主机 MCP 列表",
+      "agentNativeSource": "Agent 原生配置"
+    },
+    "section": {
+      "itemCount_one": "{{count}} 项",
+      "itemCount_other": "{{count}} 项"
+    },
+    "filter": {
+      "all": "全部",
+      "mcp": "MCP",
+      "cli": "CLI",
+      "skills": "Skill",
+      "ariaLabel": "能力分类"
+    },
+    "toolbar": {
+      "refresh": "刷新能力",
+      "searchPlaceholder": "筛选能力…",
+      "searchAriaLabel": "筛选能力",
+      "showBuiltins": "显示内置基础项 ({{count}})"
+    },
+    "sections": {
+      "mcp": "MCP 服务",
+      "cli": "本地 CLI",
+      "skills": "扩展与专属 Skill"
+    },
+    "empty": {
+      "mcp": "当前 Bot 暂无生效的 MCP 服务。",
+      "cli": "当前 Bot 暂无授权的本地 CLI 工具。",
+      "skills": "当前 Bot 暂无生效的扩展或挂载 Skill。"
+    },
+    "cli": {
+      "notFoundOnPath": "未在 PATH 中找到",
+      "versionNotChecked": "尚未检测"
+    },
+    "source": {
+      "botMounted": "按需挂载",
+      "globalPassive": "全局被动注入",
+      "runtimeInherited": "底座继承",
+      "builtin": "内置基础"
+    },
+    "origin": {
+      "botMounted": "为当前 Bot 专属挂载，移除后仅影响此 Bot。",
+      "globalPassive": "由全局或主机配置被动注入，在此审计视图中为只读。",
+      "runtimeInherited": "继承自 Agent 底座的原生配置，此处为只读。",
+      "builtin": "Orca 或 Agent 底座自带的内置能力，为只读项。"
+    },
+    "detail": {
+      "mcpSubtitle": "MCP 服务配置与状态",
+      "transport": "传输方式",
+      "endpoint": "端点 / 命令",
+      "problemLabel": "状态异常",
+      "command": "命令",
+      "description": "描述",
+      "resolvedPath": "解析路径",
+      "version": "版本",
+      "location": "位置",
+      "linkedCli": "关联的 CLI",
+      "skillPreview": "SKILL.md 预览",
+      "loading": "加载中…",
+      "emptyPreview": "暂无预览内容。",
+      "previewTruncated": "预览已截断至 32 KB。",
+      "transportUnknown": "未知"
+    },
+    "actions": {
+      "removeFromBot": "从当前 Bot 移除",
+      "checkVersion": "检测版本"
+    },
+    "errors": {
+      "probeFailed": "检测 CLI 版本失败",
+      "removeFailed": "移除能力失败",
+      "detailFailed": "加载 Skill 详情失败"
+    },
+    "tab": "能力"
   }
 }
