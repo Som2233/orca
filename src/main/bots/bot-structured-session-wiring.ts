@@ -51,6 +51,7 @@ import {
   appendBotBoundProjectInstructions,
   getBotMcpWorkspaceKey
 } from './bot-project-session-context'
+import { appendBotAuthorizedCliInstructions } from '../cli-tools/bot-cli-allowlist-store'
 
 /** The agents that reload a watched skills folder mid-chat (checked on Claude 2.1.319, Codex 0.163). */
 const LIVE_SKILLS_PROVIDERS = new Set(['claude', 'codex'])
@@ -213,7 +214,8 @@ export function botStructuredSessionWiring(
         launchDirectory,
         linkedSkills
       )
-      return appendBotBoundProjectInstructions(base, bot, deps.store())
+      const withProject = await appendBotBoundProjectInstructions(base, bot, deps.store())
+      return appendBotAuthorizedCliInstructions(withProject, bot ? botHomeFolder(bot) : null)
     },
     resolveSessionEnv: (record) => resolveBotSessionEnv(botOfRecord(record), deps.store()),
     // The agent turned its roots down after launch: its next turn gets the list.

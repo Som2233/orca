@@ -183,6 +183,19 @@ import {
   BotSlackIconWanted
 } from './bot-avatar-params'
 import {
+  BotCapabilitiesCliListParams,
+  BotCapabilitiesCliMutateParams,
+  BotCapabilitiesCliProbeParams,
+  BotCapabilitiesCliRegistryAddParams,
+  BotCapabilitiesCliRegistryListParams,
+  BotCapabilitiesCliRegistryRemoveParams,
+  BotCapabilitiesSkillsDetailParams,
+  BotCapabilitiesSkillsListParams,
+  BotCapabilitiesSkillsMountParams,
+  BotCapabilitiesSkillsUnmountParams,
+  BotCapabilitiesSkillsVaultListParams
+} from './bot-capabilities-params'
+import {
   BotOfferKey,
   BotRemoteOfferReceipt,
   BotRemoteOfferReservation,
@@ -1495,6 +1508,18 @@ export const RPC_PARAMS_BY_METHOD = {
   'bots.avatar.slackIcon.upload': BotSlackIconUpload,
   'bots.avatar.slackIcon.wanted': BotSlackIconWanted,
   'bots.avatar.upload': BotAvatarUpload,
+  'bots.capabilities.cli.add': BotCapabilitiesCliMutateParams,
+  'bots.capabilities.cli.list': BotCapabilitiesCliListParams,
+  'bots.capabilities.cli.probe': BotCapabilitiesCliProbeParams,
+  'bots.capabilities.cli.remove': BotCapabilitiesCliMutateParams,
+  'bots.capabilities.cliRegistry.add': BotCapabilitiesCliRegistryAddParams,
+  'bots.capabilities.cliRegistry.list': BotCapabilitiesCliRegistryListParams,
+  'bots.capabilities.cliRegistry.remove': BotCapabilitiesCliRegistryRemoveParams,
+  'bots.capabilities.skills.detail': BotCapabilitiesSkillsDetailParams,
+  'bots.capabilities.skills.list': BotCapabilitiesSkillsListParams,
+  'bots.capabilities.skills.mount': BotCapabilitiesSkillsMountParams,
+  'bots.capabilities.skills.unmount': BotCapabilitiesSkillsUnmountParams,
+  'bots.capabilities.skills.vaultList': BotCapabilitiesSkillsVaultListParams,
   'bots.chat.open': BotChat,
   'bots.chat.reset': BotChatReset,
   'bots.chatTree': BotChatTreeRead,

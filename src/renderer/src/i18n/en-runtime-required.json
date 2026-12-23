@@ -1670,6 +1670,12 @@
       "wslMoveOwnedByHost": "This automation's project now runs on its WSL host, which runs this automation there. Orca no longer runs this local copy."
     }
   },
+  "botCapabilities": {
+    "section": {
+      "itemCount_one": "{{count}} item",
+      "itemCount_other": "{{count}} items"
+    }
+  },
   "bots": {
     "access": {
       "actsAsYou": "They act as you on {{computer}}.",
@@ -1840,7 +1846,8 @@
     },
     "connectors": {
       "needYou_one": "{{count}} needs you",
-      "needYou_other": "{{count}} need you"
+      "needYou_other": "{{count}} need you",
+      "tab": "Connectors"
     },
     "failures": {
       "attachmentExpired": "{{names}}: this attachment expired. Attach it again.",
