@@ -77,6 +77,7 @@ export abstract class UpdaterState {
   protected getAutomaticUpdates: (() => boolean) | null = null
   protected availableReleaseUrl: string | null = null
   protected availableReleaseNotes: string | null = null
+  protected availableReleaseNotesVersion: string | null = null
   protected pendingCheckFailureKey: string | null = null
   protected pendingCheckFailurePromise: Promise<void> | null = null
   protected autoUpdateCheckTimer: ReturnType<typeof setTimeout> | null = null
@@ -164,14 +165,16 @@ export abstract class UpdaterState {
   protected applyTrackedReleaseNotes(status: UpdateStatus): UpdateStatus {
     if (status.state === 'available') {
       this.availableReleaseNotes = status.releaseNotes ?? null
+      this.availableReleaseNotesVersion = status.releaseNotes ? status.version : null
       return status
     }
-    if (status.state === 'downloaded') {
+    if (status.state === 'downloading' || status.state === 'downloaded') {
       if (status.releaseNotes) {
         this.availableReleaseNotes = status.releaseNotes
+        this.availableReleaseNotesVersion = status.version
         return status
       }
-      return this.availableReleaseNotes
+      return this.availableReleaseNotes && this.availableReleaseNotesVersion === status.version
         ? { ...status, releaseNotes: this.availableReleaseNotes }
         : status
     }
@@ -181,6 +184,7 @@ export abstract class UpdaterState {
       status.state === 'not-available'
     ) {
       this.availableReleaseNotes = null
+      this.availableReleaseNotesVersion = null
     }
     return status
   }

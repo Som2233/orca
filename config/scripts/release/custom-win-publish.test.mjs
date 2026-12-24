@@ -274,6 +274,87 @@ describe('custom-win-publish', () => {
     ).toBe(0)
   })
 
+  it('replaces existing folded, quoted, or mid-file releaseNotes fields cleanly via YAML AST', () => {
+    const existingVariants = [
+      [
+        'version: 1.4.315-custom.4',
+        'files:',
+        '  - url: orca-windows-setup.exe',
+        `    sha512: ${INSTALLER_SHA512}`,
+        `    size: ${INSTALLER_BYTES.length}`,
+        'path: orca-windows-setup.exe',
+        `sha512: ${INSTALLER_SHA512}`,
+        'releaseNotes: >',
+        '  folded previous notes',
+        '  across multiple lines',
+        "releaseDate: '2026-12-20T00:00:00.000Z'",
+        ''
+      ].join('\n'),
+      [
+        'version: 1.4.315-custom.4',
+        'files:',
+        '  - url: orca-windows-setup.exe',
+        `    sha512: ${INSTALLER_SHA512}`,
+        `    size: ${INSTALLER_BYTES.length}`,
+        'path: orca-windows-setup.exe',
+        `sha512: ${INSTALLER_SHA512}`,
+        'releaseNotes: "quoted\\nold notes"',
+        "releaseDate: '2026-12-20T00:00:00.000Z'",
+        ''
+      ].join('\n'),
+      [
+        'version: 1.4.315-custom.4',
+        'files:',
+        '  - url: orca-windows-setup.exe',
+        `    sha512: ${INSTALLER_SHA512}`,
+        `    size: ${INSTALLER_BYTES.length}`,
+        'path: orca-windows-setup.exe',
+        `sha512: ${INSTALLER_SHA512}`,
+        "releaseNotes: 'single-quoted old notes'",
+        "releaseDate: '2026-12-20T00:00:00.000Z'",
+        ''
+      ].join('\n')
+    ]
+
+    const replacementNotes = '## 新版本\n\n- 替换已有 releaseNotes 字段\n  - 保留其余清单字段'
+
+    for (const initialManifest of existingVariants) {
+      const distDir = createTempDistDir({
+        'latest.yml': initialManifest,
+        'orca-windows-setup.exe': INSTALLER_BYTES,
+        'orca-windows-setup.exe.blockmap': 'blockmap-bytes'
+      })
+
+      const result = prepareAndVerifyCustomWinAssets({
+        distDir,
+        expectedVersion: '1.4.315-custom.4',
+        notes: replacementNotes
+      })
+
+      const latestBytes = readFileSync(join(distDir, 'latest.yml'))
+      const stableBytes = readFileSync(join(distDir, 'stable.yml'))
+      expect(Buffer.compare(latestBytes, stableBytes)).toBe(0)
+
+      const parsedYaml = YAML.parse(latestBytes.toString('utf8'))
+      const parsedByElectronUpdater = parseUpdateInfo(
+        stableBytes.toString('utf8'),
+        'stable.yml',
+        'https://github.com/Som2233/orca/releases/latest/download/stable.yml'
+      )
+
+      expect(result.releaseNotes).toBe(replacementNotes)
+      expect(parsedYaml).toMatchObject({
+        version: '1.4.315-custom.4',
+        path: 'orca-windows-setup.exe',
+        sha512: INSTALLER_SHA512,
+        releaseDate: '2026-12-20T00:00:00.000Z',
+        releaseNotes: replacementNotes
+      })
+      expect(parsedByElectronUpdater.releaseNotes).toBe(replacementNotes)
+      expect(parsedByElectronUpdater.releaseDate).toBe('2026-12-20T00:00:00.000Z')
+    }
+  })
+
   it('enforces --notes-file > --notes > default fallback precedence and rejects invalid notes inputs', () => {
     const dir = createTempDistDir({
       'release.md': '\r\nFrom file\r\n- bullet\r\n',

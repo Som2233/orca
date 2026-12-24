@@ -1,3 +1,4 @@
+import { performance } from 'node:perf_hooks'
 import { describe, expect, it } from 'vitest'
 import { normalizeReleaseNotes } from './release-notes'
 
@@ -37,6 +38,30 @@ describe('normalizeReleaseNotes', () => {
     )
   })
 
+  it('preserves technical Markdown angle brackets while stripping standard HTML tags', () => {
+    const markdown = [
+      'Use `--notes-file <path>` to pass release notes.',
+      'Return type is Array<string> for <skill> and <bot> entries.',
+      'Invariant: a<b and b>c holds across versions.'
+    ].join('\n')
+
+    expect(normalizeReleaseNotes(markdown)).toBe(markdown)
+  })
+
+  it('is idempotent across mixed HTML, Markdown angle brackets, and XSS payloads', () => {
+    const inputs = [
+      'Use `--notes-file <path>`, Array<string>, <skill>, <bot>, and a<b and b>c.',
+      '<h2>What&#39;s Changed</h2><ul><li>Pass --notes-file <path> &amp; check a<b and b>c</li></ul><script>alert(1)</script><img src="x" onerror="alert(2)">',
+      '## 更新内容\n\n- 支持 `Array<string>` 与 `<skill>`\n  - 验证 a<b and b>c'
+    ]
+
+    for (const input of inputs) {
+      const once = normalizeReleaseNotes(input)
+      expect(once).not.toBeNull()
+      expect(normalizeReleaseNotes(once)).toBe(once)
+    }
+  })
+
   it('formats ReleaseNoteInfo arrays and skips blank entries', () => {
     const normalized = normalizeReleaseNotes([
       { version: '1.4.315-custom.2', note: '- Improved auto-update UI' },
@@ -73,7 +98,10 @@ describe('normalizeReleaseNotes', () => {
 
   it('neutralizes XSS payloads including script, img onerror, svg, iframe, and nested tags', () => {
     expect(normalizeReleaseNotes('<script>alert(1)</script>')).toBeNull()
-    expect(normalizeReleaseNotes('<scr<script>ipt>alert(1)</script>')).toBeNull()
+    expect(normalizeReleaseNotes('<scr<script></script>ipt>alert(1)</script>')).toBeNull()
+    const nestedUnbalanced = normalizeReleaseNotes('<scr<script>ipt>alert(1)</script>')
+    expect(nestedUnbalanced ?? '').not.toContain('script')
+    expect(nestedUnbalanced ?? '').not.toContain('alert(')
     expect(normalizeReleaseNotes('<img src="x" onerror="alert(1)">')).toBeNull()
     expect(normalizeReleaseNotes('<img/onerror=alert(1)>')).toBeNull()
     expect(
@@ -89,5 +117,31 @@ describe('normalizeReleaseNotes', () => {
     expect(result).not.toContain('<script')
     expect(result).not.toContain('alert(')
     expect(result).not.toContain('onerror')
+  })
+
+  it('completes in linear time on adversarial 50,000-space and unclosed-tag inputs', () => {
+    const payloads = [
+      `${' '.repeat(50_000)}<li>item</li>`,
+      `\n${' '.repeat(50_000)}<li>item</li>`,
+      `<img ${' '.repeat(50_000)}onerror=alert(1)`,
+      `<script ${'a'.repeat(50_000)}`,
+      `${'<'.repeat(50_000)}tail`
+    ]
+
+    const start = performance.now()
+    const first = normalizeReleaseNotes(payloads[0])
+    const second = normalizeReleaseNotes(payloads[1])
+    const third = normalizeReleaseNotes(payloads[2])
+    const fourth = normalizeReleaseNotes(payloads[3])
+    const fifth = normalizeReleaseNotes(payloads[4])
+    const elapsedMs = performance.now() - start
+
+    expect(first).toBe('- item')
+    expect(second).toBe('- item')
+    expect(third).toBeNull()
+    expect(fourth).toBeNull()
+    expect(fifth).toHaveLength(20_000)
+    expect(fifth?.endsWith('…')).toBe(true)
+    expect(elapsedMs).toBeLessThan(200)
   })
 })

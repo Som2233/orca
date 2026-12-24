@@ -97,6 +97,7 @@ export abstract class UpdaterStatus extends BaseUpdaterState {
     this.availableVersion = null
     this.availableReleaseUrl = null
     this.availableReleaseNotes = null
+    this.availableReleaseNotesVersion = null
     this.automaticDownloadOfferVersion = null
     this.automaticDownloadVersion = null
   }

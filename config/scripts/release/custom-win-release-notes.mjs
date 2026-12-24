@@ -93,29 +93,6 @@ export function formatYamlReleaseNotesField(releaseNotes) {
   return `releaseNotes: |2-\n${indentedLines.join('\n')}`
 }
 
-function stripTopLevelYamlField(manifestLines, fieldName) {
-  const prefixRe = new RegExp(`^${fieldName}:(?:\\s|$)`)
-  const result = []
-  let skipping = false
-  for (const line of manifestLines) {
-    if (skipping) {
-      if (line.length === 0 || /^\s/.test(line)) {
-        continue
-      }
-      skipping = false
-    }
-    if (prefixRe.test(line)) {
-      skipping = true
-      continue
-    }
-    result.push(line)
-  }
-  while (result.length > 0 && (result.at(-1)?.trim().length ?? 0) === 0) {
-    result.pop()
-  }
-  return result
-}
-
 export function upsertReleaseNotesInManifest(manifestText, releaseNotes) {
   if (typeof manifestText !== 'string' || manifestText.trim().length === 0) {
     throw new Error('Windows update manifest (latest.yml) is empty')
@@ -125,9 +102,19 @@ export function upsertReleaseNotesInManifest(manifestText, releaseNotes) {
     throw new Error('Cannot write empty releaseNotes into Windows update manifest')
   }
   const cleanManifest = manifestText.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n')
-  const baseLines = stripTopLevelYamlField(cleanManifest.split('\n'), 'releaseNotes')
+  const doc = YAML.parseDocument(cleanManifest)
+  if (doc.errors.length > 0) {
+    throw new Error(
+      `Windows update manifest (latest.yml) is invalid YAML: ${doc.errors[0].message}`
+    )
+  }
+  if (!YAML.isMap(doc.contents)) {
+    throw new Error('Windows update manifest (latest.yml) must parse to a YAML mapping')
+  }
+  doc.delete('releaseNotes')
+  const baseYaml = doc.toString({ lineWidth: 0 }).replace(/\r\n?/g, '\n').trimEnd()
   const notesField = formatYamlReleaseNotesField(normalizedNotes)
-  const updatedManifest = `${baseLines.join('\n')}\n${notesField}\n`
+  const updatedManifest = `${baseYaml}\n${notesField}\n`
 
   const parsed = YAML.parse(updatedManifest)
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {

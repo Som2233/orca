@@ -118,7 +118,7 @@ function createHarness() {
     setUserInitiatedCheck: vi.fn()
   })
 
-  return { autoUpdater, publishedOffers, sentStatuses }
+  return { autoUpdater, tracker, publishedOffers, sentStatuses }
 }
 
 describe('registerAutoUpdaterHandlers releaseNotes forwarding', () => {
@@ -126,8 +126,8 @@ describe('registerAutoUpdaterHandlers releaseNotes forwarding', () => {
     vi.clearAllMocks()
   })
 
-  it('forwards sanitized releaseNotes on update-available and carries them into update-downloaded', async () => {
-    const { autoUpdater, publishedOffers, sentStatuses } = createHarness()
+  it('forwards sanitized releaseNotes across available, downloading, and downloaded without bleeding across versions', async () => {
+    const { autoUpdater, tracker, publishedOffers, sentStatuses } = createHarness()
 
     autoUpdater.emit('update-available', {
       version: '1.4.315-custom.1',
@@ -144,6 +144,14 @@ describe('registerAutoUpdaterHandlers releaseNotes forwarding', () => {
       releaseNotes: 'Highlights\n\n- Faster startup'
     })
 
+    autoUpdater.emit('download-progress', { percent: 42.4 })
+    expect(sentStatuses.at(-1)).toEqual({
+      state: 'downloading',
+      percent: 42,
+      version: '1.4.315-custom.1',
+      releaseNotes: 'Highlights\n\n- Faster startup'
+    })
+
     autoUpdater.emit('update-downloaded', {
       version: '1.4.315-custom.1',
       downloadedFile: 'orca-windows-setup.exe'
@@ -155,6 +163,14 @@ describe('registerAutoUpdaterHandlers releaseNotes forwarding', () => {
       releaseUrl: undefined,
       releaseNotes: 'Highlights\n\n- Faster startup'
     })
+
+    // A different version without notes must not inherit the previous version's cached notes.
+    const nextVersionDownloading = tracker.track({
+      state: 'downloading',
+      percent: 10,
+      version: '1.4.315-custom.2'
+    })
+    expect('releaseNotes' in nextVersionDownloading).toBe(false)
   })
 
   it('handles ReleaseNoteInfo[] arrays and omits releaseNotes when absent or empty', async () => {

@@ -52,6 +52,47 @@ describe('UpdateCard releaseNotes rendering', () => {
     expect(screen.getByRole('region', { name: 'Release notes' }).textContent).toBe(notes)
   })
 
+  it('binds cached releaseNotes to the target version so earlier notes never bleed onto a newer version', () => {
+    seedUpdateStatus({
+      state: 'available',
+      version: '1.4.315-custom.1',
+      changelog: null,
+      releaseNotes: 'Notes for custom.1'
+    })
+
+    const { rerender } = render(<UpdateCard />)
+    expect(screen.getByRole('region', { name: 'Release notes' }).textContent).toBe(
+      'Notes for custom.1'
+    )
+
+    useAppStore.getState().setUpdateStatus({
+      state: 'downloading',
+      version: '1.4.315-custom.2',
+      percent: 20
+    })
+    rerender(<UpdateCard />)
+    expect(screen.queryByRole('region', { name: 'Release notes' })).toBeNull()
+    expect(useAppStore.getState().updateReleaseNotes).toBeNull()
+
+    useAppStore.getState().setUpdateStatus({
+      state: 'downloading',
+      version: '1.4.315-custom.2',
+      percent: 60,
+      releaseNotes: 'Notes for custom.2'
+    })
+    rerender(<UpdateCard />)
+    expect(screen.getByRole('region', { name: 'Release notes' }).textContent).toBe(
+      'Notes for custom.2'
+    )
+
+    useAppStore.getState().setUpdateStatus({
+      state: 'downloaded',
+      version: '1.4.315-custom.3'
+    })
+    rerender(<UpdateCard />)
+    expect(screen.queryByRole('region', { name: 'Release notes' })).toBeNull()
+  })
+
   it('omits the release notes box cleanly when releaseNotes is absent or empty', () => {
     seedUpdateStatus({
       state: 'available',
@@ -72,17 +113,29 @@ describe('UpdateCard releaseNotes rendering', () => {
     expect(screen.queryByRole('region', { name: 'Release notes' })).toBeNull()
   })
 
-  it('renders XSS payloads as harmless plain text without injecting HTML elements', () => {
+  it('preserves Markdown angle brackets without double-stripping and never injects raw HTML elements', () => {
+    const technicalNotes = 'Use --notes-file <path> with Array<string> when a<b and b>c.'
     seedUpdateStatus({
       state: 'available',
       version: '1.4.315-custom.3',
       changelog: null,
-      releaseNotes: '<script>alert(1)</script><img src="x" onerror="alert(2)">Safe update detail'
+      releaseNotes: technicalNotes
     })
 
-    const { container } = render(<UpdateCard />)
-    const region = screen.getByRole('region', { name: 'Release notes' })
-    expect(region.textContent).toBe('Safe update detail')
+    const { container, rerender } = render(<UpdateCard />)
+    expect(screen.getByRole('region', { name: 'Release notes' }).textContent).toBe(technicalNotes)
+
+    // Even if raw HTML text reached the renderer directly, React renders it as harmless text nodes only.
+    const rawHtmlPayload = '<script>alert(1)</script><img src="x" onerror="alert(2)">Safe text'
+    seedUpdateStatus({
+      state: 'available',
+      version: '1.4.315-custom.4',
+      changelog: null,
+      releaseNotes: rawHtmlPayload
+    })
+    rerender(<UpdateCard />)
+
+    expect(screen.getByRole('region', { name: 'Release notes' }).textContent).toBe(rawHtmlPayload)
     expect(container.querySelector('script')).toBeNull()
     expect(container.querySelector('img')).toBeNull()
   })

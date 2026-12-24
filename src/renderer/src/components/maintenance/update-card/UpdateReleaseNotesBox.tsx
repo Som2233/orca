@@ -1,17 +1,30 @@
 import { useTranslate } from '@/i18n/use-translate'
-import {
-  normalizeReleaseNotes,
-  type RawReleaseNotes
-} from '../../../../../shared/updater/release-notes'
+
+function trimOuterBlankLines(text: string): string | null {
+  const normalized = text.replace(/\r\n?/g, '\n')
+  const lines = normalized.split('\n')
+  let start = 0
+  while (start < lines.length && lines[start].trim().length === 0) {
+    start += 1
+  }
+  let end = lines.length
+  while (end > start && lines[end - 1].trim().length === 0) {
+    end -= 1
+  }
+  if (start >= end) {
+    return null
+  }
+  return lines.slice(start, end).join('\n')
+}
 
 export function UpdateReleaseNotesBox({
   releaseNotes
 }: {
-  releaseNotes?: RawReleaseNotes
+  releaseNotes?: string | null
 }): React.JSX.Element | null {
   const t = useTranslate()
-  const normalized = normalizeReleaseNotes(releaseNotes)
-  if (!normalized) {
+  const displayText = typeof releaseNotes === 'string' ? trimOuterBlankLines(releaseNotes) : null
+  if (!displayText) {
     return null
   }
   return (
@@ -25,7 +38,7 @@ export function UpdateReleaseNotesBox({
         tabIndex={0}
         className="max-h-36 overflow-y-auto whitespace-pre-wrap break-words text-xs leading-relaxed text-foreground/90 scrollbar-sleek"
       >
-        {normalized}
+        {displayText}
       </div>
     </div>
   )
