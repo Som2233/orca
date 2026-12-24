@@ -6,6 +6,7 @@ import { Button } from '../../ui/button'
 import { Progress } from '../../ui/progress'
 import { useTranslate } from '@/i18n/use-translate'
 import { openAppHttpLink } from '@/lib/browser/navigation/app-http-link-open'
+import { UpdateReleaseNotesBox } from './UpdateReleaseNotesBox'
 
 function isAnimatedGif(url: string | undefined): boolean {
   return typeof url === 'string' && url.toLowerCase().endsWith('.gif')
@@ -15,6 +16,7 @@ export function UpdateDownloadingContent({
   version,
   percent,
   changelog,
+  releaseNotes,
   prefersReducedMotion,
   mediaFailed,
   mediaLoaded,
@@ -26,6 +28,7 @@ export function UpdateDownloadingContent({
   version: string
   percent: number
   changelog: ChangelogData | null
+  releaseNotes?: string | null
   prefersReducedMotion: boolean
   mediaFailed: boolean
   mediaLoaded: boolean
@@ -86,6 +89,7 @@ export function UpdateDownloadingContent({
               value0: version
             })}
       </p>
+      {!release && <UpdateReleaseNotesBox releaseNotes={releaseNotes} />}
       {showReleaseNotes && releaseNotesUrl && (
         <button
           type="button"
@@ -111,6 +115,7 @@ export function UpdateDownloadingContent({
 
 export function UpdateReadyToInstallContent({
   version,
+  releaseNotes,
   requiredByTeam,
   requiredByOrca,
   automaticInstallHeld,
@@ -118,6 +123,7 @@ export function UpdateReadyToInstallContent({
   onClose
 }: {
   version: string
+  releaseNotes?: string | null
   requiredByTeam?: boolean
   requiredByOrca?: boolean
   automaticInstallHeld?: boolean
@@ -162,6 +168,7 @@ export function UpdateReadyToInstallContent({
                 { value0: version }
               )}
       </p>
+      <UpdateReleaseNotesBox releaseNotes={releaseNotes} />
       {automaticInstallHeld && (
         <p className="text-xs text-muted-foreground">
           {t(

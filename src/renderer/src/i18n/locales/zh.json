@@ -29148,6 +29148,10 @@
     }
   },
   "updates": {
+    "releaseNotes": {
+      "heading": "更新内容",
+      "ariaLabel": "发布说明"
+    },
     "installOnQuit": {
       "title": "更新已准备就绪，可安装",
       "summary": "退出 Orca，安装完成后重新打开",

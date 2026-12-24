@@ -96,6 +96,8 @@ export abstract class UpdaterStatus extends BaseUpdaterState {
   protected clearAvailableUpdateContext(): void {
     this.availableVersion = null
     this.availableReleaseUrl = null
+    this.availableReleaseNotes = null
+    this.availableReleaseNotesVersion = null
     this.automaticDownloadOfferVersion = null
     this.automaticDownloadVersion = null
   }
@@ -237,10 +239,11 @@ export abstract class UpdaterStatus extends BaseUpdaterState {
       }
     }
 
+    const trackedStatus = this.applyTrackedReleaseNotes(status)
     const preparedStatus: UpdateStatus =
-      status.state === 'downloaded' && this.canInstallOnNormalQuit(status.version)
-        ? { ...status, installOnQuit: true }
-        : status
+      trackedStatus.state === 'downloaded' && this.canInstallOnNormalQuit(trackedStatus.version)
+        ? { ...trackedStatus, installOnQuit: true }
+        : trackedStatus
     const sourcedStatus: UpdateStatus =
       this.activeUpdateSource === 'release'
         ? this.decorateStatusWithDelayedUpdate(preparedStatus)

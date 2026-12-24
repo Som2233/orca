@@ -76,6 +76,8 @@ export abstract class UpdaterState {
   protected getAutomaticUpdateMode: (() => AutomaticUpdateMode) | null = null
   protected getAutomaticUpdates: (() => boolean) | null = null
   protected availableReleaseUrl: string | null = null
+  protected availableReleaseNotes: string | null = null
+  protected availableReleaseNotesVersion: string | null = null
   protected pendingCheckFailureKey: string | null = null
   protected pendingCheckFailurePromise: Promise<void> | null = null
   protected autoUpdateCheckTimer: ReturnType<typeof setTimeout> | null = null
@@ -159,6 +161,33 @@ export abstract class UpdaterState {
   protected readonly installFailureCauseMaxLength = 200
 
   constructor() {}
+
+  protected applyTrackedReleaseNotes(status: UpdateStatus): UpdateStatus {
+    if (status.state === 'available') {
+      this.availableReleaseNotes = status.releaseNotes ?? null
+      this.availableReleaseNotesVersion = status.releaseNotes ? status.version : null
+      return status
+    }
+    if (status.state === 'downloading' || status.state === 'downloaded') {
+      if (status.releaseNotes) {
+        this.availableReleaseNotes = status.releaseNotes
+        this.availableReleaseNotesVersion = status.version
+        return status
+      }
+      return this.availableReleaseNotes && this.availableReleaseNotesVersion === status.version
+        ? { ...status, releaseNotes: this.availableReleaseNotes }
+        : status
+    }
+    if (
+      status.state === 'idle' ||
+      status.state === 'checking' ||
+      status.state === 'not-available'
+    ) {
+      this.availableReleaseNotes = null
+      this.availableReleaseNotesVersion = null
+    }
+    return status
+  }
 
   // Resolve the lifecycle owner each time; setup can lag behind a replacement window.
   protected sendToMainWindow(channel: string, ...args: unknown[]): void {

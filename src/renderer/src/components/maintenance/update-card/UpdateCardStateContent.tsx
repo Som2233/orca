@@ -19,6 +19,7 @@ import { RequiredUpdateRestartContent } from './RequiredUpdateRestartContent'
 export function UpdateCardStateContent({
   status,
   changelog,
+  releaseNotes,
   errorCard,
   linuxPackageRecovery,
   isLocalBuild,
@@ -35,6 +36,7 @@ export function UpdateCardStateContent({
 }: {
   status: UpdateStatus
   changelog: ChangelogData | null
+  releaseNotes?: string | null
   errorCard: UpdateErrorCardModel | null
   linuxPackageRecovery: {
     recovery: LinuxPackageInstallRecovery
@@ -132,6 +134,7 @@ export function UpdateCardStateContent({
     ) : (
       <UpdateReadyToInstallContent
         version={status.version}
+        releaseNotes={releaseNotes}
         requiredByTeam={status.requiredByTeam}
         requiredByOrca={status.requiredByOrca}
         automaticInstallHeld={status.automaticInstallHeld}
@@ -146,6 +149,7 @@ export function UpdateCardStateContent({
         version={status.version}
         percent={status.percent}
         changelog={changelog}
+        releaseNotes={releaseNotes}
         prefersReducedMotion={prefersReducedMotion}
         mediaFailed={mediaFailed}
         mediaLoaded={mediaLoaded}
@@ -179,6 +183,7 @@ export function UpdateCardStateContent({
     <UpdateAvailableSimpleContent
       version={status.version}
       releaseUrl={releaseUrl}
+      releaseNotes={releaseNotes}
       onUpdate={onUpdate}
       onClose={onDismiss}
       externallyManaged={status.externallyManaged}
