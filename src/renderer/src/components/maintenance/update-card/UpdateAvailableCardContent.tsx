@@ -4,6 +4,7 @@ import { NoticeCloseButton } from '../../ui/notice-close-button'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { useTranslate } from '@/i18n/use-translate'
 import { openAppHttpLink } from '@/lib/browser/navigation/app-http-link-open'
+import { UpdateReleaseNotesBox } from './UpdateReleaseNotesBox'
 
 function isAnimatedGif(url: string | undefined): boolean {
   return typeof url === 'string' && url.toLowerCase().endsWith('.gif')
@@ -115,12 +116,14 @@ export function UpdateAvailableRichContent({
 export function UpdateAvailableSimpleContent({
   version,
   releaseUrl,
+  releaseNotes,
   onUpdate,
   onClose,
   externallyManaged = false
 }: {
   version: string
   releaseUrl?: string
+  releaseNotes?: string | null
   onUpdate: () => void
   onClose: () => void
   externallyManaged?: boolean
@@ -142,6 +145,7 @@ export function UpdateAvailableSimpleContent({
           value0: version
         })}
       </p>
+      <UpdateReleaseNotesBox releaseNotes={releaseNotes} />
       {externallyManaged ? (
         <ExternallyManagedNote />
       ) : (

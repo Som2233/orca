@@ -22,6 +22,7 @@ export function createUiUpdateActions(set: UISliceSet, get: UISliceGet): Partial
           | 'updateStatus'
           | 'retainedUpdateTarget'
           | 'updateChangelog'
+          | 'updateReleaseNotes'
           | 'updateCardCollapsed'
           | 'updateUserInitiatedCycle'
         >
@@ -37,6 +38,11 @@ export function createUiUpdateActions(set: UISliceSet, get: UISliceGet): Partial
       if (status.state === 'available') {
         // Why: always overwrite (even with null) so a prior version's changelog can't leak into a later simple-mode update.
         update.updateChangelog = status.changelog ?? null
+        update.updateReleaseNotes = status.releaseNotes ?? null
+      } else if (status.state === 'downloaded') {
+        if (status.releaseNotes !== undefined) {
+          update.updateReleaseNotes = status.releaseNotes
+        }
       } else if (
         status.state === 'idle' ||
         status.state === 'checking' ||
@@ -44,6 +50,7 @@ export function createUiUpdateActions(set: UISliceSet, get: UISliceGet): Partial
       ) {
         // Why: reset on cycle-boundary states so stale rich content from a previous cycle can't resurface.
         update.updateChangelog = null
+        update.updateReleaseNotes = null
       }
       // 'downloading'/'downloaded'/'error': leave updateChangelog untouched to keep the original 'available' content.
       const errorBecameActionable =
@@ -74,6 +81,7 @@ export function createUiUpdateActions(set: UISliceSet, get: UISliceGet): Partial
       set(update)
     },
     updateChangelog: null,
+    updateReleaseNotes: null,
     updateUserInitiatedCycle: false,
     dismissedUpdateVersion: null,
     dismissedUnexpectedSignoutVersion: null,

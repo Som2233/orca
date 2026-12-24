@@ -93,6 +93,8 @@ export type UpdateStatus = (
       activeNudgeId?: string
       // Kept for Settings release-link fallback; the current update-available handler does not populate it.
       releaseUrl?: string
+      // Sanitized plain-text release notes from the update manifest, omitted when absent.
+      releaseNotes?: string
       // Main always sets this: null means fetch failure/missing version, object enables rich mode. Avoid an undefined third state.
       changelog: ChangelogData | null
       /** Linux only: a package manager owns this install, so Orca cannot apply the update itself.
@@ -112,6 +114,7 @@ export type UpdateStatus = (
       state: 'downloaded'
       version: string
       releaseUrl?: string
+      releaseNotes?: string
       activeNudgeId?: string
       /** Install preparation is in progress; older clients can still render downloaded. */
       installing?: boolean
