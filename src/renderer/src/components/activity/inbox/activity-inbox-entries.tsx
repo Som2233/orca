@@ -1,15 +1,15 @@
 // One notification in the flat inbox, and how each kind draws: an agent (or a bot's own chat), a bot's item in
 // Needs you, or an access request. Every row has one shape: avatar, who, when, what, and where.
 import React, { useSyncExternalStore } from 'react'
-import { CircleHelp, UserPlus } from 'lucide-react'
+import { ArrowRight, CircleHelp, UserPlus } from 'lucide-react'
 import { useTranslate } from '@/i18n/use-translate'
 import { useAppStore } from '@/store'
 import { reviewAccessRequest, type HostAccessRequest } from '@/lib/bot-access-requests'
 import { AgentTypeIcon } from '@/components/agent/icons/agent-type-icon'
 import { AgentStateDot } from '@/components/agent/status/AgentStateDot'
 import { BotAvatar } from '@/components/bots/BotAvatar'
-import { openBotHomePanelFromSidebar } from '@/components/bots/BotRow'
 import { openBotItem } from '@/components/bots/items/bot-item-open'
+import { jumpToBotDecisionCard } from '@/components/bots/items/decision-card-chat-target'
 import { isWorkspaceOwnedByThisWindow } from '@/lib/workspace/ownership/window-ownership-client'
 import { folderWorkspaceKey } from '../../../../../shared/workspace/identity/workspace-scope'
 import {
@@ -30,6 +30,7 @@ import { readBotHostState, subscribeToBotChanges } from '@/lib/bot-catalog-snaps
 import { findBotByWorkspace } from '@/components/bots/bot-workspace'
 import type { Bot } from '../../../../../shared/bot-types'
 import { markdownPlainText } from '../../../../../shared/markdown/markdown-plain-text'
+import { botItemQuestionLine } from '../../../../../shared/bots/bot-item-ask'
 import { formatBotItemNumber, type BotItem } from '../../../../../shared/bots/bot-items'
 import {
   activityThreadRowCopy,
@@ -38,9 +39,7 @@ import {
 } from '../threads/activity-thread-presentation'
 import type { AgentPaneThread } from '../threads/activity-thread-types'
 import { ActivityInboxRow, RowTimeLeft } from './ActivityInboxRow'
-import { ActivityInboxBotItemPopover } from './ActivityInboxBotItemPopover'
 import { useActivityInboxRowControls } from './ActivityInboxRowControls'
-import { getShortcutPlatform } from '@/lib/keyboard/shortcut-platform'
 
 export type ActivityInboxEntry =
   | {
@@ -98,9 +97,6 @@ type EntryRowProps = {
   entry: ActivityInboxEntry
   isFirst?: boolean
   selected: boolean
-  popoverOpen?: boolean
-  onPopoverOpenChange?: (key: string, open: boolean) => void
-  onClosePopover?: () => void
   onOpened: (entry: ActivityInboxEntry) => void
   onOpenThread: (thread: AgentPaneThread) => void
 }
@@ -135,9 +131,6 @@ function sameEntryRowProps(prev: EntryRowProps, next: EntryRowProps): boolean {
   return (
     prev.isFirst === next.isFirst &&
     prev.selected === next.selected &&
-    prev.popoverOpen === next.popoverOpen &&
-    prev.onPopoverOpenChange === next.onPopoverOpenChange &&
-    prev.onClosePopover === next.onClosePopover &&
     prev.onOpened === next.onOpened &&
     prev.onOpenThread === next.onOpenThread &&
     sameEntry(prev.entry, next.entry)
@@ -148,9 +141,6 @@ export const ActivityInboxEntryRow = React.memo(function ActivityInboxEntryRow({
   entry,
   isFirst = false,
   selected,
-  popoverOpen = false,
-  onPopoverOpenChange,
-  onClosePopover,
   onOpened,
   onOpenThread
 }: EntryRowProps): React.JSX.Element {
@@ -167,15 +157,7 @@ export const ActivityInboxEntryRow = React.memo(function ActivityInboxEntryRow({
       )
     case 'item':
       return (
-        <ItemEntryRow
-          entry={entry}
-          isFirst={isFirst}
-          selected={selected}
-          popoverOpen={popoverOpen}
-          onPopoverOpenChange={onPopoverOpenChange}
-          onClosePopover={onClosePopover}
-          onOpened={onOpened}
-        />
+        <ItemEntryRow entry={entry} isFirst={isFirst} selected={selected} onOpened={onOpened} />
       )
     case 'access':
       return (
@@ -289,22 +271,13 @@ function AgentEntryRow({
   )
 }
 
-function ItemEntryRow({
-  entry,
-  isFirst,
-  selected,
-  popoverOpen,
-  onPopoverOpenChange,
-  onClosePopover,
-  onOpened
-}: RowProps<'item'> & {
-  popoverOpen: boolean
-  onPopoverOpenChange?: (key: string, open: boolean) => void
-  onClosePopover?: () => void
-}): React.JSX.Element {
+function ItemEntryRow({ entry, isFirst, selected, onOpened }: RowProps<'item'>): React.JSX.Element {
   const { bot, item } = entry
   const t = useTranslate()
-  const ask = item.question?.gist ?? item.waitingAsk
+  const ask =
+    item.question?.gist ||
+    (item.question?.text ? botItemQuestionLine(item.question.text) : '') ||
+    item.waitingAsk
   // Kept only because it was opened, it left Needs you (answered, snoozed or moved on): not proof of an answer.
   // Said only once a fresh read of the bot's Needs you items, from a host live now, shows it; until then (a host
   // reconnecting or offline) the row keeps its question. Only a kept row reads them.
@@ -318,66 +291,47 @@ function ItemEntryRow({
     () => entry.gone === true && isBotDroppedByLiveHost(bot.hostId, bot.id)
   )
   const now = useNow(60_000, entry.gone === true)
-  const status =
-    entry.gone && botItemLeftNeedsYou(list, item.uid, now, hostLive)
-      ? t('activityInbox.itemNoLongerNeedsYou', 'No longer needs you')
-      : ask || t('activityInbox.itemNeedsYou', 'Needs you')
+  const leftNeedsYou = entry.gone && botItemLeftNeedsYou(list, item.uid, now, hostLive)
+  const status = leftNeedsYou
+    ? t('activityInbox.itemNoLongerNeedsYou', 'No longer needs you')
+    : ask || t('activityInbox.itemNeedsYou', 'Needs you')
   const canOpenInBot =
     !entry.gone ||
     (!botDropped && (!isBotItemsReadLanded(bot) || Boolean(botItemLastRead(bot, item.uid))))
   const controls = useActivityInboxRowControls(entry)
-  const openFullInBot = (): void => {
-    onClosePopover?.()
-    if (!canOpenInBot) {
-      return
-    }
-    cancelPendingBotChatItemLookup()
-    if (!isWorkspaceOwnedByThisWindow(folderWorkspaceKey(bot.folderWorkspaceId), bot.hostId)) {
-      openBotItem(bot, item.uid)
-      return
-    }
-    openBotHomePanelFromSidebar(bot, () => openBotItem(bot, item.uid))
-  }
+  const jumpHint = t('activityInbox.jumpToDecisionChat', 'Jump to chat')
+  const jumpTitle = t('activityInbox.jumpToDecisionChatHint', 'Jump to decision card in chat')
   return (
-    <ActivityInboxBotItemPopover
-      bot={bot}
-      item={item}
-      open={popoverOpen}
-      canOpenInBot={canOpenInBot}
-      onOpenChange={(nextOpen) => onPopoverOpenChange?.(entry.key, nextOpen)}
-      onOpenInBot={openFullInBot}
-      renderAnchor={(controlsId, anchorRef) => (
-        <ActivityInboxRow
-          ref={anchorRef}
-          rowKey={entry.key}
-          isFirst={isFirst}
-          {...controls}
-          avatar={botAvatar(bot)}
-          title={bot.name}
-          timestamp={item.lastActivityAt}
-          line={item.title}
-          contextIcon={<CircleHelp className="size-3" aria-hidden />}
-          context={`${formatBotItemNumber(item.number)} · ${status}`}
-          badge={entry.todo && !entry.gone ? t('activityInbox.toDo', 'To do') : undefined}
-          selected={selected}
-          popupExpanded={popoverOpen}
-          popupControlsId={controlsId}
-          onOpen={(event) => {
-            onOpened(entry)
-            // Kept after leaving Needs you: open while the bot is live, unless a landed full Items list already dropped it.
-            if (!canOpenInBot) {
-              onClosePopover?.()
-              return
-            }
-            const jumpToBot = getShortcutPlatform() === 'darwin' ? event.metaKey : event.ctrlKey
-            if (jumpToBot) {
-              openFullInBot()
-              return
-            }
-            onPopoverOpenChange?.(entry.key, !popoverOpen)
-          }}
-        />
-      )}
+    <ActivityInboxRow
+      rowKey={entry.key}
+      isFirst={isFirst}
+      {...controls}
+      avatar={botAvatar(bot)}
+      title={bot.name}
+      timestamp={item.lastActivityAt}
+      line={`${formatBotItemNumber(item.number)} · ${item.title}`}
+      contextIcon={<CircleHelp className="size-3 text-agent-question" aria-hidden />}
+      context={
+        <span className="flex min-w-0 items-center gap-1.5" title={jumpTitle}>
+          <span className="min-w-0 truncate">{status}</span>
+          {!leftNeedsYou && canOpenInBot ? (
+            <span className="ml-auto inline-flex shrink-0 items-center gap-0.5 text-2xs font-medium text-agent-question-text">
+              {jumpHint}
+              <ArrowRight className="size-2.5" aria-hidden />
+            </span>
+          ) : null}
+        </span>
+      }
+      badge={entry.todo && !entry.gone ? t('activityInbox.toDo', 'To do') : undefined}
+      selected={selected}
+      onOpen={() => {
+        onOpened(entry)
+        if (!canOpenInBot) {
+          return
+        }
+        cancelPendingBotChatItemLookup()
+        void jumpToBotDecisionCard(bot, item)
+      }}
     />
   )
 }

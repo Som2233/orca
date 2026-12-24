@@ -33,6 +33,7 @@ import type { StoppedForSignIn } from './BotNeedRow'
 import { PairedAskNeedRow } from './BotPairedAskNeedRow'
 import { connectorNeed } from './bot-connector-need'
 import { BotGroupFacePicturesContext, BotItemFaceFolded } from './items/bot-group-face-pictures'
+import { BotSidebarDecisionPromptRow } from './items/BotSidebarDecisionPromptRow'
 import { botItemGroupName } from '../../../../shared/bots/bot-item-status-name'
 
 type ReportApproval = (key: string, approval: boolean) => void
@@ -401,9 +402,11 @@ export function BotNeedsYouSection({
                 <NeedRowPlace.Provider value={stoppedPlace}>
                   <StoppedForSignInRow row={row.stopped} />
                 </NeedRowPlace.Provider>
-              ) : (
-                renderItem?.(row.item)
-              )
+              ) : renderItem ? (
+                renderItem(row.item)
+              ) : typeof bot !== 'function' ? (
+                <BotSidebarDecisionPromptRow bot={bot} item={row.item} />
+              ) : null
             return (
               <div
                 key={row.key}

@@ -99,18 +99,7 @@ export default function ActivityInbox({
   const itemMarks = useAppStoreKey('botItemActivityMarks')
   // The row you last opened from this list; kept listed and highlighted until you open another or leave.
   const [opened, setOpened] = useState<ActivityInboxEntry | null>(null)
-  const [popoverItem, setPopoverItem] = useState<{
-    key: string
-    worktreeId: string | null
-  } | null>(null)
   const openedKey = opened?.key ?? null
-  const activeWorktreeId = useAppStoreKey('activeWorktreeId')
-  // Clear popover state when navigating to a different workspace so switching back never reopens a stale popover.
-  if (popoverItem && popoverItem.worktreeId !== activeWorktreeId) {
-    setPopoverItem(null)
-  }
-  const popoverItemKey =
-    popoverItem && popoverItem.worktreeId === activeWorktreeId ? popoverItem.key : null
   const focusedPaneKey = useAppStore((s) =>
     s.activeView === 'terminal' && s.activeWorktreeId
       ? getFocusedAgentPaneKeyForWorktree(s, s.activeWorktreeId)
@@ -289,8 +278,7 @@ export default function ActivityInbox({
     keptWhileUnreadsOnly,
     keepListed,
     openedKey,
-    setOpened,
-    setPopoverItem
+    setOpened
   })
 
   // A bot item or access request you opened stays selected until you open another row, wherever focus goes
@@ -329,16 +317,6 @@ export default function ActivityInbox({
       )
     : null
 
-  const handlePopoverOpenChange = useCallback((key: string, open: boolean) => {
-    setPopoverItem((current) =>
-      open
-        ? { key, worktreeId: useAppStore.getState().activeWorktreeId }
-        : current?.key === key
-          ? null
-          : current
-    )
-  }, [])
-  const closePopover = useCallback(() => setPopoverItem(null), [])
   const firstRowKey = shownEntries[0]?.key ?? null
   const renderRow = useCallback(
     (entry: ActivityInboxEntry) => (
@@ -347,22 +325,11 @@ export default function ActivityInbox({
         entry={entry}
         isFirst={entry.key === firstRowKey}
         selected={entry.key === selectedKey}
-        popoverOpen={entry.key === popoverItemKey}
-        onPopoverOpenChange={handlePopoverOpenChange}
-        onClosePopover={closePopover}
         onOpened={actions.openEntry}
         onOpenThread={threadActions.selectThread}
       />
     ),
-    [
-      firstRowKey,
-      selectedKey,
-      popoverItemKey,
-      handlePopoverOpenChange,
-      closePopover,
-      actions.openEntry,
-      threadActions.selectThread
-    ]
+    [firstRowKey, selectedKey, actions.openEntry, threadActions.selectThread]
   )
 
   const bulk = useCallback(
@@ -429,7 +396,7 @@ export default function ActivityInbox({
                 renderRow={renderRow}
                 scrollElement={scrollElement}
                 estimateRowHeightPx={ROW_HEIGHT_ESTIMATE_PX}
-                activeRowKey={popoverItemKey ?? keyboard.focusedKey ?? undefined}
+                activeRowKey={keyboard.focusedKey ?? undefined}
                 revealActiveRowOnKeyChangeOnly
               />
             </div>

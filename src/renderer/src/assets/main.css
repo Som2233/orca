@@ -6347,3 +6347,33 @@ body[data-tab-create-menu-open] [data-contextual-tour-overlay='workspace-agent-s
 [data-bot-folder-drop='after'] {
   box-shadow: inset 0 -2px var(--ring);
 }
+
+@keyframes native-chat-decision-card-pulse {
+  0% {
+    box-shadow:
+      0 0 0 0 color-mix(in srgb, var(--agent-question) 45%, transparent),
+      0 0 0 2px color-mix(in srgb, var(--agent-question) 38%, transparent);
+  }
+  45% {
+    box-shadow:
+      0 0 0 6px color-mix(in srgb, var(--agent-question) 24%, transparent),
+      0 0 0 2px color-mix(in srgb, var(--agent-question) 55%, transparent);
+  }
+  100% {
+    box-shadow:
+      0 0 0 10px transparent,
+      0 0 0 1px transparent;
+  }
+}
+
+.native-chat-decision-card-pulse {
+  animation: native-chat-decision-card-pulse 1400ms ease-out 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .native-chat-decision-card-pulse {
+    animation: none;
+    outline: 2px solid var(--agent-question);
+    outline-offset: 1px;
+  }
+}

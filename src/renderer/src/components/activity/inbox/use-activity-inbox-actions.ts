@@ -40,7 +40,7 @@ type Inputs = {
   keepListed: (keys: readonly string[]) => void
   openedKey: string | null
   setOpened: (entry: ActivityInboxEntry | null) => void
-  setPopoverItem: (item: null) => void
+  setPopoverItem?: (item: null) => void
 }
 
 const agentThreads = (entries: readonly ActivityInboxEntry[]): AgentPaneThread[] =>
@@ -102,7 +102,7 @@ export function useActivityInboxActions(inputs: Inputs) {
       const { setOpened, setPopoverItem, threadActions, keepListed } = ref.current
       setOpened(entry)
       if (entry.kind !== 'item') {
-        setPopoverItem(null)
+        setPopoverItem?.(null)
       }
       // Read or not: an item answered in its popover must not leave the list and take the popover with it.
       keepListed(keptListedOnOpen(entry))

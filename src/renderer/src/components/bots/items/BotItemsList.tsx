@@ -29,6 +29,7 @@ import { BotNeedsYouSection, type BotNeedsYouAsks } from '../BotNeedsYouSection'
 import { botNeedsYouCount } from '../../../../../shared/bots/bot-now'
 import { shownRowCount } from '../../../../../shared/list-overflow'
 import { BotItemRow, type BotItemRowAction } from './BotItemRow'
+import { BotSidebarDecisionPromptRow } from './BotSidebarDecisionPromptRow'
 import { useBotItemStatusNotes } from './BotItemStatusNoteDialog'
 import { BotItemSelectionPill } from './BotItemSelectionPill'
 import { botItemGroupName } from '../../../../../shared/bots/bot-item-status-name'
@@ -302,6 +303,16 @@ function BotItemGroup({
       listItem={tabbable === undefined}
     />
   )
+  const needsYouRow = (item: BotItem): React.JSX.Element => (
+    <BotSidebarDecisionPromptRow
+      key={item.uid}
+      bot={owner.botOf(item)}
+      item={item}
+      now={now}
+      face={owner.faces ? owner.botOf(item) : null}
+      unseen={isBotItemUnseen(item, owner.seenOf(item))}
+    />
+  )
   const fresh =
     id === 'closed' ? items.filter((item) => isBotItemUnseen(item, owner.seenOf(item))) : []
   const more = total - listed
@@ -386,7 +397,7 @@ function BotItemGroup({
             bot={owner.needBot}
             asks={asks}
             items={items}
-            renderItem={row}
+            renderItem={needsYouRow}
             revealUid={focusUid}
             offline={offline}
             focusFallback={focusFallback}

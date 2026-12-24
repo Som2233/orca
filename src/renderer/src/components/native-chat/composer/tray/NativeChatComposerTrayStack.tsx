@@ -11,6 +11,8 @@ import { invalidateNativeChatDockFit } from '../../pane/dock/native-chat-dock-fi
 
 const RegisterSlotContext = createContext<RefCallback<HTMLElement> | null>(null)
 const SlotContext = createContext<HTMLElement | null>(null)
+const RegisterDecisionDockSlotContext = createContext<RefCallback<HTMLElement> | null>(null)
+const DecisionDockSlotContext = createContext<HTMLElement | null>(null)
 const SETTLE_FALLBACK_MS = 280
 
 function isCollapseTarget(target: EventTarget | null): target is HTMLElement {
@@ -20,16 +22,23 @@ function isCollapseTarget(target: EventTarget | null): target is HTMLElement {
   )
 }
 
-/** Shares the tray stack's Tasks portal slot between the transcript and the dock. */
+/** Shares the tray stack's Tasks and Decision Dock portal slots between the transcript and the dock. */
 export function NativeChatComposerTrayProvider({
   children
 }: {
   children: ReactNode
 }): React.JSX.Element {
   const [slot, setSlot] = useState<HTMLElement | null>(null)
+  const [decisionDockSlot, setDecisionDockSlot] = useState<HTMLElement | null>(null)
   return (
     <RegisterSlotContext.Provider value={setSlot}>
-      <SlotContext.Provider value={slot}>{children}</SlotContext.Provider>
+      <SlotContext.Provider value={slot}>
+        <RegisterDecisionDockSlotContext.Provider value={setDecisionDockSlot}>
+          <DecisionDockSlotContext.Provider value={decisionDockSlot}>
+            {children}
+          </DecisionDockSlotContext.Provider>
+        </RegisterDecisionDockSlotContext.Provider>
+      </SlotContext.Provider>
     </RegisterSlotContext.Provider>
   )
 }
@@ -44,13 +53,24 @@ export function useNativeChatComposerTasksSlot(): {
   return { hosted, slot }
 }
 
-/** Unified composer tray stack holding Tasks, Goal, MCP, and Queue directly above the dock footer. */
+/** Current Decision Dock portal target inside a chat pane, or unhosted outside one. */
+export function useNativeChatComposerDecisionDockSlot(): {
+  hosted: boolean
+  slot: HTMLElement | null
+} {
+  const hosted = useContext(RegisterDecisionDockSlotContext) !== null
+  const slot = useContext(DecisionDockSlotContext)
+  return { hosted, slot }
+}
+
+/** Unified composer tray stack holding Decision Dock, Tasks, Goal, MCP, and Queue directly above the dock footer. */
 export function NativeChatComposerTrayStack({
   children
 }: {
   children?: ReactNode
 }): React.JSX.Element {
   const registerSlot = useContext(RegisterSlotContext)
+  const registerDecisionDockSlot = useContext(RegisterDecisionDockSlotContext)
   const stackRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -141,6 +161,12 @@ export function NativeChatComposerTrayStack({
             data-native-chat-composer-tray-frame=""
             className="overflow-hidden rounded-xl border border-chat-composer-border bg-muted text-xs text-muted-foreground"
           >
+            <div
+              data-native-chat-decision-dock-slot=""
+              data-composer-tray-item=""
+              className="empty:hidden"
+              ref={registerDecisionDockSlot}
+            />
             <div
               data-native-chat-tasks-slot=""
               data-composer-tray-item=""

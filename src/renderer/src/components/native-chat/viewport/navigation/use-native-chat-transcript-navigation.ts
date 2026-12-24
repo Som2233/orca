@@ -17,8 +17,12 @@ import {
   nativeChatSlotKeyAt
 } from '../../conversation/slots/native-chat-transcript-slot-selection'
 import type { NativeChatTranscriptSlot } from '../../conversation/slots/native-chat-transcript-slots'
+import { nativeChatDecisionCardHistoryStep } from '../../bot-items/decision-card/use-native-chat-decision-card-jump'
 import { nativeChatRailJumpStep, useNativeChatHistoryJump } from './use-native-chat-history-jump'
-import { useNativeChatRailJumpLanding } from './use-native-chat-rail-jump-landing'
+import {
+  nativeChatWaitingRowOf,
+  useNativeChatRailJumpLanding
+} from './use-native-chat-rail-jump-landing'
 import { useNativeChatBotLinkJump } from './use-native-chat-bot-link-jump'
 import { useNativeChatMessageReveal } from './use-native-chat-message-reveal'
 import { useNativeChatReadingPosition } from './use-native-chat-reading-position'
@@ -28,20 +32,6 @@ import type { NativeChatNavigationRequest } from './use-native-chat-navigation-r
 
 export { useNativeChatNavigationRequest } from './use-native-chat-navigation-request'
 export type { NativeChatNavigationRequest } from './use-native-chat-navigation-request'
-
-/** A waiting message's drawn row: those rows sit after the window, unindexed. */
-function waitingRowOf(
-  container: HTMLElement | null,
-  waitingSlots: readonly NativeChatTranscriptSlot[],
-  messageId: string
-): HTMLElement | null {
-  const index = waitingSlots.findIndex(
-    (_, at) => nativeChatSlotKeyAt(waitingSlots, at) === messageId
-  )
-  return index === -1
-    ? null
-    : (container?.querySelector<HTMLElement>(`[data-native-chat-waiting-index="${index}"]`) ?? null)
-}
 
 export function useNativeChatNavigation({
   request,
@@ -102,6 +92,15 @@ export function useNativeChatNavigation({
   )
   const historyJump = useNativeChatHistoryJump({
     step: (target) => {
+      if (target.kind === 'decision-card') {
+        return nativeChatDecisionCardHistoryStep(
+          slots,
+          target.card,
+          request,
+          holdHistory,
+          sessionId
+        )
+      }
       if (target.kind === 'item') {
         const pending = journalItems?.find((item) => item.itemId === target.id)?.body
         if (
@@ -113,7 +112,7 @@ export function useNativeChatNavigation({
         const index = nativeChatSlotIndexOf(slots, target.id)
         const waiting =
           index < 0 && target.offset !== undefined
-            ? waitingRowOf(scrollRef.current, waitingSlots, target.id)
+            ? nativeChatWaitingRowOf(scrollRef.current, waitingSlots, target.id)
             : null
         if (waiting) {
           readerLeavesEnd()
@@ -252,12 +251,14 @@ export function useNativeChatNavigation({
       startHistoryJump({ kind: 'subagent', agentId: subagentId })
     }
   }, [isVisible, readPhase, isRestoring, startHistoryJump, subagentId, request.ownerKey])
-  useNativeChatBotLinkJump({
+  const decisionJump = useNativeChatBotLinkJump({
     isVisible,
     ready: readPhase === 'ready',
     sessionId,
+    scrollRef,
     startHistoryJump,
     beginNavigation,
+    readerLeavesEnd,
     cancelRailJump,
     releaseHistory,
     scrollToBottom
@@ -304,6 +305,7 @@ export function useNativeChatNavigation({
     selectRailItem,
     revealDiff,
     revealItem,
+    decisionCardHost: decisionJump.decisionCardHost,
     jumpToLatest,
     returnToLive,
     pendingRailId: historyJump.pending?.kind === 'rail' ? historyJump.pending.id : null
