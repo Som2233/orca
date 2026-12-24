@@ -1,13 +1,19 @@
 import { describe, expect, it } from 'vitest'
 import {
+  clampSkillSummaryText,
   isPathEqualOrUnder,
   isValidCliCommandName,
   isValidCliVersionArgs,
+  isValidSkillSummaryKey,
+  isValidSkillSummaryText,
   isValidVaultSkillId,
   normalizePathForSkillDedup,
   parseSkillFrontmatterCliHints,
+  resolveSkillSummary,
   sanitizeCliVersionOutput,
-  sanitizeMcpDetail
+  sanitizeMcpDetail,
+  sanitizeSkillSummaryKey,
+  sanitizeSkillSummaryText
 } from './bot-capabilities-sanitizers'
 
 describe('bot-capabilities sanitizers & validators', () => {
@@ -124,5 +130,70 @@ describe('bot-capabilities sanitizers & validators', () => {
       )
     ).toBe(true)
     expect(isPathEqualOrUnder('/srv/Bots/Alpha', '/srv/bots/alpha', 'linux')).toBe(false)
+  })
+
+  it('sanitizes skill summary keys and text and resolves id-first with name fallback', () => {
+    expect(sanitizeSkillSummaryKey('  Code-Review  ')).toBe('code-review')
+    expect(isValidSkillSummaryKey('own:code-review')).toBe(true)
+    expect(isValidSkillSummaryKey('   ')).toBe(false)
+    expect(isValidSkillSummaryKey('bad\nkey')).toBe(false)
+    expect(isValidSkillSummaryKey('a'.repeat(513))).toBe(false)
+    expect(() => sanitizeSkillSummaryKey('')).toThrow(/empty/)
+    expect(() => sanitizeSkillSummaryKey('a\u0000b')).toThrow(/control/)
+
+    expect(sanitizeSkillSummaryText('  Line one\r\nLine two\nLine three  ')).toBe(
+      'Line one Line two Line three'
+    )
+    expect(isValidSkillSummaryText('x'.repeat(200))).toBe(true)
+    expect(isValidSkillSummaryText('x'.repeat(201))).toBe(false)
+    expect(() => sanitizeSkillSummaryText('   \r\n  ')).toThrow(/empty/)
+    expect(() => sanitizeSkillSummaryText('x'.repeat(201))).toThrow(/200/)
+
+    expect(clampSkillSummaryText(`  ${'a'.repeat(220)}\r\nmore  `)).toBe('a'.repeat(200))
+    expect(clampSkillSummaryText('   ')).toBeNull()
+
+    const summaries = {
+      'code-review': 'Name fallback summary',
+      'own:code-review': 'Exact ID summary'
+    }
+    expect(resolveSkillSummary(summaries, { id: 'OWN:Code-Review', name: 'code-review' })).toEqual({
+      shortDescription: 'Exact ID summary',
+      matchedSummaryKey: 'own:code-review'
+    })
+    expect(
+      resolveSkillSummary(summaries, { id: 'passive:/global/code-review', name: 'Code-Review' })
+    ).toEqual({
+      shortDescription: 'Name fallback summary',
+      matchedSummaryKey: 'code-review'
+    })
+    expect(resolveSkillSummary(summaries, { id: 'own:other', name: 'other' })).toEqual({})
+  })
+
+  it('rejects prototype-pollution keys and clamps emoji summaries by code point without broken surrogates', () => {
+    for (const reserved of [
+      '__proto__',
+      'constructor',
+      'prototype',
+      '  __PROTO__  ',
+      'Constructor'
+    ]) {
+      expect(isValidSkillSummaryKey(reserved)).toBe(false)
+      expect(() => sanitizeSkillSummaryKey(reserved)).toThrow(/reserved/)
+    }
+
+    const polluted = JSON.parse('{"__proto__":"evil","constructor":"evil","prototype":"evil"}')
+    expect(resolveSkillSummary(polluted, { id: '__proto__', name: 'constructor' })).toEqual({})
+
+    // 199 ASCII chars + 1 surrogate-pair emoji = 200 code points (201 UTF-16 code units)
+    const boundaryWithEmoji = `${'a'.repeat(199)}🚀`
+    expect(isValidSkillSummaryText(boundaryWithEmoji)).toBe(true)
+    expect(sanitizeSkillSummaryText(boundaryWithEmoji)).toBe(boundaryWithEmoji)
+    expect(() => sanitizeSkillSummaryText(`${boundaryWithEmoji}x`)).toThrow(/200/)
+
+    const clamped = clampSkillSummaryText(`${boundaryWithEmoji}extra-tail`)
+    expect(clamped).toBe(boundaryWithEmoji)
+    expect(Array.from(clamped ?? '').length).toBe(200)
+    // Verify no lone surrogate was introduced at the end
+    expect(clamped?.endsWith('🚀')).toBe(true)
   })
 })

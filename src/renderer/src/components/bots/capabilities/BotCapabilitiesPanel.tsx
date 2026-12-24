@@ -81,6 +81,7 @@ export function BotCapabilitiesPanel({
     return combinedSkills.filter(
       (skill) =>
         skill.name.toLowerCase().includes(query) ||
+        (skill.shortDescription?.toLowerCase().includes(query) ?? false) ||
         skill.description.toLowerCase().includes(query) ||
         skill.displayPath.toLowerCase().includes(query)
     )
@@ -309,7 +310,7 @@ export function BotCapabilitiesPanel({
                     key={skill.id}
                     icon={<Sparkles className="size-3.5" />}
                     name={skill.name}
-                    summary={skill.description || skill.displayPath}
+                    summary={skill.shortDescription || skill.description || skill.displayPath}
                     source={skill.source}
                     statusTone={
                       skill.source === 'bot-mounted'
@@ -336,15 +337,18 @@ export function BotCapabilitiesPanel({
 
       <CapabilityDetailSheet
         selected={activeSelected}
-        readOnly={readOnly}
+        restrictedView={restrictedView}
         offline={offline}
         probingCommand={data.probingCommand}
         removingKey={data.removingKey}
+        savingSummary={data.savingSummary}
         onClose={() => setSelected(null)}
         onProbeCli={data.probeCli}
         onRemoveMcp={data.removeMcp}
         onRemoveCli={data.removeCli}
         onRemoveSkill={data.removeSkill}
+        onSaveSkillSummary={data.saveSkillSummary}
+        onClearSkillSummary={data.clearSkillSummary}
         loadSkillDetail={data.loadSkillDetail}
       />
     </div>

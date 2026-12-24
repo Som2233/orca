@@ -9,7 +9,8 @@ import type {
 } from '../../shared/bot-capabilities/bot-capabilities-types'
 import {
   normalizePathForSkillDedup,
-  parseSkillFrontmatterCliHints
+  parseSkillFrontmatterCliHints,
+  resolveSkillSummary
 } from '../../shared/bot-capabilities/bot-capabilities-sanitizers'
 import { isNativeChatSkillForAgent } from '../../shared/native-chat/input/commands/native-chat-skill-visibility'
 import type { Repo } from '../../shared/repository/repo-types'
@@ -25,12 +26,14 @@ import { probeCliPresencePhase1, type CliPresenceProbeDeps } from '../cli-tools/
 import { discoverSkillsOnTarget } from '../skills/discovery/skill-discovery-target'
 import type { SkillProviderRootOverrides } from '../skills/providers/skill-provider-destinations'
 import {
+  isCodexOfficialCachedPluginSkill,
   isPipelineOnlySkill,
   isUnderExcludedBotPaths,
   isVerifiedOrcaBundledSkill,
   PIPELINE_DISCOVERY_ROOT_ID,
   readSkillPreviewFile
 } from './bot-skill-classification'
+import { readSkillSummaries } from './skill-summaries-store'
 import { readBotSkillMounts } from './skill-vault-store'
 
 export { PIPELINE_DISCOVERY_ROOT_ID }
@@ -42,6 +45,7 @@ export type ResolvedBotSkillRecord = {
 
 export type InspectBotSkillsDeps = {
   homeDir?: string
+  userDataPath?: string
   platform?: NodeJS.Platform
   linkedSkillsFolder?: string
   discoverSkills?: (options: {
@@ -52,6 +56,14 @@ export type InspectBotSkillsDeps = {
     refresh?: boolean
   }) => Promise<SkillDiscoveryResult>
   probeCliDeps?: CliPresenceProbeDeps
+}
+
+function withSkillSummary(
+  entry: BotCapabilitySkillEntry,
+  summaries: Readonly<Record<string, string>>
+): BotCapabilitySkillEntry {
+  const resolved = resolveSkillSummary(summaries, entry)
+  return resolved.shortDescription ? { ...entry, ...resolved } : entry
 }
 
 export async function inspectBotSkillsResolved(options: {
@@ -67,7 +79,7 @@ export async function inspectBotSkillsResolved(options: {
   const platform = deps.platform ?? process.platform
   const linkedSkillsFolder = deps.linkedSkillsFolder ?? botLinkedSkillsFolder(options.bot.id)
 
-  const [ownView, scannedLinkedProjects, mountsFile, discovery] = await Promise.all([
+  const [ownView, scannedLinkedProjects, mountsFile, summariesFile, discovery] = await Promise.all([
     botOwnSkillsView(options.botHome, platform),
     Promise.all(
       localSkillProjects(options.bot.skillProjects ?? [], options.repos).map(async (repo) => ({
@@ -76,6 +88,7 @@ export async function inspectBotSkillsResolved(options: {
       }))
     ),
     readBotSkillMounts(options.botHome),
+    readSkillSummaries(deps.userDataPath),
     deps.discoverSkills
       ? deps.discoverSkills({
           botHome: options.botHome,
@@ -195,7 +208,7 @@ export async function inspectBotSkillsResolved(options: {
       continue
     }
 
-    if (discovered.sourceKind === 'bundled') {
+    if (discovered.sourceKind === 'bundled' || isCodexOfficialCachedPluginSkill(discovered)) {
       builtins.push({
         skillFilePath: discovered.skillFilePath,
         entry: {
@@ -226,6 +239,13 @@ export async function inspectBotSkillsResolved(options: {
           providerLabel: discovered.sourceLabel
         }
       })
+    }
+  }
+
+  const summaries = summariesFile.summaries
+  for (const list of [tier4, tier3, builtins]) {
+    for (const record of list) {
+      record.entry = withSkillSummary(record.entry, summaries)
     }
   }
 
@@ -290,6 +310,10 @@ export async function readBotSkillDetail(options: {
     id: record.entry.id,
     name: record.entry.name,
     description: record.entry.description,
+    ...(record.entry.shortDescription ? { shortDescription: record.entry.shortDescription } : {}),
+    ...(record.entry.matchedSummaryKey
+      ? { matchedSummaryKey: record.entry.matchedSummaryKey }
+      : {}),
     displayPath: record.entry.displayPath,
     content: preview.content,
     truncated: preview.truncated,

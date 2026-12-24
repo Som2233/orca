@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { Loader2, RefreshCw, Trash2 } from 'lucide-react'
 import type {
   BotCapabilitiesSkillDetail,
@@ -6,7 +6,6 @@ import type {
   BotCapabilitySkillEntry,
   BotCapabilitySource
 } from '../../../../../shared/bot-capabilities/bot-capabilities-types'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
   Sheet,
@@ -15,9 +14,9 @@ import {
   SheetHeader,
   SheetTitle
 } from '@/components/ui/sheet'
-import { cn } from '@/lib/class-names'
 import { useTranslate } from '@/i18n/use-translate'
 import { CapabilitySourceBadge } from './CapabilityCard'
+import { CapabilitySkillDetailBody } from './CapabilitySkillDetailBody'
 import type { BotCapabilityMcpItem } from './bot-capabilities-mcp-items'
 
 export type SelectedCapabilityItem =
@@ -70,46 +69,56 @@ function SourceExplanation({
 
 export function CapabilityDetailSheet({
   selected,
-  readOnly,
+  restrictedView,
   offline,
   probingCommand,
   removingKey,
+  savingSummary,
   onClose,
   onProbeCli,
   onRemoveMcp,
   onRemoveCli,
   onRemoveSkill,
+  onSaveSkillSummary,
+  onClearSkillSummary,
   loadSkillDetail
 }: {
   selected: SelectedCapabilityItem | null
-  readOnly: boolean
+  restrictedView: boolean
   offline: boolean
   probingCommand: string | null
   removingKey: string | null
+  savingSummary: boolean
   onClose: () => void
   onProbeCli: (command: string) => Promise<unknown>
   onRemoveMcp: (name: string) => Promise<boolean>
   onRemoveCli: (command: string) => Promise<boolean>
   onRemoveSkill: (folderName: string) => Promise<boolean>
+  onSaveSkillSummary: (key: string, summary: string) => Promise<boolean>
+  onClearSkillSummary: (keys: readonly string[]) => Promise<boolean>
   loadSkillDetail: (id: string) => Promise<BotCapabilitiesSkillDetail | null>
 }): React.JSX.Element {
   const t = useTranslate()
   const [skillDetail, setSkillDetail] = useState<BotCapabilitiesSkillDetail | null>(null)
   const [loadingSkillDetail, setLoadingSkillDetail] = useState(false)
+  const activeSkillIdRef = useRef<string | null>(null)
 
   const selectedSkillId = selected?.kind === 'skill' ? selected.item.id : null
 
   useEffect(() => {
+    activeSkillIdRef.current = selectedSkillId
     if (!selectedSkillId) {
       setSkillDetail(null)
       setLoadingSkillDetail(false)
-      return
+      return () => {
+        activeSkillIdRef.current = null
+      }
     }
     let active = true
     setLoadingSkillDetail(true)
     setSkillDetail(null)
     void loadSkillDetail(selectedSkillId).then((detail) => {
-      if (!active) {
+      if (!active || activeSkillIdRef.current !== selectedSkillId) {
         return
       }
       setSkillDetail(detail)
@@ -117,10 +126,35 @@ export function CapabilityDetailSheet({
     })
     return () => {
       active = false
+      activeSkillIdRef.current = null
     }
   }, [loadSkillDetail, selectedSkillId])
 
-  const actionsDisabled = readOnly || offline
+  const actionsDisabled = restrictedView || offline
+
+  const handleSaveSkillSummary = async (key: string, summary: string): Promise<boolean> => {
+    const targetSkillId = selectedSkillId
+    const ok = await onSaveSkillSummary(key, summary)
+    if (ok && targetSkillId && activeSkillIdRef.current === targetSkillId) {
+      const refreshed = await loadSkillDetail(targetSkillId)
+      if (refreshed && activeSkillIdRef.current === targetSkillId) {
+        setSkillDetail(refreshed)
+      }
+    }
+    return ok
+  }
+
+  const handleClearSkillSummary = async (keys: readonly string[]): Promise<boolean> => {
+    const targetSkillId = selectedSkillId
+    const ok = await onClearSkillSummary(keys)
+    if (ok && targetSkillId && activeSkillIdRef.current === targetSkillId) {
+      const refreshed = await loadSkillDetail(targetSkillId)
+      if (refreshed && activeSkillIdRef.current === targetSkillId) {
+        setSkillDetail(refreshed)
+      }
+    }
+    return ok
+  }
 
   return (
     <Sheet open={selected !== null} onOpenChange={(open) => !open && onClose()}>
@@ -297,85 +331,20 @@ export function CapabilityDetailSheet({
                     source={selected.item.source}
                     detail={selected.item.providerLabel}
                   />
-                  <div className="flex flex-col gap-1">
-                    <span className="text-2xs font-semibold tracking-wider text-muted-foreground uppercase">
-                      {t('botCapabilities.detail.location', 'Location')}
-                    </span>
-                    <span className="font-mono break-all text-foreground">
-                      {selected.item.displayPath}
-                    </span>
-                  </div>
-                  {skillDetail && skillDetail.cliHints.length > 0 ? (
-                    <div className="flex flex-col gap-1.5">
-                      <span className="text-2xs font-semibold tracking-wider text-muted-foreground uppercase">
-                        {t('botCapabilities.detail.linkedCli', 'Referenced CLIs')}
-                      </span>
-                      <div className="flex flex-wrap gap-1.5">
-                        {skillDetail.cliHints.map((hint) => (
-                          <Badge
-                            key={hint.command}
-                            variant={hint.present ? 'success' : 'compactWarning'}
-                          >
-                            <span
-                              aria-hidden="true"
-                              className={cn(
-                                'size-1.5 rounded-full',
-                                hint.present ? 'bg-status-success' : 'bg-status-warning'
-                              )}
-                            />
-                            {hint.command}
-                          </Badge>
-                        ))}
-                      </div>
-                    </div>
-                  ) : null}
-                  <div className="flex flex-col gap-1">
-                    <span className="text-2xs font-semibold tracking-wider text-muted-foreground uppercase">
-                      {t('botCapabilities.detail.skillPreview', 'SKILL.md preview')}
-                    </span>
-                    {loadingSkillDetail ? (
-                      <div className="flex items-center gap-2 py-3 text-muted-foreground">
-                        <Loader2 className="size-3.5 animate-spin" />
-                        <span>{t('botCapabilities.detail.loading', 'Loading…')}</span>
-                      </div>
-                    ) : (
-                      <pre className="scrollbar-sleek max-h-80 overflow-y-auto rounded-md border border-border bg-muted/30 p-2.5 font-mono text-2xs break-words whitespace-pre-wrap text-foreground">
-                        {skillDetail?.content ||
-                          selected.item.description ||
-                          t('botCapabilities.detail.emptyPreview', 'No preview available.')}
-                      </pre>
-                    )}
-                    {skillDetail?.truncated ? (
-                      <span className="text-2xs text-muted-foreground">
-                        {t(
-                          'botCapabilities.detail.previewTruncated',
-                          'Preview truncated to 32 KB.'
-                        )}
-                      </span>
-                    ) : null}
-                  </div>
-                  {selected.item.removable && selected.item.folderName && !actionsDisabled ? (
-                    <div className="pt-2">
-                      <Button
-                        type="button"
-                        variant="destructive"
-                        size="xs"
-                        disabled={removingKey === `skill:${selected.item.folderName}`}
-                        onClick={async () => {
-                          if (!selected.item.folderName) {
-                            return
-                          }
-                          const removed = await onRemoveSkill(selected.item.folderName)
-                          if (removed) {
-                            onClose()
-                          }
-                        }}
-                      >
-                        <Trash2 />
-                        {t('botCapabilities.actions.removeFromBot', 'Remove from this bot')}
-                      </Button>
-                    </div>
-                  ) : null}
+                  <CapabilitySkillDetailBody
+                    skill={selected.item}
+                    skillDetail={skillDetail}
+                    loadingSkillDetail={loadingSkillDetail}
+                    restrictedView={restrictedView}
+                    offline={offline}
+                    actionsDisabled={actionsDisabled}
+                    removingKey={removingKey}
+                    savingSummary={savingSummary}
+                    onSaveSummary={handleSaveSkillSummary}
+                    onClearSummary={handleClearSkillSummary}
+                    onRemoveSkill={onRemoveSkill}
+                    onClose={onClose}
+                  />
                 </>
               ) : null}
             </div>

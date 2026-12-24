@@ -197,7 +197,10 @@ import {
   BotCapabilitiesCliRegistryRemoveParams,
   BotCapabilitiesSkillsDetailParams,
   BotCapabilitiesSkillsListParams,
+  BotCapabilitiesSkillsListSummariesParams,
   BotCapabilitiesSkillsMountParams,
+  BotCapabilitiesSkillsRemoveSummaryParams,
+  BotCapabilitiesSkillsSetSummaryParams,
   BotCapabilitiesSkillsUnmountParams,
   BotCapabilitiesSkillsVaultListParams
 } from './bot-capabilities-params'
@@ -1546,7 +1549,10 @@ export const RPC_PARAMS_BY_METHOD = {
   'bots.capabilities.cliRegistry.remove': BotCapabilitiesCliRegistryRemoveParams,
   'bots.capabilities.skills.detail': BotCapabilitiesSkillsDetailParams,
   'bots.capabilities.skills.list': BotCapabilitiesSkillsListParams,
+  'bots.capabilities.skills.listSummaries': BotCapabilitiesSkillsListSummariesParams,
   'bots.capabilities.skills.mount': BotCapabilitiesSkillsMountParams,
+  'bots.capabilities.skills.removeSummary': BotCapabilitiesSkillsRemoveSummaryParams,
+  'bots.capabilities.skills.setSummary': BotCapabilitiesSkillsSetSummaryParams,
   'bots.capabilities.skills.unmount': BotCapabilitiesSkillsUnmountParams,
   'bots.capabilities.skills.vaultList': BotCapabilitiesSkillsVaultListParams,
   'bots.chat.open': BotChat,

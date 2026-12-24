@@ -73,15 +73,40 @@ export const BOT_CAPABILITIES_COMMAND_SPECS: CommandSpec[] = [
   {
     path: ['bot', 'skills', 'add'],
     summary: 'Mount a skill from the host skill vault into a bot’s own skills folder',
-    usage: 'orca bot skills add <skill> [--bot <name>] [--json]',
-    allowedFlags: [...GLOBAL_FLAGS, 'skill', 'bot'],
-    positionalArgs: ['skill']
+    usage: 'orca bot skills add <skill> [--bot <name>] [--summary <text>] [--json]',
+    allowedFlags: [...GLOBAL_FLAGS, 'skill', 'bot', 'summary'],
+    positionalArgs: ['skill'],
+    notes: ['Pass --summary to also store a panel-only short summary without editing SKILL.md.']
   },
   {
     path: ['bot', 'skills', 'rm'],
     summary: 'Unmount a skill from a bot’s own skills folder (preserves the skill vault)',
     usage: 'orca bot skills rm <skill> [--bot <name>] [--json]',
     allowedFlags: [...GLOBAL_FLAGS, 'skill', 'bot'],
+    positionalArgs: ['skill']
+  },
+  {
+    path: ['bot', 'skills', 'summary', 'list'],
+    summary: 'List panel-only short summaries configured for skills on this host',
+    usage: 'orca bot skills summary list [--json]',
+    allowedFlags: [...GLOBAL_FLAGS],
+    notes: ['Reads <userData>/skill-summaries.json. Panel-only summaries never modify SKILL.md.']
+  },
+  {
+    path: ['bot', 'skills', 'summary', 'set'],
+    summary: 'Set a panel-only short summary for a skill (never modifies SKILL.md)',
+    usage: 'orca bot skills summary set <skill> <summary> [--json]',
+    allowedFlags: [...GLOBAL_FLAGS, 'skill', 'summary'],
+    positionalArgs: ['skill', 'summary'],
+    notes: [
+      'Matches normalized skill ID first, then falls back to normalized skill name (max 200 chars).'
+    ]
+  },
+  {
+    path: ['bot', 'skills', 'summary', 'rm'],
+    summary: 'Remove a panel-only short summary for a skill',
+    usage: 'orca bot skills summary rm <skill> [--json]',
+    allowedFlags: [...GLOBAL_FLAGS, 'skill'],
     positionalArgs: ['skill']
   }
 ]

@@ -2,6 +2,13 @@ export const CLI_COMMAND_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/
 export const VAULT_SKILL_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/
 export const DEFAULT_CLI_VERSION_ARGS: readonly string[] = ['--version']
 export const MAX_SKILL_PREVIEW_BYTES = 32 * 1024
+export const MAX_SKILL_SUMMARY_LENGTH = 200
+export const MAX_SKILL_SUMMARY_KEY_LENGTH = 512
+
+export type SkillSummariesFile = {
+  version: 1
+  summaries: Record<string, string>
+}
 
 export type CliRegistryEntry = {
   command: string
@@ -42,6 +49,8 @@ export type BotCapabilitySkillEntry = {
   id: string
   name: string
   description: string
+  shortDescription?: string
+  matchedSummaryKey?: string
   source: BotCapabilitySource
   origin: BotCapabilitySkillOrigin
   displayPath: string
@@ -85,6 +94,8 @@ export type BotCapabilitiesSkillDetail = {
   id: string
   name: string
   description: string
+  shortDescription?: string
+  matchedSummaryKey?: string
   displayPath: string
   content: string
   truncated: boolean

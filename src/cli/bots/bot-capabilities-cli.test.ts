@@ -234,4 +234,119 @@ describe('orca bot cli & orca bot skills CLI commands', () => {
     await BOT_CAPABILITIES_HANDLERS[rmRun.key](rmRun.ctx)
     expect(stdoutChunks.join('')).toContain('vault source preserved')
   })
+
+  it('handles bot skills summary list/set/rm and bot skills add --summary in text and --json modes', async () => {
+    const botsResponse = {
+      bots: [{ id: 'bot-alpha', name: 'Alpha', agent: 'codex' }],
+      threadReplies: true
+    }
+
+    const addWithSummary = createContext(
+      ['bot', 'skills', 'add', 'code-review', '--bot', 'Alpha', '--summary', 'Quick PR checklist'],
+      {
+        'bots.list': botsResponse,
+        'bots.capabilities.skills.mount': {
+          skillId: 'code-review',
+          targetPath: '/bots/alpha/skills/code-review',
+          summary: 'Quick PR checklist'
+        }
+      }
+    )
+    await BOT_CAPABILITIES_HANDLERS[addWithSummary.key](addWithSummary.ctx)
+    expect(addWithSummary.call).toHaveBeenCalledWith('bots.capabilities.skills.mount', {
+      botId: 'bot-alpha',
+      skillId: 'code-review',
+      summary: 'Quick PR checklist'
+    })
+    expect(stdoutChunks.join('')).toContain('short summary saved')
+
+    stdoutChunks = []
+    const setRun = createContext(
+      ['bot', 'skills', 'summary', 'set', 'code-review', 'Concise panel description'],
+      {
+        'bots.capabilities.skills.setSummary': {
+          key: 'code-review',
+          summary: 'Concise panel description'
+        }
+      }
+    )
+    await BOT_CAPABILITIES_HANDLERS[setRun.key](setRun.ctx)
+    expect(setRun.call).toHaveBeenCalledWith('bots.capabilities.skills.setSummary', {
+      key: 'code-review',
+      summary: 'Concise panel description'
+    })
+    expect(stdoutChunks.join('')).toContain('Saved short summary for code-review.')
+
+    stdoutChunks = []
+    const listTextRun = createContext(['bot', 'skills', 'summary', 'list'], {
+      'bots.capabilities.skills.listSummaries': {
+        version: 1,
+        summaries: { 'code-review': 'Concise panel description' }
+      }
+    })
+    await BOT_CAPABILITIES_HANDLERS[listTextRun.key](listTextRun.ctx)
+    expect(stdoutChunks.join('')).toContain('code-review  Concise panel description')
+
+    stdoutChunks = []
+    const listJsonRun = createContext(['bot', 'skills', 'summary', 'list', '--json'], {
+      'bots.capabilities.skills.listSummaries': {
+        version: 1,
+        summaries: { 'code-review': 'Concise panel description' }
+      }
+    })
+    await BOT_CAPABILITIES_HANDLERS[listJsonRun.key](listJsonRun.ctx)
+    expect(JSON.parse(stdoutChunks.join('')).result).toEqual({
+      version: 1,
+      summaries: { 'code-review': 'Concise panel description' }
+    })
+
+    stdoutChunks = []
+    const rmRun = createContext(['bot', 'skills', 'summary', 'rm', 'code-review', '--json'], {
+      'bots.capabilities.skills.removeSummary': { key: 'code-review', removed: true }
+    })
+    await BOT_CAPABILITIES_HANDLERS[rmRun.key](rmRun.ctx)
+    expect(rmRun.call).toHaveBeenCalledWith('bots.capabilities.skills.removeSummary', {
+      key: 'code-review'
+    })
+    expect(JSON.parse(stdoutChunks.join('')).result).toEqual({
+      key: 'code-review',
+      removed: true
+    })
+
+    // Forwards callerSessionId when ORCA_AGENT_SESSION_ID is set so look-around guard can enforce read-only
+    const previousSessionEnv = process.env.ORCA_AGENT_SESSION_ID
+    process.env.ORCA_AGENT_SESSION_ID = 'sess-look-check'
+    try {
+      const setWithCaller = createContext(
+        ['bot', 'skills', 'summary', 'set', 'code-review', 'Summary with caller'],
+        {
+          'bots.capabilities.skills.setSummary': {
+            key: 'code-review',
+            summary: 'Summary with caller'
+          }
+        }
+      )
+      await BOT_CAPABILITIES_HANDLERS[setWithCaller.key](setWithCaller.ctx)
+      expect(setWithCaller.call).toHaveBeenCalledWith('bots.capabilities.skills.setSummary', {
+        callerSessionId: 'sess-look-check',
+        key: 'code-review',
+        summary: 'Summary with caller'
+      })
+
+      const rmWithCaller = createContext(['bot', 'skills', 'summary', 'rm', 'code-review'], {
+        'bots.capabilities.skills.removeSummary': { key: 'code-review', removed: true }
+      })
+      await BOT_CAPABILITIES_HANDLERS[rmWithCaller.key](rmWithCaller.ctx)
+      expect(rmWithCaller.call).toHaveBeenCalledWith('bots.capabilities.skills.removeSummary', {
+        callerSessionId: 'sess-look-check',
+        key: 'code-review'
+      })
+    } finally {
+      if (previousSessionEnv === undefined) {
+        delete process.env.ORCA_AGENT_SESSION_ID
+      } else {
+        process.env.ORCA_AGENT_SESSION_ID = previousSessionEnv
+      }
+    }
+  })
 })

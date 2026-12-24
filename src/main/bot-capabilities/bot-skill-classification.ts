@@ -18,6 +18,30 @@ import {
 /** Matches custom branch's PIPELINE_DISCOVERY_ROOT_ID without importing custom-only symbols. */
 export const PIPELINE_DISCOVERY_ROOT_ID = 'home-orca-pipelines'
 
+const CODEX_OFFICIAL_CACHED_PLUGIN_PATTERN = /(?:^|\/)\.codex\/plugins\/cache\/openai-[^/]+\//
+
+/** Classifies Codex official cached plugin skills (openai-*) as Tier 2 runtime built-ins. */
+export function isCodexOfficialCachedPluginSkill(
+  skill: Pick<DiscoveredSkill, 'skillFilePath' | 'directoryPath' | 'rootPath' | 'rootPaths'>
+): boolean {
+  const candidates = [
+    skill.skillFilePath,
+    skill.directoryPath,
+    skill.rootPath,
+    ...(skill.rootPaths ?? [])
+  ]
+  return candidates.some((candidate) => {
+    if (!candidate) {
+      return false
+    }
+    const normalized = normalizePathForSkillDedup(candidate, 'win32')
+    return (
+      CODEX_OFFICIAL_CACHED_PLUGIN_PATTERN.test(normalized) ||
+      CODEX_OFFICIAL_CACHED_PLUGIN_PATTERN.test(`${normalized}/`)
+    )
+  })
+}
+
 function findBundledCandidate(skill: DiscoveredSkill): BundledSkillSource | undefined {
   return BUNDLED_SKILL_SOURCES.find(
     (source) =>

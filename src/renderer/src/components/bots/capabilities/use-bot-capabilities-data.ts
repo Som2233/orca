@@ -22,6 +22,8 @@ import {
   runLoadSkillDetail,
   runRemoveCliCommand,
   runRemoveMcpTool,
+  runRemoveSkillSummaries,
+  runSetSkillSummary,
   runUnmountSkill
 } from './bot-capabilities-actions'
 import { buildBotCapabilityMcpItems, type BotCapabilityMcpItem } from './bot-capabilities-mcp-items'
@@ -36,12 +38,15 @@ export type BotCapabilitiesData = {
   refreshing: boolean
   probingCommand: string | null
   removingKey: string | null
+  savingSummary: boolean
   refreshAll: () => Promise<void>
   probeCli: (command: string) => Promise<BotCapabilitiesCliProbeResult | null>
   removeMcp: (name: string) => Promise<boolean>
   removeCli: (command: string) => Promise<boolean>
   removeSkill: (folderName: string) => Promise<boolean>
   loadSkillDetail: (id: string) => Promise<BotCapabilitiesSkillDetail | null>
+  saveSkillSummary: (key: string, summary: string) => Promise<boolean>
+  clearSkillSummary: (keys: readonly string[]) => Promise<boolean>
 }
 
 export function useBotCapabilitiesData(options: {
@@ -64,6 +69,7 @@ export function useBotCapabilitiesData(options: {
   const [refreshing, setRefreshing] = useState(false)
   const [probingCommand, setProbingCommand] = useState<string | null>(null)
   const [removingKey, setRemovingKey] = useState<string | null>(null)
+  const [savingSummary, setSavingSummary] = useState(false)
   const requestSeqRef = useRef(0)
 
   const fetchCustomCapabilities = useCallback(
@@ -226,6 +232,52 @@ export function useBotCapabilitiesData(options: {
     [bot, restrictedView, t]
   )
 
+  const saveSkillSummary = useCallback(
+    async (key: string, summary: string): Promise<boolean> => {
+      if (restrictedView) {
+        return false
+      }
+      setSavingSummary(true)
+      const outcome = await runSetSkillSummary(bot, key, summary)
+      if (!outcome.ok) {
+        setSavingSummary(false)
+        toast.error(
+          outcome.error instanceof Error
+            ? outcome.error.message
+            : t('botCapabilities.errors.summarySaveFailed', 'Failed to save short summary')
+        )
+        return false
+      }
+      await fetchCustomCapabilities(false)
+      setSavingSummary(false)
+      return true
+    },
+    [bot, fetchCustomCapabilities, restrictedView, t]
+  )
+
+  const clearSkillSummary = useCallback(
+    async (keys: readonly string[]): Promise<boolean> => {
+      if (restrictedView) {
+        return false
+      }
+      setSavingSummary(true)
+      const outcome = await runRemoveSkillSummaries(bot, keys)
+      if (!outcome.ok) {
+        setSavingSummary(false)
+        toast.error(
+          outcome.error instanceof Error
+            ? outcome.error.message
+            : t('botCapabilities.errors.summaryClearFailed', 'Failed to clear short summary')
+        )
+        return false
+      }
+      await fetchCustomCapabilities(false)
+      setSavingSummary(false)
+      return true
+    },
+    [bot, fetchCustomCapabilities, restrictedView, t]
+  )
+
   return {
     mcpItems,
     cliEntries,
@@ -236,11 +288,14 @@ export function useBotCapabilitiesData(options: {
     refreshing,
     probingCommand,
     removingKey,
+    savingSummary,
     refreshAll,
     probeCli,
     removeMcp,
     removeCli,
     removeSkill,
-    loadSkillDetail
+    loadSkillDetail,
+    saveSkillSummary,
+    clearSkillSummary
   }
 }
