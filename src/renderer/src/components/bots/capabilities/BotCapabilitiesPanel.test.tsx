@@ -6,6 +6,7 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import { mascotAvatar } from '../../../../../shared/bot-avatar'
 import type { Bot } from '../../../../../shared/bot-types'
 import { BotCapabilitiesPanel } from './BotCapabilitiesPanel'
+import { SkillShortSummarySection } from './SkillShortSummarySection'
 
 const callBotRpcMock = vi.fn()
 const removeBotToolMock = vi.fn()
@@ -91,7 +92,13 @@ function renderPanel(props: Partial<React.ComponentProps<typeof BotCapabilitiesP
 }
 
 describe('BotCapabilitiesPanel', () => {
+  let codeReviewSummary: { shortDescription: string; matchedSummaryKey: string } | undefined
+
   beforeEach(() => {
+    codeReviewSummary = {
+      shortDescription: 'Quick PR checklist',
+      matchedSummaryKey: 'code-review'
+    }
     callBotRpcMock.mockReset()
     removeBotToolMock.mockReset()
     readMcpServerListMock.mockReset()
@@ -152,6 +159,7 @@ describe('BotCapabilitiesPanel', () => {
                   id: 'own:code-review',
                   name: 'code-review',
                   description: 'Review code diffs',
+                  ...codeReviewSummary,
                   source: 'bot-mounted',
                   origin: 'bot-own',
                   displayPath: '~/.orca/bots/alpha/skills/code-review',
@@ -189,11 +197,23 @@ describe('BotCapabilitiesPanel', () => {
               id: 'own:code-review',
               name: 'code-review',
               description: 'Review code diffs',
+              ...codeReviewSummary,
               displayPath: '~/.orca/bots/alpha/skills/code-review',
               content: '# Code Review\nVerify tests.',
               truncated: false,
               cliHints: [{ command: 'git', present: true, resolvedPath: '~/bin/git' }]
             }
+          case 'bots.capabilities.skills.setSummary': {
+            const key = typeof params?.key === 'string' ? params.key : 'own:code-review'
+            const summary = typeof params?.summary === 'string' ? params.summary : ''
+            codeReviewSummary = { shortDescription: summary, matchedSummaryKey: key }
+            return { key, summary }
+          }
+          case 'bots.capabilities.skills.removeSummary': {
+            const key = typeof params?.key === 'string' ? params.key : 'own:code-review'
+            codeReviewSummary = undefined
+            return { key, removed: true }
+          }
           case 'bots.capabilities.skills.unmount':
             return { skillId: params?.skillId, removed: true }
           default:
@@ -313,5 +333,69 @@ describe('BotCapabilitiesPanel', () => {
     expect(readMcpServerListMock).not.toHaveBeenCalled()
     expect(document.body.textContent).not.toContain('secret123')
     expect(document.body.textContent).not.toContain('leak')
+  })
+
+  it('renders shortDescription on skill cards with fallback to description and supports inline save/clear in detail sheet', async () => {
+    renderPanel()
+
+    await waitFor(() => {
+      // Card with shortDescription shows shortDescription on Line 2
+      expect(screen.getByText('Quick PR checklist')).toBeTruthy()
+      // Card without shortDescription falls back to original description
+      expect(screen.getByText('Global passive skill')).toBeTruthy()
+    })
+
+    // Open detail sheet for code-review
+    fireEvent.click(screen.getByText('code-review'))
+    await waitFor(() => {
+      expect(screen.getByText('Panel Short Summary')).toBeTruthy()
+      expect(
+        screen.getByText('Shown only in Capabilities panel; does not modify SKILL.md')
+      ).toBeTruthy()
+      expect(screen.getByText('Original SKILL.md Description & Body')).toBeTruthy()
+      expect(screen.getByText('Review code diffs')).toBeTruthy()
+      expect(screen.getByText(/# Code Review/)).toBeTruthy()
+    })
+
+    // Inline edit & Save targets matchedSummaryKey ('code-review') and refreshes list
+    const editor = screen.getByRole('textbox', { name: 'Panel Short Summary' })
+    fireEvent.change(editor, { target: { value: 'Updated concise PR check' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => {
+      expect(callBotRpcMock).toHaveBeenCalledWith(BOT, 'bots.capabilities.skills.setSummary', {
+        key: 'code-review',
+        summary: 'Updated concise PR check'
+      })
+      expect(screen.getByText('Updated concise PR check')).toBeTruthy()
+    })
+
+    // Clear removes the matchedSummaryKey and falls back to original description on the card
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }))
+    await waitFor(() => {
+      expect(callBotRpcMock).toHaveBeenCalledWith(BOT, 'bots.capabilities.skills.removeSummary', {
+        key: 'code-review'
+      })
+      expect(screen.queryByRole('button', { name: 'Clear' })).toBeNull()
+    })
+  })
+
+  it('enforces restrictedView read-only guard on SkillShortSummarySection', () => {
+    render(
+      <SkillShortSummarySection
+        skillId="own:code-review"
+        shortDescription="Read-only short summary"
+        matchedSummaryKey="code-review"
+        restrictedView
+        offline={false}
+        saving={false}
+        onSave={async () => true}
+        onClear={async () => true}
+      />
+    )
+    expect(screen.getByText('Read-only short summary')).toBeTruthy()
+    expect(screen.queryByRole('textbox', { name: 'Panel Short Summary' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Clear' })).toBeNull()
   })
 })

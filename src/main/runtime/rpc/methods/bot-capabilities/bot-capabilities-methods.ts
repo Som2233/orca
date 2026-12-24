@@ -9,12 +9,7 @@ import {
   BotCapabilitiesCliProbeParams,
   BotCapabilitiesCliRegistryAddParams,
   BotCapabilitiesCliRegistryListParams,
-  BotCapabilitiesCliRegistryRemoveParams,
-  BotCapabilitiesSkillsDetailParams,
-  BotCapabilitiesSkillsListParams,
-  BotCapabilitiesSkillsMountParams,
-  BotCapabilitiesSkillsUnmountParams,
-  BotCapabilitiesSkillsVaultListParams
+  BotCapabilitiesCliRegistryRemoveParams
 } from '../../../../../shared/rpc-contract/bot-capabilities-params'
 import { botHomeFolder } from '../../../../bots/bot-home'
 import {
@@ -34,17 +29,9 @@ import {
   probeCliPresencePhase1,
   probeCliVersionsPhase2
 } from '../../../../cli-tools/cli-tool-probe'
-import {
-  inspectBotSkills,
-  readBotSkillDetail
-} from '../../../../bot-capabilities/bot-skills-inspector'
-import {
-  listVaultSkills,
-  mountVaultSkillToBot,
-  unmountSkillFromBot
-} from '../../../../bot-capabilities/skill-vault-store'
 import { defineMethod, InvalidArgumentError, notShared } from '../../core'
 import { refuseFromLook, targetBot } from '../bots-tools-target'
+import { BOT_CAPABILITIES_SKILL_METHODS } from './bot-capabilities-skill-methods'
 
 async function buildBotCliList(
   botHome: string,
@@ -181,87 +168,5 @@ export const BOT_CAPABILITIES_METHODS = [
       return { results }
     }
   }),
-  defineMethod({
-    name: 'bots.capabilities.skills.vaultList',
-    ...notShared('workspace'),
-    params: BotCapabilitiesSkillsVaultListParams,
-    handler: async () => listVaultSkills()
-  }),
-  defineMethod({
-    name: 'bots.capabilities.skills.list',
-    ...notShared('workspace'),
-    params: BotCapabilitiesSkillsListParams,
-    handler: async (params, context) => {
-      const bot = targetBot(params, context)
-      const botHome = botHomeFolder(bot)
-      const target = { kind: 'native-host' as const, cwd: botHome }
-      const providerRootOverrides = await context.runtime.resolveSkillDiscoveryProviderRoots(target)
-      return inspectBotSkills({
-        bot,
-        botHome,
-        repos: context.runtime.listRepos(),
-        providerRootOverrides,
-        includeBuiltins: params.includeBuiltins === true,
-        refresh: params.refresh === true
-      })
-    }
-  }),
-  defineMethod({
-    name: 'bots.capabilities.skills.detail',
-    ...notShared('workspace'),
-    params: BotCapabilitiesSkillsDetailParams,
-    handler: async (params, context) => {
-      const bot = targetBot(params, context)
-      const botHome = botHomeFolder(bot)
-      const target = { kind: 'native-host' as const, cwd: botHome }
-      const providerRootOverrides = await context.runtime.resolveSkillDiscoveryProviderRoots(target)
-      try {
-        return await readBotSkillDetail({
-          bot,
-          botHome,
-          repos: context.runtime.listRepos(),
-          skillId: params.id,
-          providerRootOverrides
-        })
-      } catch (error) {
-        throw new InvalidArgumentError(error instanceof Error ? error.message : String(error))
-      }
-    }
-  }),
-  defineMethod({
-    name: 'bots.capabilities.skills.mount',
-    ...notShared('workspace'),
-    params: BotCapabilitiesSkillsMountParams,
-    handler: async (params, context) => {
-      refuseFromLook(params, context)
-      const bot = targetBot(params, context)
-      try {
-        return await mountVaultSkillToBot({
-          botHome: botHomeFolder(bot),
-          skillId: params.skillId,
-          agent: bot.agent
-        })
-      } catch (error) {
-        throw new InvalidArgumentError(error instanceof Error ? error.message : String(error))
-      }
-    }
-  }),
-  defineMethod({
-    name: 'bots.capabilities.skills.unmount',
-    ...notShared('workspace'),
-    params: BotCapabilitiesSkillsUnmountParams,
-    handler: async (params, context) => {
-      refuseFromLook(params, context)
-      const bot = targetBot(params, context)
-      try {
-        return await unmountSkillFromBot({
-          botHome: botHomeFolder(bot),
-          skillId: params.skillId,
-          agent: bot.agent
-        })
-      } catch (error) {
-        throw new InvalidArgumentError(error instanceof Error ? error.message : String(error))
-      }
-    }
-  })
+  ...BOT_CAPABILITIES_SKILL_METHODS
 ]

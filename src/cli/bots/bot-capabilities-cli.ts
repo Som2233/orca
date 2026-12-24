@@ -3,7 +3,8 @@ import type {
   BotCapabilitiesSkillsResult,
   BotCapabilitiesVaultListResult,
   CliRegistryEntry,
-  CliRegistryFile
+  CliRegistryFile,
+  SkillSummariesFile
 } from '../../shared/bot-capabilities/bot-capabilities-types'
 import {
   getPresentNonBlankRepeatedStringFlag,
@@ -100,6 +101,14 @@ export function formatBotSkillsList(
     lines.push(`(${result.builtinCount} built-in hidden; pass --all to view)`)
   }
   return lines.join('\n')
+}
+
+export function formatSkillSummariesList(file: SkillSummariesFile): string {
+  const keys = Object.keys(file.summaries).sort((a, b) => a.localeCompare(b))
+  if (keys.length === 0) {
+    return 'No custom skill summaries configured yet.'
+  }
+  return keys.map((key) => `${key}  ${file.summaries[key]}`).join('\n')
 }
 
 export const BOT_CAPABILITIES_HANDLERS: Record<string, CommandHandler> = {
@@ -199,15 +208,21 @@ export const BOT_CAPABILITIES_HANDLERS: Record<string, CommandHandler> = {
   },
   'bot skills add': async ({ flags, client, json }) => {
     const skillId = getRequiredStringFlag(flags, 'skill')
-    const result = await callBots<{ skillId: string; targetPath: string }>(
+    const summary = getPresentStringFlag(flags, 'summary')
+    const result = await callBots<{ skillId: string; targetPath: string; summary?: string }>(
       client,
       'bots.capabilities.skills.mount',
       {
         ...(await botTarget({ flags, client })),
-        skillId
+        skillId,
+        ...(summary !== undefined ? { summary } : {})
       }
     )
-    printResult(result, json, ({ skillId: id }) => `Mounted skill ${id} to this bot.`)
+    printResult(result, json, ({ skillId: id, summary: savedSummary }) =>
+      savedSummary
+        ? `Mounted skill ${id} to this bot (short summary saved).`
+        : `Mounted skill ${id} to this bot.`
+    )
   },
   'bot skills rm': async ({ flags, client, json }) => {
     const skillId = getRequiredStringFlag(flags, 'skill')
@@ -223,6 +238,37 @@ export const BOT_CAPABILITIES_HANDLERS: Record<string, CommandHandler> = {
       removed
         ? `Unmounted skill ${id} from this bot (vault source preserved).`
         : `Skill ${id} was not mounted on this bot.`
+    )
+  },
+  'bot skills summary list': async ({ client, json }) => {
+    const result = await callBots<SkillSummariesFile>(
+      client,
+      'bots.capabilities.skills.listSummaries',
+      {}
+    )
+    printResult(result, json, formatSkillSummariesList)
+  },
+  'bot skills summary set': async ({ flags, client, json }) => {
+    const key = getRequiredStringFlag(flags, 'skill')
+    const summary = getRequiredStringFlag(flags, 'summary')
+    const result = await callBots<{ key: string; summary: string }>(
+      client,
+      'bots.capabilities.skills.setSummary',
+      { key, summary }
+    )
+    printResult(result, json, ({ key: savedKey }) => `Saved short summary for ${savedKey}.`)
+  },
+  'bot skills summary rm': async ({ flags, client, json }) => {
+    const key = getRequiredStringFlag(flags, 'skill')
+    const result = await callBots<{ key: string; removed: boolean }>(
+      client,
+      'bots.capabilities.skills.removeSummary',
+      { key }
+    )
+    printResult(result, json, ({ key: removedKey, removed }) =>
+      removed
+        ? `Removed short summary for ${removedKey}.`
+        : `No short summary was set for ${removedKey}.`
     )
   }
 }

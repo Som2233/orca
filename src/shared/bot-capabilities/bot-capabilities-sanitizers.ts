@@ -1,5 +1,15 @@
 import { CLI_COMMAND_NAME_PATTERN, VAULT_SKILL_ID_PATTERN } from './bot-capabilities-types'
 
+export {
+  clampSkillSummaryText,
+  isValidSkillSummaryKey,
+  isValidSkillSummaryText,
+  normalizeSkillSummaryKey,
+  resolveSkillSummary,
+  sanitizeSkillSummaryKey,
+  sanitizeSkillSummaryText
+} from './skill-summary-sanitizers'
+
 const WINDOWS_RESERVED_NAME = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i
 const SENSITIVE_KEY_PATTERN =
   /(?:^|[_-])(?:token|api[_-]?key|apikey|key|secret|access[_-]?token|refresh[_-]?token|auth|password|passwd|pwd|bearer|client[_-]?secret|private[_-]?key|sig|signature|session|cookie|credential|pat)$/i

@@ -36021,6 +36021,12 @@
       "version": "版本",
       "location": "位置",
       "linkedCli": "關聯的 CLI",
+      "shortSummary": "能力面板簡短介紹",
+      "shortSummaryNotice": "僅於能力面板顯示，不修改 SKILL.md 原文",
+      "shortSummaryPlaceholder": "為能力面板新增一句簡短介紹…",
+      "shortSummaryEmpty": "尚未設定簡短介紹。",
+      "originalSkillContent": "原始 SKILL.md 描述與正文",
+      "originalDescription": "原始描述",
       "skillPreview": "SKILL.md 預覽",
       "loading": "載入中…",
       "emptyPreview": "暫無預覽內容。",
@@ -36029,12 +36035,16 @@
     },
     "actions": {
       "removeFromBot": "從目前 Bot 移除",
-      "checkVersion": "檢測版本"
+      "checkVersion": "檢測版本",
+      "saveSummary": "儲存",
+      "clearSummary": "清除"
     },
     "errors": {
       "probeFailed": "檢測 CLI 版本失敗",
       "removeFailed": "移除能力失敗",
-      "detailFailed": "載入 Skill 詳情失敗"
+      "detailFailed": "載入 Skill 詳情失敗",
+      "summarySaveFailed": "儲存簡短介紹失敗",
+      "summaryClearFailed": "清除簡短介紹失敗"
     },
     "tab": "能力"
   }

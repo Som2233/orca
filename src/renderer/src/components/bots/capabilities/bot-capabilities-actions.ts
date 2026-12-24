@@ -116,3 +116,36 @@ export async function runLoadSkillDetail(
     return { ok: false, error }
   }
 }
+
+export async function runSetSkillSummary(
+  bot: Bot,
+  key: string,
+  summary: string
+): Promise<AsyncOutcome<{ key: string; summary: string }>> {
+  try {
+    const result = await callBotRpc<{ key: string; summary: string }>(
+      bot,
+      'bots.capabilities.skills.setSummary',
+      { key, summary }
+    )
+    return { ok: true, value: result }
+  } catch (error) {
+    return { ok: false, error }
+  }
+}
+
+export async function runRemoveSkillSummary(
+  bot: Bot,
+  key: string
+): Promise<AsyncOutcome<{ key: string; removed: boolean }>> {
+  try {
+    const result = await callBotRpc<{ key: string; removed: boolean }>(
+      bot,
+      'bots.capabilities.skills.removeSummary',
+      { key }
+    )
+    return { ok: true, value: result }
+  } catch (error) {
+    return { ok: false, error }
+  }
+}

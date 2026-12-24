@@ -36035,6 +36035,12 @@
       "version": "Version",
       "location": "Location",
       "linkedCli": "Referenced CLIs",
+      "shortSummary": "Panel Short Summary",
+      "shortSummaryNotice": "Shown only in Capabilities panel; does not modify SKILL.md",
+      "shortSummaryPlaceholder": "Add a concise 1-line summary for this panel…",
+      "shortSummaryEmpty": "No custom short summary set.",
+      "originalSkillContent": "Original SKILL.md Description & Body",
+      "originalDescription": "Original description",
       "skillPreview": "SKILL.md preview",
       "loading": "Loading…",
       "emptyPreview": "No preview available.",
@@ -36043,12 +36049,16 @@
     },
     "actions": {
       "removeFromBot": "Remove from this bot",
-      "checkVersion": "Check version"
+      "checkVersion": "Check version",
+      "saveSummary": "Save",
+      "clearSummary": "Clear"
     },
     "errors": {
       "probeFailed": "Failed to check CLI version",
       "removeFailed": "Failed to remove capability",
-      "detailFailed": "Failed to load skill details"
+      "detailFailed": "Failed to load skill details",
+      "summarySaveFailed": "Failed to save short summary",
+      "summaryClearFailed": "Failed to clear short summary"
     },
     "tab": "Capabilities"
   }

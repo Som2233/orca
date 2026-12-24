@@ -1,7 +1,50 @@
+import type { BotCapabilitySkillEntry } from '../../../../../shared/bot-capabilities/bot-capabilities-types'
 import { defineFixture } from '@/component-fixtures/component-fixture'
 import { ConfirmationDialogProvider } from '@/components/dismiss/confirmation/confirmation-dialog'
 import { base, stub } from '../bot-connectors-host-fixture'
 import { BotCapabilitiesPanel } from './BotCapabilitiesPanel'
+import { CapabilityDetailSheet } from './CapabilityDetailSheet'
+
+const FIXTURE_CODE_REVIEW_SKILL: BotCapabilitySkillEntry = {
+  id: 'own:code-review',
+  name: 'code-review',
+  description:
+    'Comprehensive pull request review workflow covering security invariants, edge cases, and regression verification before merge.',
+  shortDescription: 'Quick PR checklist for tests & invariants',
+  matchedSummaryKey: 'code-review',
+  source: 'bot-mounted',
+  origin: 'bot-own',
+  displayPath: '~/.orca/bots/alpha/skills/code-review',
+  folderName: 'code-review',
+  removable: true,
+  mountedFromVault: true
+}
+
+const FIXTURE_SKILL_DETAIL = {
+  id: FIXTURE_CODE_REVIEW_SKILL.id,
+  name: FIXTURE_CODE_REVIEW_SKILL.name,
+  description: FIXTURE_CODE_REVIEW_SKILL.description,
+  shortDescription: FIXTURE_CODE_REVIEW_SKILL.shortDescription,
+  matchedSummaryKey: FIXTURE_CODE_REVIEW_SKILL.matchedSummaryKey,
+  displayPath: FIXTURE_CODE_REVIEW_SKILL.displayPath,
+  content: [
+    '---',
+    'name: code-review',
+    `description: ${FIXTURE_CODE_REVIEW_SKILL.description}`,
+    'cli: git, jq',
+    '---',
+    '# Code Review Checklist',
+    '',
+    '1. Verify all invariants and edge cases.',
+    '2. Confirm tests cover regression paths.',
+    '3. Keep diffs focused and clean.'
+  ].join('\n'),
+  truncated: false,
+  cliHints: [
+    { command: 'git', present: true, resolvedPath: '~/bin/git' },
+    { command: 'jq', present: false, resolvedPath: null }
+  ]
+}
 
 function setupCapabilitiesFixture() {
   stub({ linearLinked: true, composio: false })
@@ -95,17 +138,7 @@ function setupCapabilitiesFixture() {
           ok: true,
           result: {
             skills: [
-              {
-                id: 'own:code-review',
-                name: 'code-review',
-                description: 'Review pull requests and check invariants',
-                source: 'bot-mounted',
-                origin: 'bot-own',
-                displayPath: '~/.orca/bots/cos/skills/code-review',
-                folderName: 'code-review',
-                removable: true,
-                mountedFromVault: true
-              },
+              FIXTURE_CODE_REVIEW_SKILL,
               {
                 id: 'passive:global-lint',
                 name: 'global-lint',
@@ -129,10 +162,16 @@ function setupCapabilitiesFixture() {
                   }
                 ]
               : [],
-            builtinCount: 3
+            builtinCount: 5
           }
         }
       }
+      case 'bots.capabilities.skills.detail':
+        return { ok: true, result: FIXTURE_SKILL_DETAIL }
+      case 'bots.capabilities.skills.setSummary':
+        return { ok: true, result: { key: 'code-review', summary: 'Updated summary' } }
+      case 'bots.capabilities.skills.removeSummary':
+        return { ok: true, result: { key: 'code-review', removed: true } }
       default:
         return previousCall(request)
     }
@@ -146,6 +185,31 @@ export const narrowSidebar = defineFixture({
     <ConfirmationDialogProvider>
       <BotCapabilitiesPanel bot={{ ...base, hostMcpServers: true }} />
     </ConfirmationDialogProvider>
+  )
+})
+
+export const skillDetailSheet = defineFixture({
+  width: 380,
+  setup: setupCapabilitiesFixture,
+  render: () => (
+    <div className="h-[740px] w-[380px] bg-background">
+      <CapabilityDetailSheet
+        selected={{ kind: 'skill', item: FIXTURE_CODE_REVIEW_SKILL }}
+        restrictedView={false}
+        offline={false}
+        probingCommand={null}
+        removingKey={null}
+        savingSummary={false}
+        onClose={() => {}}
+        onProbeCli={async () => null}
+        onRemoveMcp={async () => false}
+        onRemoveCli={async () => false}
+        onRemoveSkill={async () => false}
+        onSaveSkillSummary={async () => true}
+        onClearSkillSummary={async () => true}
+        loadSkillDetail={async () => FIXTURE_SKILL_DETAIL}
+      />
+    </div>
   )
 })
 
