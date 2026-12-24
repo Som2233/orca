@@ -88,8 +88,8 @@ export const BOT_CAPABILITIES_SKILL_METHODS = [
           agent: bot.agent
         })
         if (params.summary !== undefined) {
-          const saved = await setSkillSummary(params.skillId, params.summary)
-          return { ...mounted, summary: saved.summary }
+          const saved = await setSkillSummary(`own:${params.skillId}`, params.summary)
+          return { ...mounted, summary: saved.summary, summaryKey: saved.key }
         }
         return mounted
       } catch (error) {
@@ -125,7 +125,8 @@ export const BOT_CAPABILITIES_SKILL_METHODS = [
     name: 'bots.capabilities.skills.setSummary',
     ...notShared('workspace'),
     params: BotCapabilitiesSkillsSetSummaryParams,
-    handler: async (params) => {
+    handler: async (params, context) => {
+      refuseFromLook(params, context)
       try {
         return await setSkillSummary(params.key, params.summary)
       } catch (error) {
@@ -137,7 +138,8 @@ export const BOT_CAPABILITIES_SKILL_METHODS = [
     name: 'bots.capabilities.skills.removeSummary',
     ...notShared('workspace'),
     params: BotCapabilitiesSkillsRemoveSummaryParams,
-    handler: async (params) => {
+    handler: async (params, context) => {
+      refuseFromLook(params, context)
       try {
         return await removeSkillSummary(params.key)
       } catch (error) {

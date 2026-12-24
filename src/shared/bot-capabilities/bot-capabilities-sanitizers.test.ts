@@ -168,4 +168,32 @@ describe('bot-capabilities sanitizers & validators', () => {
     })
     expect(resolveSkillSummary(summaries, { id: 'own:other', name: 'other' })).toEqual({})
   })
+
+  it('rejects prototype-pollution keys and clamps emoji summaries by code point without broken surrogates', () => {
+    for (const reserved of [
+      '__proto__',
+      'constructor',
+      'prototype',
+      '  __PROTO__  ',
+      'Constructor'
+    ]) {
+      expect(isValidSkillSummaryKey(reserved)).toBe(false)
+      expect(() => sanitizeSkillSummaryKey(reserved)).toThrow(/reserved/)
+    }
+
+    const polluted = JSON.parse('{"__proto__":"evil","constructor":"evil","prototype":"evil"}')
+    expect(resolveSkillSummary(polluted, { id: '__proto__', name: 'constructor' })).toEqual({})
+
+    // 199 ASCII chars + 1 surrogate-pair emoji = 200 code points (201 UTF-16 code units)
+    const boundaryWithEmoji = `${'a'.repeat(199)}🚀`
+    expect(isValidSkillSummaryText(boundaryWithEmoji)).toBe(true)
+    expect(sanitizeSkillSummaryText(boundaryWithEmoji)).toBe(boundaryWithEmoji)
+    expect(() => sanitizeSkillSummaryText(`${boundaryWithEmoji}x`)).toThrow(/200/)
+
+    const clamped = clampSkillSummaryText(`${boundaryWithEmoji}extra-tail`)
+    expect(clamped).toBe(boundaryWithEmoji)
+    expect(Array.from(clamped ?? '').length).toBe(200)
+    // Verify no lone surrogate was introduced at the end
+    expect(clamped?.endsWith('🚀')).toBe(true)
+  })
 })

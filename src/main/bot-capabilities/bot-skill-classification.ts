@@ -18,7 +18,7 @@ import {
 /** Matches custom branch's PIPELINE_DISCOVERY_ROOT_ID without importing custom-only symbols. */
 export const PIPELINE_DISCOVERY_ROOT_ID = 'home-orca-pipelines'
 
-const CODEX_OFFICIAL_CACHED_PLUGIN_PATTERN = /\.codex\/plugins\/cache\/openai-[^/]+\//
+const CODEX_OFFICIAL_CACHED_PLUGIN_PATTERN = /(?:^|\/)\.codex\/plugins\/cache\/openai-[^/]+\//
 
 /** Classifies Codex official cached plugin skills (openai-*) as Tier 2 runtime built-ins. */
 export function isCodexOfficialCachedPluginSkill(

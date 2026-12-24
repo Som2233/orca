@@ -22,7 +22,7 @@ import {
   runLoadSkillDetail,
   runRemoveCliCommand,
   runRemoveMcpTool,
-  runRemoveSkillSummary,
+  runRemoveSkillSummaries,
   runSetSkillSummary,
   runUnmountSkill
 } from './bot-capabilities-actions'
@@ -46,7 +46,7 @@ export type BotCapabilitiesData = {
   removeSkill: (folderName: string) => Promise<boolean>
   loadSkillDetail: (id: string) => Promise<BotCapabilitiesSkillDetail | null>
   saveSkillSummary: (key: string, summary: string) => Promise<boolean>
-  clearSkillSummary: (key: string) => Promise<boolean>
+  clearSkillSummary: (keys: readonly string[]) => Promise<boolean>
 }
 
 export function useBotCapabilitiesData(options: {
@@ -256,12 +256,12 @@ export function useBotCapabilitiesData(options: {
   )
 
   const clearSkillSummary = useCallback(
-    async (key: string): Promise<boolean> => {
+    async (keys: readonly string[]): Promise<boolean> => {
       if (restrictedView) {
         return false
       }
       setSavingSummary(true)
-      const outcome = await runRemoveSkillSummary(bot, key)
+      const outcome = await runRemoveSkillSummaries(bot, keys)
       if (!outcome.ok) {
         setSavingSummary(false)
         toast.error(

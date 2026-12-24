@@ -312,5 +312,41 @@ describe('orca bot cli & orca bot skills CLI commands', () => {
       key: 'code-review',
       removed: true
     })
+
+    // Forwards callerSessionId when ORCA_AGENT_SESSION_ID is set so look-around guard can enforce read-only
+    const previousSessionEnv = process.env.ORCA_AGENT_SESSION_ID
+    process.env.ORCA_AGENT_SESSION_ID = 'sess-look-check'
+    try {
+      const setWithCaller = createContext(
+        ['bot', 'skills', 'summary', 'set', 'code-review', 'Summary with caller'],
+        {
+          'bots.capabilities.skills.setSummary': {
+            key: 'code-review',
+            summary: 'Summary with caller'
+          }
+        }
+      )
+      await BOT_CAPABILITIES_HANDLERS[setWithCaller.key](setWithCaller.ctx)
+      expect(setWithCaller.call).toHaveBeenCalledWith('bots.capabilities.skills.setSummary', {
+        callerSessionId: 'sess-look-check',
+        key: 'code-review',
+        summary: 'Summary with caller'
+      })
+
+      const rmWithCaller = createContext(['bot', 'skills', 'summary', 'rm', 'code-review'], {
+        'bots.capabilities.skills.removeSummary': { key: 'code-review', removed: true }
+      })
+      await BOT_CAPABILITIES_HANDLERS[rmWithCaller.key](rmWithCaller.ctx)
+      expect(rmWithCaller.call).toHaveBeenCalledWith('bots.capabilities.skills.removeSummary', {
+        callerSessionId: 'sess-look-check',
+        key: 'code-review'
+      })
+    } finally {
+      if (previousSessionEnv === undefined) {
+        delete process.env.ORCA_AGENT_SESSION_ID
+      } else {
+        process.env.ORCA_AGENT_SESSION_ID = previousSessionEnv
+      }
+    }
   })
 })

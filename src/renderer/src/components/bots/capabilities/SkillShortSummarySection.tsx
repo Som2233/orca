@@ -1,12 +1,37 @@
 import React, { useEffect, useState } from 'react'
 import { Loader2 } from 'lucide-react'
 import { MAX_SKILL_SUMMARY_LENGTH } from '../../../../../shared/bot-capabilities/bot-capabilities-types'
+import {
+  isValidSkillSummaryKey,
+  normalizeSkillSummaryKey
+} from '../../../../../shared/bot-capabilities/bot-capabilities-sanitizers'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { useTranslate } from '@/i18n/use-translate'
 
+function collectClearSummaryKeys(
+  matchedSummaryKey: string | undefined,
+  skillId: string,
+  skillName: string
+): string[] {
+  const keys: string[] = []
+  const seen = new Set<string>()
+  for (const candidate of [matchedSummaryKey, skillId, skillName]) {
+    if (!candidate) {
+      continue
+    }
+    const normalized = normalizeSkillSummaryKey(candidate)
+    if (isValidSkillSummaryKey(normalized) && !seen.has(normalized)) {
+      seen.add(normalized)
+      keys.push(normalized)
+    }
+  }
+  return keys
+}
+
 export function SkillShortSummarySection({
   skillId,
+  skillName,
   shortDescription,
   matchedSummaryKey,
   restrictedView,
@@ -16,13 +41,14 @@ export function SkillShortSummarySection({
   onClear
 }: {
   skillId: string
+  skillName: string
   shortDescription?: string
   matchedSummaryKey?: string
   restrictedView: boolean
   offline: boolean
   saving: boolean
   onSave: (key: string, summary: string) => Promise<boolean>
-  onClear: (key: string) => Promise<boolean>
+  onClear: (keys: readonly string[]) => Promise<boolean>
 }): React.JSX.Element {
   const t = useTranslate()
   const [draft, setDraft] = useState(shortDescription ?? '')
@@ -32,36 +58,33 @@ export function SkillShortSummarySection({
   }, [shortDescription])
 
   const targetKey = matchedSummaryKey ?? skillId
+  const clearKeys = collectClearSummaryKeys(matchedSummaryKey, skillId, skillName)
   const normalizedDraft = draft.replace(/[\r\n]+/g, ' ').trim()
+  const draftCodePointLength = Array.from(draft).length
+  const normalizedLength = Array.from(normalizedDraft).length
   const hasSavedSummary = Boolean(shortDescription)
   const unchanged = normalizedDraft === (shortDescription ?? '')
   const canSave =
     !restrictedView &&
     !offline &&
     !saving &&
-    normalizedDraft.length > 0 &&
-    normalizedDraft.length <= MAX_SKILL_SUMMARY_LENGTH &&
+    normalizedLength > 0 &&
+    normalizedLength <= MAX_SKILL_SUMMARY_LENGTH &&
     !unchanged
-  const canClear = !restrictedView && !offline && !saving && hasSavedSummary
+  const canClear = !restrictedView && !offline && !saving && hasSavedSummary && clearKeys.length > 0
 
   const handleSave = async (): Promise<void> => {
     if (!canSave) {
       return
     }
-    const ok = await onSave(targetKey, normalizedDraft)
-    if (ok) {
-      setDraft(normalizedDraft)
-    }
+    await onSave(targetKey, normalizedDraft)
   }
 
   const handleClear = async (): Promise<void> => {
     if (!canClear) {
       return
     }
-    const ok = await onClear(targetKey)
-    if (ok) {
-      setDraft('')
-    }
+    await onClear(clearKeys)
   }
 
   return (
@@ -72,7 +95,7 @@ export function SkillShortSummarySection({
         </span>
         {!restrictedView ? (
           <span className="text-2xs text-muted-foreground tabular-nums">
-            {draft.length}/{MAX_SKILL_SUMMARY_LENGTH}
+            {draftCodePointLength}/{MAX_SKILL_SUMMARY_LENGTH}
           </span>
         ) : null}
       </div>

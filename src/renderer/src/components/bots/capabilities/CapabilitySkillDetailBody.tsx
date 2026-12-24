@@ -33,7 +33,7 @@ export function CapabilitySkillDetailBody({
   removingKey: string | null
   savingSummary: boolean
   onSaveSummary: (key: string, summary: string) => Promise<boolean>
-  onClearSummary: (key: string) => Promise<boolean>
+  onClearSummary: (keys: readonly string[]) => Promise<boolean>
   onRemoveSkill: (folderName: string) => Promise<boolean>
   onClose: () => void
 }): React.JSX.Element {
@@ -71,6 +71,7 @@ export function CapabilitySkillDetailBody({
       <SkillShortSummarySection
         key={skill.id}
         skillId={skill.id}
+        skillName={skill.name}
         shortDescription={skill.shortDescription}
         matchedSummaryKey={skill.matchedSummaryKey}
         restrictedView={restrictedView}

@@ -5,6 +5,10 @@ import type {
   BotCapabilitiesSkillsResult,
   BotCapabilityCliEntry
 } from '../../../../../shared/bot-capabilities/bot-capabilities-types'
+import {
+  isValidSkillSummaryKey,
+  normalizeSkillSummaryKey
+} from '../../../../../shared/bot-capabilities/bot-capabilities-sanitizers'
 import type { Bot } from '../../../../../shared/bot-types'
 import type { RuntimeClientTarget } from '../../../../../shared/remote-runtime/host-catalog/runtime-client-target'
 import { callBotRpc } from '@/lib/bot-hosts'
@@ -134,17 +138,32 @@ export async function runSetSkillSummary(
   }
 }
 
-export async function runRemoveSkillSummary(
+export async function runRemoveSkillSummaries(
   bot: Bot,
-  key: string
-): Promise<AsyncOutcome<{ key: string; removed: boolean }>> {
+  rawKeys: readonly string[]
+): Promise<AsyncOutcome<{ keys: string[]; removedCount: number }>> {
+  const uniqueKeys: string[] = []
+  const seen = new Set<string>()
+  for (const rawKey of rawKeys) {
+    const normalized = normalizeSkillSummaryKey(rawKey)
+    if (isValidSkillSummaryKey(normalized) && !seen.has(normalized)) {
+      seen.add(normalized)
+      uniqueKeys.push(normalized)
+    }
+  }
   try {
-    const result = await callBotRpc<{ key: string; removed: boolean }>(
-      bot,
-      'bots.capabilities.skills.removeSummary',
-      { key }
-    )
-    return { ok: true, value: result }
+    let removedCount = 0
+    for (const key of uniqueKeys) {
+      const result = await callBotRpc<{ key: string; removed: boolean }>(
+        bot,
+        'bots.capabilities.skills.removeSummary',
+        { key }
+      )
+      if (result.removed) {
+        removedCount += 1
+      }
+    }
+    return { ok: true, value: { keys: uniqueKeys, removedCount } }
   } catch (error) {
     return { ok: false, error }
   }

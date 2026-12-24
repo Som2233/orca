@@ -254,7 +254,7 @@ export const BOT_CAPABILITIES_HANDLERS: Record<string, CommandHandler> = {
     const result = await callBots<{ key: string; summary: string }>(
       client,
       'bots.capabilities.skills.setSummary',
-      { key, summary }
+      { ...callerChat(), key, summary }
     )
     printResult(result, json, ({ key: savedKey }) => `Saved short summary for ${savedKey}.`)
   },
@@ -263,7 +263,7 @@ export const BOT_CAPABILITIES_HANDLERS: Record<string, CommandHandler> = {
     const result = await callBots<{ key: string; removed: boolean }>(
       client,
       'bots.capabilities.skills.removeSummary',
-      { key }
+      { ...callerChat(), key }
     )
     printResult(result, json, ({ key: removedKey, removed }) =>
       removed

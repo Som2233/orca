@@ -148,6 +148,7 @@ export const BotCapabilitiesSkillsListSummariesParams = lazyZodSchema(() => z.ob
 
 export const BotCapabilitiesSkillsSetSummaryParams = lazyZodSchema(() =>
   z.strictObject({
+    callerSessionId: OptionalString,
     key: SkillSummaryKey,
     summary: SkillSummaryText
   })
@@ -155,6 +156,7 @@ export const BotCapabilitiesSkillsSetSummaryParams = lazyZodSchema(() =>
 
 export const BotCapabilitiesSkillsRemoveSummaryParams = lazyZodSchema(() =>
   z.strictObject({
+    callerSessionId: OptionalString,
     key: SkillSummaryKey
   })
 )

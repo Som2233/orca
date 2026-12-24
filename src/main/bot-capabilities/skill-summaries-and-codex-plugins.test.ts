@@ -4,6 +4,8 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { Repo } from '../../shared/repository/repo-types'
 import type { SkillDiscoveryResult } from '../../shared/skills/discovery/skills'
+import { InvalidArgumentError, type RpcContext } from '../runtime/rpc/core'
+import { BOT_CAPABILITIES_SKILL_METHODS } from '../runtime/rpc/methods/bot-capabilities/bot-capabilities-skill-methods'
 import { isCodexOfficialCachedPluginSkill } from './bot-skill-classification'
 import { inspectBotSkills, readBotSkillDetail } from './bot-skills-inspector'
 import {
@@ -292,9 +294,30 @@ describe('independent panel skill summaries and Codex official cached plugin fol
     ).toBe(true)
     expect(
       isCodexOfficialCachedPluginSkill({
+        skillFilePath: '.codex/plugins/cache/openai-bundled/skills/a/SKILL.md',
+        directoryPath: '.codex/plugins/cache/openai-bundled/skills/a',
+        rootPath: '.codex/plugins/cache/openai-bundled/skills'
+      })
+    ).toBe(true)
+    expect(
+      isCodexOfficialCachedPluginSkill({
         skillFilePath: 'C:\\Home\\Dev\\.codex\\plugins\\cache\\acme-tools\\skills\\a\\SKILL.md',
         directoryPath: 'C:\\Home\\Dev\\.codex\\plugins\\cache\\acme-tools\\skills\\a',
         rootPath: 'C:\\Home\\Dev\\.codex\\plugins\\cache\\acme-tools\\skills'
+      })
+    ).toBe(false)
+    expect(
+      isCodexOfficialCachedPluginSkill({
+        skillFilePath: '/srv/dev/.codex/plugins/cache/my-openai-helper/skills/a/SKILL.md',
+        directoryPath: '/srv/dev/.codex/plugins/cache/my-openai-helper/skills/a',
+        rootPath: '/srv/dev/.codex/plugins/cache/my-openai-helper/skills'
+      })
+    ).toBe(false)
+    expect(
+      isCodexOfficialCachedPluginSkill({
+        skillFilePath: '/tmp/foo.codex/plugins/cache/openai-bundled/skills/a/SKILL.md',
+        directoryPath: '/tmp/foo.codex/plugins/cache/openai-bundled/skills/a',
+        rootPath: '/tmp/foo.codex/plugins/cache/openai-bundled/skills'
       })
     ).toBe(false)
 
@@ -402,5 +425,112 @@ describe('independent panel skill summaries and Codex official cached plugin fol
       'curated-helper:builtin:runtime-bundled',
       'runtime-helper:builtin:runtime-bundled'
     ])
+  })
+
+  it('serializes concurrent writes, refuses clobbering malformed JSON, and blocks reserved keys with null-proto maps', async () => {
+    const empty = await readSkillSummaries(userDataDir)
+    expect(Object.getPrototypeOf(empty.summaries)).toBeNull()
+
+    // Concurrent writes must preserve all keys without lost updates
+    await Promise.all([
+      setSkillSummary('skill-a', 'Summary A', userDataDir),
+      setSkillSummary('skill-b', 'Summary B', userDataDir),
+      setSkillSummary('skill-c', 'Summary C', userDataDir)
+    ])
+    const afterConcurrent = await readSkillSummaries(userDataDir)
+    expect(Object.getPrototypeOf(afterConcurrent.summaries)).toBeNull()
+    expect(afterConcurrent.summaries).toEqual({
+      'skill-a': 'Summary A',
+      'skill-b': 'Summary B',
+      'skill-c': 'Summary C'
+    })
+
+    // Reserved keys rejected on write and stripped defensively on read
+    for (const bad of ['__proto__', 'constructor', 'prototype']) {
+      await expect(setSkillSummary(bad, 'evil', userDataDir)).rejects.toThrow(/reserved/)
+      await expect(removeSkillSummary(bad, userDataDir)).rejects.toThrow(/reserved/)
+    }
+
+    const filePath = skillSummariesFilePath(userDataDir)
+    await writeFile(
+      filePath,
+      '{"version":1,"summaries":{"__proto__":"bad","constructor":"bad","prototype":"bad","safe-skill":"Safe"}}',
+      'utf8'
+    )
+    const sanitized = await readSkillSummaries(userDataDir)
+    expect(Object.getPrototypeOf(sanitized.summaries)).toBeNull()
+    expect(Object.keys(sanitized.summaries)).toEqual(['safe-skill'])
+
+    // Malformed JSON throws on write and NEVER clobbers the file on disk
+    const corruptContent = '{"version": 1, "summaries": { broken json'
+    await writeFile(filePath, corruptContent, 'utf8')
+    await expect(setSkillSummary('new-skill', 'New summary', userDataDir)).rejects.toThrow(
+      /invalid JSON/
+    )
+    await expect(removeSkillSummary('safe-skill', userDataDir)).rejects.toThrow(/invalid JSON/)
+    expect(await readFile(filePath, 'utf8')).toBe(corruptContent)
+  })
+
+  it('refuses look-around sessions on setSummary/removeSummary RPCs and hits mount --summary when folder differs from SKILL.md name', async () => {
+    const setMethod = BOT_CAPABILITIES_SKILL_METHODS.find(
+      (method) => method.name === 'bots.capabilities.skills.setSummary'
+    )!
+    const removeMethod = BOT_CAPABILITIES_SKILL_METHODS.find(
+      (method) => method.name === 'bots.capabilities.skills.removeSummary'
+    )!
+
+    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: minimal RPC context stub exercising refuseFromLook only
+    const lookAroundContext = {
+      pairedDeviceId: undefined,
+      runtime: {
+        lookAround: {
+          botOfLook: (sessionId: string) =>
+            sessionId === 'look-session-1' ? { id: 'bot-1' } : null
+        }
+      }
+    } as unknown as RpcContext
+
+    await expect(
+      setMethod.handler(
+        { callerSessionId: 'look-session-1', key: 'code-review', summary: 'Blocked' },
+        lookAroundContext
+      )
+    ).rejects.toThrow(InvalidArgumentError)
+    await expect(
+      removeMethod.handler(
+        { callerSessionId: 'look-session-1', key: 'code-review' },
+        lookAroundContext
+      )
+    ).rejects.toThrow(InvalidArgumentError)
+
+    // Vault folder name differs from SKILL.md frontmatter `name`: storing under `own:<skillId>` guarantees hit
+    const vaultFolder = 'vault-folder-slug'
+    await writeSkill(
+      join(skillVaultDirectory(userDataDir), vaultFolder),
+      '---\nname: Pretty Display Name\ndescription: Original long description\n---\n# Body\n'
+    )
+    await mountVaultSkillToBot({
+      botHome: botHomeDir,
+      skillId: vaultFolder,
+      agent: 'codex',
+      userDataPath: userDataDir
+    })
+    await setSkillSummary(`own:${vaultFolder}`, 'Mounted short summary', userDataDir)
+
+    const inspected = await inspectBotSkills({
+      bot: { id: 'bot-1', agent: 'codex', skillProjects: [] },
+      botHome: botHomeDir,
+      repos: [],
+      deps: {
+        homeDir: rootDir,
+        userDataPath: userDataDir,
+        linkedSkillsFolder: join(rootDir, 'linked'),
+        discoverSkills: async () => ({ scannedAt: 0, sources: [], skills: [] })
+      }
+    })
+    const mounted = inspected.skills.find((s) => s.id === `own:${vaultFolder}`)
+    expect(mounted?.name).toBe('Pretty Display Name')
+    expect(mounted?.shortDescription).toBe('Mounted short summary')
+    expect(mounted?.matchedSummaryKey).toBe(`own:${vaultFolder}`)
   })
 })

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { Loader2, RefreshCw, Trash2 } from 'lucide-react'
 import type {
   BotCapabilitiesSkillDetail,
@@ -95,26 +95,30 @@ export function CapabilityDetailSheet({
   onRemoveCli: (command: string) => Promise<boolean>
   onRemoveSkill: (folderName: string) => Promise<boolean>
   onSaveSkillSummary: (key: string, summary: string) => Promise<boolean>
-  onClearSkillSummary: (key: string) => Promise<boolean>
+  onClearSkillSummary: (keys: readonly string[]) => Promise<boolean>
   loadSkillDetail: (id: string) => Promise<BotCapabilitiesSkillDetail | null>
 }): React.JSX.Element {
   const t = useTranslate()
   const [skillDetail, setSkillDetail] = useState<BotCapabilitiesSkillDetail | null>(null)
   const [loadingSkillDetail, setLoadingSkillDetail] = useState(false)
+  const activeSkillIdRef = useRef<string | null>(null)
 
   const selectedSkillId = selected?.kind === 'skill' ? selected.item.id : null
 
   useEffect(() => {
+    activeSkillIdRef.current = selectedSkillId
     if (!selectedSkillId) {
       setSkillDetail(null)
       setLoadingSkillDetail(false)
-      return
+      return () => {
+        activeSkillIdRef.current = null
+      }
     }
     let active = true
     setLoadingSkillDetail(true)
     setSkillDetail(null)
     void loadSkillDetail(selectedSkillId).then((detail) => {
-      if (!active) {
+      if (!active || activeSkillIdRef.current !== selectedSkillId) {
         return
       }
       setSkillDetail(detail)
@@ -122,27 +126,30 @@ export function CapabilityDetailSheet({
     })
     return () => {
       active = false
+      activeSkillIdRef.current = null
     }
   }, [loadSkillDetail, selectedSkillId])
 
   const actionsDisabled = restrictedView || offline
 
   const handleSaveSkillSummary = async (key: string, summary: string): Promise<boolean> => {
+    const targetSkillId = selectedSkillId
     const ok = await onSaveSkillSummary(key, summary)
-    if (ok && selectedSkillId) {
-      const refreshed = await loadSkillDetail(selectedSkillId)
-      if (refreshed) {
+    if (ok && targetSkillId && activeSkillIdRef.current === targetSkillId) {
+      const refreshed = await loadSkillDetail(targetSkillId)
+      if (refreshed && activeSkillIdRef.current === targetSkillId) {
         setSkillDetail(refreshed)
       }
     }
     return ok
   }
 
-  const handleClearSkillSummary = async (key: string): Promise<boolean> => {
-    const ok = await onClearSkillSummary(key)
-    if (ok && selectedSkillId) {
-      const refreshed = await loadSkillDetail(selectedSkillId)
-      if (refreshed) {
+  const handleClearSkillSummary = async (keys: readonly string[]): Promise<boolean> => {
+    const targetSkillId = selectedSkillId
+    const ok = await onClearSkillSummary(keys)
+    if (ok && targetSkillId && activeSkillIdRef.current === targetSkillId) {
+      const refreshed = await loadSkillDetail(targetSkillId)
+      if (refreshed && activeSkillIdRef.current === targetSkillId) {
         setSkillDetail(refreshed)
       }
     }
