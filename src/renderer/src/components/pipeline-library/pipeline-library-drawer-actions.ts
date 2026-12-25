@@ -1,4 +1,6 @@
 import { toast } from 'sonner'
+import { useAppStore } from '@/store/index'
+import { isProjectKanbanEnabled } from '../../../../shared/settings/project-kanban-setting'
 import type { PipelineLibraryClient } from '@/runtime/pipeline-library/pipeline-library-client'
 import type {
   PipelineEntry,
@@ -43,16 +45,25 @@ export async function runPipelineListLoad(args: {
   allowAutoSwitchTab: boolean
   initialTab?: 'review' | 'library'
   fallbackError: string
+  isCurrent?: () => boolean
   setLoading: (loading: boolean) => void
   setErrorMessage: (message: string | null) => void
   setData: (next: PipelineLibraryListResult) => void
   setSelectedDraftSlug: React.Dispatch<React.SetStateAction<string | null>>
   setTab: (tab: 'review' | 'library') => void
 }): Promise<void> {
+  const isCurrent = (): boolean =>
+    isProjectKanbanEnabled(useAppStore.getState().settings) && (args.isCurrent?.() ?? true)
+  if (!isCurrent()) {
+    return
+  }
   args.setLoading(true)
   args.setErrorMessage(null)
   try {
     const next = await args.client.list()
+    if (!isCurrent()) {
+      return
+    }
     args.setData(next)
     args.setSelectedDraftSlug((current) =>
       current && next.staging.some((item) => item.slug === current)
@@ -68,9 +79,14 @@ export async function runPipelineListLoad(args: {
       args.setTab('library')
     }
   } catch (error) {
+    if (!isCurrent()) {
+      return
+    }
     args.setErrorMessage(error instanceof Error ? error.message : args.fallbackError)
   } finally {
-    args.setLoading(false)
+    if (isCurrent()) {
+      args.setLoading(false)
+    }
   }
 }
 
@@ -124,14 +140,25 @@ export async function executePipelineLaunchSubmit(args: {
   refresh: () => Promise<void>
   deliveryFailedMessage: string
   copiedFallbackMessage: string
+  shouldAbort?: () => boolean
 }): Promise<void> {
   const { client, pipeline, values, mode, onFillComposer, onLaunch, onOpenChange, refresh } = args
+  const shouldAbort = (): boolean =>
+    !isProjectKanbanEnabled(useAppStore.getState().settings) || (args.shouldAbort?.() ?? false)
+  if (shouldAbort()) {
+    onOpenChange(false)
+    return
+  }
   // Never increment usageCount before delivery succeeds or during 'insert' (composer tweak) mode.
   const rendered = await client.renderLaunchPrompt({
     slug: pipeline.slug,
     values,
     recordUsage: false
   })
+  if (shouldAbort()) {
+    onOpenChange(false)
+    return
+  }
   const payload: PipelineLaunchPayload = {
     prompt: rendered.prompt,
     mode,
@@ -146,6 +173,10 @@ export async function executePipelineLaunchSubmit(args: {
   }
   if (onLaunch) {
     await onLaunch(payload)
+    if (shouldAbort()) {
+      onOpenChange(false)
+      return
+    }
     if (mode === 'dispatch') {
       await client.renderLaunchPrompt({
         slug: pipeline.slug,
@@ -153,13 +184,19 @@ export async function executePipelineLaunchSubmit(args: {
         recordUsage: true,
         status: 'succeeded'
       })
-      await refresh()
+      if (!shouldAbort()) {
+        await refresh()
+      }
     }
     onOpenChange(false)
     return
   }
 
   const delivery = await deliverPipelinePromptToComposer(rendered.prompt, mode)
+  if (shouldAbort()) {
+    onOpenChange(false)
+    return
+  }
   if (delivery.delivered === 'none') {
     throw new Error(args.deliveryFailedMessage)
   }
@@ -171,7 +208,9 @@ export async function executePipelineLaunchSubmit(args: {
       recordUsage: true,
       status: 'succeeded'
     })
-    await refresh()
+    if (!shouldAbort()) {
+      await refresh()
+    }
   }
 
   onOpenChange(false)

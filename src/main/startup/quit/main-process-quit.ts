@@ -155,6 +155,8 @@ function installWillQuitHandler(): void {
     state.core.uninstallHookStatusRepublish = null
     stopQuitService('keep-awake status updates', () => state.unsubscribeAgentAwakeStatusChanges?.())
     state.unsubscribeAgentAwakeStatusChanges = null
+    stopQuitService('kanban popout handlers', () => state.unsubscribeKanbanPopoutHandlers?.())
+    state.unsubscribeKanbanPopoutHandlers = null
     stopQuitService('keep-awake', () => state.agentAwakeService?.dispose())
     state.agentAwakeService = null
     const updateQuitInProgress = isQuittingForUpdate()

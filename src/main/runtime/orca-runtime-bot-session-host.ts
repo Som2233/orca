@@ -15,6 +15,7 @@ import { syncManagedBotPipelineCopies } from '../bots/bot-own-skill-copies'
 import {
   resolveEffectivePrimaryBotId,
   watchPrimaryBotChangesForPipelineSync,
+  watchProjectKanbanToggleForPipelineSync,
   wrapBotLaunchWithPipelineSync
 } from '../pipeline-library/pipeline-bot-sync'
 import { isProjectKanbanEnabled } from '../../shared/settings/project-kanban-setting'
@@ -70,6 +71,7 @@ export abstract class OrcaRuntimeWithBotSessionHost extends OrcaRuntimeWithBots 
 
   private readonly wiredBotLookup = createBotLookupIndex(() => this.wiredBots())
   private stopPrimaryBotPipelineSync: (() => void) | null = null
+  private stopPipelineToggleSync: (() => void) | null = null
 
   /** The linked-project skills folder every chat of the bot homed at this workspace loads. */
   botLinkedSkillsFolderOfHome(workspaceId: string | null | undefined): string | null {
@@ -144,6 +146,9 @@ export abstract class OrcaRuntimeWithBotSessionHost extends OrcaRuntimeWithBots 
 
   /** Synchronizes managed pipeline copies across all bots registered on this host. */
   async syncAllBotPipelineCopies(activePipelines: readonly PipelineEntry[]): Promise<void> {
+    if (!isProjectKanbanEnabled(this.store?.getSettings?.())) {
+      return
+    }
     const bots = this.wiredBots()
     if (bots.length === 0) {
       return
@@ -166,7 +171,7 @@ export abstract class OrcaRuntimeWithBotSessionHost extends OrcaRuntimeWithBots 
 
   /** Re-reads active pipelines and re-syncs all bot copies (e.g. after `ui.primaryBotId` changes). */
   async syncAllActiveBotPipelineCopies(): Promise<void> {
-    if (this.store?.getSettings && !isProjectKanbanEnabled(this.store.getSettings())) {
+    if (!isProjectKanbanEnabled(this.store?.getSettings?.())) {
       return
     }
     const activePipelines = (await getDefaultPipelineLibraryService().list()).active
@@ -179,6 +184,20 @@ export abstract class OrcaRuntimeWithBotSessionHost extends OrcaRuntimeWithBots 
     this.stopPrimaryBotPipelineSync = watchPrimaryBotChangesForPipelineSync(store, () =>
       this.syncAllActiveBotPipelineCopies()
     )
+  }
+
+  watchProjectKanbanTogglePipelineSync(store: RuntimeStore | null | undefined = this.store): void {
+    this.stopPipelineToggleSync?.()
+    this.stopPipelineToggleSync = watchProjectKanbanToggleForPipelineSync(store, () =>
+      this.syncAllActiveBotPipelineCopies()
+    )
+  }
+
+  disposeBotPipelineSync(): void {
+    this.stopPrimaryBotPipelineSync?.()
+    this.stopPrimaryBotPipelineSync = null
+    this.stopPipelineToggleSync?.()
+    this.stopPipelineToggleSync = null
   }
 
   /** The bots on this host's store, read per call. */
@@ -195,7 +214,9 @@ export abstract class OrcaRuntimeWithBotSessionHost extends OrcaRuntimeWithBots 
     registerPipelineLibraryBotSyncHandler((activeEntries) =>
       this.syncAllBotPipelineCopies(activeEntries)
     )
-    this.watchPrimaryBotPipelineSync(store())
+    const activeStore = store()
+    this.watchPrimaryBotPipelineSync(activeStore)
+    this.watchProjectKanbanTogglePipelineSync(activeStore)
     const wired = wire({
       store,
       botsAtInstall: this.store?.getBots?.() ?? [],

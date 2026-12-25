@@ -174,7 +174,10 @@ export class KeybindingService {
   }
 
   private readOptions(): KeybindingReadOptions {
-    return { floatingWorkspaceShortcutsActive: this.getFloatingWorkspaceShortcutsActive() }
+    return {
+      floatingWorkspaceShortcutsActive: this.getFloatingWorkspaceShortcutsActive(),
+      unavailableActionIds: this.getUnavailableActionIds?.() ?? NO_UNAVAILABLE_ACTIONS
+    }
   }
 
   private publish(snapshot: KeybindingFileSnapshot): KeybindingFileSnapshot {

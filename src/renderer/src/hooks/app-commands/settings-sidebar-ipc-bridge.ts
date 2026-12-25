@@ -185,14 +185,16 @@ export function registerSettingsAndSidebarIpcBridge(unsubs: (() => void)[]): voi
           ...updates.notifications
         }
       }
+      const nextAppRailPreview = store.appRailPreview
+        ? (reconcileAppRailPreview(store, store.appRailPreview, settingsUpdates).appRailPreview ??
+          store.appRailPreview)
+        : null
       useAppStore.setState({
-        ...reconcileProjectKanbanDisabledState(store, nextSettings),
-        ...(store.appRailPreview
-          ? {
-              appRailPreview: reconcileAppRailPreview(store, store.appRailPreview, settingsUpdates)
-                .appRailPreview
-            }
-          : {}),
+        ...(store.appRailPreview ? { appRailPreview: nextAppRailPreview } : {}),
+        ...reconcileProjectKanbanDisabledState(
+          store.appRailPreview ? { ...store, appRailPreview: nextAppRailPreview } : store,
+          nextSettings
+        ),
         settings: nextSettings,
         ...(worktreeVisibilityDefaults
           ? {

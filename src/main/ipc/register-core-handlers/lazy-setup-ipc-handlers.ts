@@ -4,6 +4,7 @@ import type { KeybindingService } from '../../keybindings/keybinding-service'
 import type { Store } from '../../persistence/loading-store/store'
 import { registerLazyIpcHandleGroup } from '../lazy-ipc-handle-group'
 import { abortWhenRendererGone } from '../renderer-requests/renderer-lifetime-abort'
+import { mainProcessState } from '../../startup/main-process-state'
 
 export const CLI_IPC_CHANNELS = [
   'cli:getInstallStatus',
@@ -132,6 +133,11 @@ export function registerLazySetupIpcHandlers(
   registerLazyIpcHandleGroup(PROJECT_KANBAN_POPOUT_IPC_CHANNELS, async (ipc) => {
     const { registerProjectKanbanPopoutHandlers } =
       await import('../project-kanban/kanban-popout-ipc')
-    registerProjectKanbanPopoutHandlers(store, keybindings, ipc)
+    mainProcessState.unsubscribeKanbanPopoutHandlers?.()
+    mainProcessState.unsubscribeKanbanPopoutHandlers = registerProjectKanbanPopoutHandlers(
+      store,
+      keybindings,
+      ipc
+    )
   })
 }

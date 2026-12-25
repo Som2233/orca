@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -128,5 +128,72 @@ describe('KeybindingService dispatch overrides', () => {
 
     kanbanEnabled = true
     expect(service.getOverrides()['view.kanban']).toEqual(['Mod+Alt+Shift+B'])
+  })
+
+  it('ignores disabled view.kanban for write/reload conflicts without erasing persisted view.kanban overrides', () => {
+    const homePath = mkdtempSync(join(tmpdir(), 'orca-keybindings-'))
+    homes.push(homePath)
+    let kanbanEnabled = false
+    const service = new KeybindingService({
+      homePath,
+      platform: 'darwin',
+      getUnavailableActionIds: () =>
+        getUnavailableKeybindingActionIds({
+          experimentalAgentDashboardPopout: true,
+          experimentalProjectKanban: kanbanEnabled
+        })
+    })
+
+    // While disabled, binding default Alt+Shift+B to view.tasks succeeds and survives reload.
+    expect(() => service.setActionBindings('view.tasks', ['Alt+Shift+B'])).not.toThrow()
+    expect(service.getSnapshot().overrides['view.tasks']).toEqual(['Alt+Shift+B'])
+    expect(service.getSnapshot().diagnostics).toEqual([])
+    const reloaded = service.reload()
+    expect(reloaded.overrides['view.tasks']).toEqual(['Alt+Shift+B'])
+    expect(reloaded.diagnostics).toEqual([])
+
+    // Persist a custom chord for view.kanban while enabled, then turn OFF and bind that same chord to view.tasks.
+    service.setActionBindings('view.tasks', [])
+    kanbanEnabled = true
+    service.setActionBindings('view.kanban', ['Mod+Alt+Shift+B'])
+    expect(() => service.setActionBindings('view.tasks', ['Mod+Alt+Shift+B'])).toThrow(
+      /Toggle Project Board/
+    )
+
+    kanbanEnabled = false
+    expect(() => service.setActionBindings('view.tasks', ['Mod+Alt+Shift+B'])).not.toThrow()
+    // Persisted view.kanban override must stay intact on disk and in the snapshot while disabled.
+    const readDarwinBindingsOnDisk = (): Record<string, unknown> => {
+      const parsed: unknown = JSON.parse(readFileSync(service.getPath(), 'utf8'))
+      if (!parsed || typeof parsed !== 'object' || !('platforms' in parsed)) {
+        return {}
+      }
+      const platforms = parsed.platforms
+      if (!platforms || typeof platforms !== 'object' || !('darwin' in platforms)) {
+        return {}
+      }
+      return platforms.darwin && typeof platforms.darwin === 'object'
+        ? Object.fromEntries(Object.entries(platforms.darwin))
+        : {}
+    }
+    const darwinOnDisk = readDarwinBindingsOnDisk()
+    expect(darwinOnDisk['view.kanban']).toEqual(['Mod+Alt+Shift+B'])
+    expect(darwinOnDisk['view.tasks']).toEqual(['Mod+Alt+Shift+B'])
+    expect(service.getSnapshot().overrides['view.kanban']).toEqual(['Mod+Alt+Shift+B'])
+    expect(service.getSnapshot().overrides['view.tasks']).toEqual(['Mod+Alt+Shift+B'])
+
+    // Re-enabling while both actions share the chord on disk resolves deterministically with a diagnostic without mutating disk.
+    kanbanEnabled = true
+    const conflictReload = service.reload()
+    expect(conflictReload.diagnostics.some((d) => d.code === 'conflictingOverrides')).toBe(true)
+    expect(readDarwinBindingsOnDisk()['view.kanban']).toEqual(['Mod+Alt+Shift+B'])
+
+    // Clearing the conflicting view.tasks binding restores view.kanban's persisted custom chord cleanly.
+    service.setActionBindings('view.tasks', [])
+    expect(service.getSnapshot().overrides['view.kanban']).toEqual(['Mod+Alt+Shift+B'])
+    expect(service.getOverrides()['view.kanban']).toEqual(['Mod+Alt+Shift+B'])
+    expect(() => service.setActionBindings('view.tasks', ['Mod+Alt+Shift+B'])).toThrow(
+      /Toggle Project Board/
+    )
   })
 })

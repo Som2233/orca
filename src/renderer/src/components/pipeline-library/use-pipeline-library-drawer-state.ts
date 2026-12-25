@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useMountedRef } from '@/hooks/useMountedRef'
 import { useTranslate } from '@/i18n/use-translate'
 import {
   createPipelineLibraryRpcClient,
@@ -61,17 +62,25 @@ export function usePipelineLibraryDrawerState(args: {
     Record<string, PipelineReviewDraftCache>
   >(() => ({}))
   const didInitialOpenLoadRef = useRef(false)
+  const mountedRef = useMountedRef()
+  const openRef = useRef(open)
+  const requestSeqRef = useRef(0)
+  useLayoutEffect(() => {
+    openRef.current = open
+  }, [open])
 
   const loadList = useCallback(
     async (allowAutoSwitchTab: boolean): Promise<void> => {
       if (!client) {
         return
       }
+      const seq = ++requestSeqRef.current
       await runPipelineListLoad({
         client,
         allowAutoSwitchTab,
         initialTab,
         fallbackError: t('pipelineLibrary.errors.loadFailed', 'Failed to load pipeline library.'),
+        isCurrent: () => mountedRef.current && openRef.current && seq === requestSeqRef.current,
         setLoading,
         setErrorMessage,
         setData,
@@ -79,25 +88,13 @@ export function usePipelineLibraryDrawerState(args: {
         setTab
       })
     },
-    [client, initialTab, t]
+    [client, initialTab, mountedRef, t]
   )
 
   const refresh = useCallback((): Promise<void> => loadList(false), [loadList])
-
-  useEffect(() => {
-    if (!open) {
-      didInitialOpenLoadRef.current = false
-      return
-    }
-    const allowAutoSwitchTab = !didInitialOpenLoadRef.current
-    didInitialOpenLoadRef.current = true
-    void loadList(allowAutoSwitchTab)
-  }, [open, loadList])
-
   const setCachedDraftEdit = useCallback((slug: string, next: PipelineReviewDraftCache): void => {
     setDraftEditsBySlug((current) => ({ ...current, [slug]: next }))
   }, [])
-
   const clearCachedDraftEdit = useCallback((slug: string): void => {
     setDraftEditsBySlug((current) => {
       if (!(slug in current)) {
@@ -108,6 +105,20 @@ export function usePipelineLibraryDrawerState(args: {
       return next
     })
   }, [])
+
+  useEffect(() => {
+    if (!open) {
+      didInitialOpenLoadRef.current = false
+      requestSeqRef.current += 1
+      return
+    }
+    const allowAutoSwitchTab = !didInitialOpenLoadRef.current
+    didInitialOpenLoadRef.current = true
+    void loadList(allowAutoSwitchTab)
+    return () => {
+      requestSeqRef.current += 1
+    }
+  }, [open, loadList])
 
   const filteredStaging = useMemo(
     () => filterPipelinesByQuery(data.staging, searchQuery),
@@ -262,7 +273,8 @@ export function usePipelineLibraryDrawerState(args: {
       copiedFallbackMessage: t(
         'pipelineLibrary.launch.copiedFallback',
         'No active chat input found. Launch prompt copied to clipboard.'
-      )
+      ),
+      shouldAbort: () => !mountedRef.current
     })
   }
 

@@ -19,26 +19,40 @@ export const PROJECT_KANBAN_POPOUT_IPC_CHANNELS = [
 ] as const
 
 let stopKanbanPopoutSettingsWatch: (() => void) | null = null
+let registeredOnMainIpc = false
+
+export function unregisterProjectKanbanPopoutHandlers(): void {
+  stopKanbanPopoutSettingsWatch?.()
+  stopKanbanPopoutSettingsWatch = null
+  if (registeredOnMainIpc) {
+    registeredOnMainIpc = false
+    for (const channel of PROJECT_KANBAN_POPOUT_IPC_CHANNELS) {
+      ipcMain.removeHandler(channel)
+    }
+  }
+}
 
 export function registerProjectKanbanPopoutHandlers(
   store: Store,
   keybindings?: KeybindingService,
   ipc: IpcHandleRegistrar = ipcMain
-): void {
+): () => void {
   const nativeSettings = createStoreNativeSettingsProjection(store)
   if (ipc === ipcMain) {
     for (const channel of PROJECT_KANBAN_POPOUT_IPC_CHANNELS) {
       ipcMain.removeHandler(channel)
     }
+    registeredOnMainIpc = true
   }
 
   stopKanbanPopoutSettingsWatch?.()
-  stopKanbanPopoutSettingsWatch =
+  const unsubscribe =
     store.onSettingsChanged?.((updates, settings) => {
       if ('experimentalProjectKanban' in updates && !isProjectKanbanEnabled(settings)) {
         closeProjectKanbanPopout()
       }
     }) ?? null
+  stopKanbanPopoutSettingsWatch = unsubscribe
 
   ipc.handle('projectKanban:openPopout', (event): void => {
     if (!isFullTrustUIRenderer(event.sender) || !isProjectKanbanEnabled(store.getSettings())) {
@@ -77,4 +91,17 @@ export function registerProjectKanbanPopoutHandlers(
       main.webContents.send('projectKanban:revealBotChat', { botId, sessionId })
     }
   )
+
+  return () => {
+    if (stopKanbanPopoutSettingsWatch === unsubscribe) {
+      stopKanbanPopoutSettingsWatch?.()
+      stopKanbanPopoutSettingsWatch = null
+    }
+    if (ipc === ipcMain && registeredOnMainIpc) {
+      registeredOnMainIpc = false
+      for (const channel of PROJECT_KANBAN_POPOUT_IPC_CHANNELS) {
+        ipcMain.removeHandler(channel)
+      }
+    }
+  }
 }

@@ -6,6 +6,7 @@ import type * as KanbanPopoutWindowModule from '../../window/kanban-popout-windo
 
 const electronMock = vi.hoisted((): { focused: unknown } => ({ focused: null }))
 const createOrFocusMock = vi.hoisted(() => vi.fn())
+const closePopoutSpy = vi.hoisted(() => vi.fn())
 
 vi.mock('electron', () => ({
   BrowserWindow: { getFocusedWindow: () => electronMock.focused },
@@ -19,7 +20,11 @@ vi.mock('../../window/kanban-popout-window', async (importOriginal) => {
   const actual = await importOriginal<typeof KanbanPopoutWindowModule>()
   return {
     ...actual,
-    createOrFocusProjectKanbanPopout: (...args: unknown[]) => createOrFocusMock(...args)
+    createOrFocusProjectKanbanPopout: (...args: unknown[]) => createOrFocusMock(...args),
+    closeProjectKanbanPopout: () => {
+      closePopoutSpy()
+      actual.closeProjectKanbanPopout()
+    }
   }
 })
 
@@ -31,7 +36,10 @@ import {
 } from '../../window/app-window-registry'
 import { closeProjectKanbanPopout } from '../../window/kanban-popout-window'
 import { assertTrustedClipboardTextSender } from '../../window/clipboard/clipboard-ipc-sender-trust'
-import { registerProjectKanbanPopoutHandlers } from './kanban-popout-ipc'
+import {
+  registerProjectKanbanPopoutHandlers,
+  unregisterProjectKanbanPopoutHandlers
+} from './kanban-popout-ipc'
 
 let nextWebContentsId = 100
 
@@ -117,9 +125,11 @@ function createFakeStore(initialSettings: Partial<GlobalSettings> = {}): {
 beforeEach(() => {
   resetAppWindowRegistryForTests()
   createOrFocusMock.mockReset()
+  closePopoutSpy.mockReset()
 })
 
 afterEach(() => {
+  unregisterProjectKanbanPopoutHandlers()
   resetAppWindowRegistryForTests()
 })
 
@@ -221,11 +231,14 @@ describe('Kanban popout lifecycle, IPC destroyed-window guards, and clipboard tr
     expect(appWindowOfKind('kanban')).toBe(popout)
 
     setSettings({ experimentalProjectKanban: false })
+    expect(closePopoutSpy).toHaveBeenCalledTimes(1)
     expect(popout.close).toHaveBeenCalledTimes(1)
     expect(appWindowOfKind('kanban')).toBeNull()
 
     // Flipping true -> false again with no popout open is a safe no-op.
+    closePopoutSpy.mockClear()
     expect(() => setSettings({ experimentalProjectKanban: false })).not.toThrow()
+    expect(closePopoutSpy).toHaveBeenCalledTimes(1)
 
     // Once disabled again, openPopout and revealBotChat are blocked again.
     createOrFocusMock.mockClear()
@@ -233,6 +246,13 @@ describe('Kanban popout lifecycle, IPC destroyed-window guards, and clipboard tr
     expect(createOrFocusMock).not.toHaveBeenCalled()
     revealHandler(mainEvent, { botId: 'bot-1', sessionId: 'sess-1' })
     expect(main.webContents.send).not.toHaveBeenCalled()
+
+    // Unregistering stops the single authoritative listener cleanly.
+    unregisterProjectKanbanPopoutHandlers()
+    closePopoutSpy.mockClear()
+    setSettings({ experimentalProjectKanban: true })
+    setSettings({ experimentalProjectKanban: false })
+    expect(closePopoutSpy).not.toHaveBeenCalled()
   })
 
   it('grants text-only clipboard trust to kanban popout senders while rejecting untrusted senders', () => {

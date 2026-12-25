@@ -68,6 +68,8 @@ export const mainProcessState = {
   agentAwakeService: null as AgentAwakeService | null,
   crashReports: null as CrashReportStore | null,
   unsubscribeAgentAwakeStatusChanges: null as (() => void) | null,
+  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: widens the null slot to the cleanup callback assigned when lazy kanban popout IPC loads.
+  unsubscribeKanbanPopoutHandlers: null as (() => void) | null,
   unsubscribeSystemResumeBroadcast: null as (() => void) | null,
   unsubscribeWakeSignalClock: null as (() => void) | null,
   // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: widens the null slot to the stop function assigned by main-process-observers.

@@ -195,6 +195,7 @@ export function initializeMainProcessRuntime(
     detachWindowWatch()
     detachRemoteLayouts()
     runtime.remoteServerLayouts.dispose()
+    runtime.disposeBotPipelineSync()
   })
 
   attachSharedRuntimeHostPorts(runtime, {

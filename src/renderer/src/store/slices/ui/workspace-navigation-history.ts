@@ -16,6 +16,7 @@ import {
   type AutomationsPageLocation
 } from './automations-page-location'
 import type { WindowOwnershipSnapshot as OwnershipSnap } from '../../../../../shared/window-ownership/window-claims'
+import { isProjectKanbanEnabled } from '../../../../../shared/settings/project-kanban-setting'
 import { isLiveWorkspaceHistoryEntry } from './workspace-navigation-live-entry'
 
 // Why: bound per-session history growth; 50 keeps goBack/goForward's linear scans cheap yet is never hit in normal use.
@@ -144,13 +145,17 @@ export function getHistoryEntryKey(entry: WorktreeNavHistoryEntry): string {
   return `view:task-detail:linear:${sourceScope}:${entry.issue.workspaceId ?? 'selected'}:${entry.issue.id}`
 }
 
-type WorkspaceCatalog = Pick<AppState, 'folderWorkspaces' | 'worktreesByRepo'>
+type WorkspaceCatalog = Pick<AppState, 'folderWorkspaces' | 'worktreesByRepo'> &
+  Partial<Pick<AppState, 'settings'>>
 
 export function isLiveEntry(
   entry: WorktreeNavHistoryEntry,
   state: WorkspaceCatalog,
   snap?: OwnershipSnap
 ): boolean {
+  if (entry === 'kanban' && !isProjectKanbanEnabled(state.settings)) {
+    return false
+  }
   return isViewEntry(entry) || isLiveWorkspaceHistoryEntry(entry, state, snap)
 }
 

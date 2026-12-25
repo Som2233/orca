@@ -11,6 +11,7 @@ import {
 } from '../../shared/keybindings/profile-defaults'
 import { keybindingFileDiagnostic } from '../../shared/keybindings/keybinding-diagnostic-copy'
 import type {
+  KeybindingActionId,
   KeybindingFileDiagnostic,
   KeybindingFileSnapshot,
   KeybindingOverrides
@@ -36,6 +37,18 @@ export function getUserKeybindingsPath(homePath: string): string {
 export type KeybindingReadOptions = {
   /** Absent = inactive: the floating actions stay inert until main says otherwise. */
   floatingWorkspaceShortcutsActive?: boolean
+  /** Feature-gated actions: skipped in conflict checks while keeping their persisted overrides intact. */
+  unavailableActionIds?: readonly KeybindingActionId[]
+}
+
+function mergeConflictIgnoredActionIds(
+  floatingIgnored: readonly KeybindingActionId[],
+  unavailable: readonly KeybindingActionId[] | undefined
+): readonly KeybindingActionId[] {
+  if (!unavailable?.length) {
+    return floatingIgnored
+  }
+  return [...new Set([...floatingIgnored, ...unavailable])]
 }
 
 export function readKeybindingFile(
@@ -48,7 +61,13 @@ export function readKeybindingFile(
   const keybindingPlatform = getKeybindingPlatform(platform)
   const diagnostics: KeybindingFileDiagnostic[] = []
   const floatingWorkspaceShortcutsActive = options.floatingWorkspaceShortcutsActive === true
-  const ignoredActionIds = inactiveFloatingWorkspaceActionIds(floatingWorkspaceShortcutsActive)
+  const floatingIgnoredActionIds = inactiveFloatingWorkspaceActionIds(
+    floatingWorkspaceShortcutsActive
+  )
+  const conflictIgnoredActionIds = mergeConflictIgnoredActionIds(
+    floatingIgnoredActionIds,
+    options.unavailableActionIds
+  )
   const readResult = readJsonDocument(path)
   if (!readResult.document) {
     return {
@@ -61,7 +80,7 @@ export function readKeybindingFile(
         platform,
         fallbackOverrides,
         defaultOverrides,
-        ignoredActionIds
+        floatingIgnoredActionIds
       ),
       commonOverrides: {},
       platformOverrides: {},
@@ -89,9 +108,14 @@ export function readKeybindingFile(
   }
   const overrides = removeConflictingOverrides(
     keybindingPlatform,
-    resolveKeybindingOverrides(platform, mergedOverrides, defaultOverrides, ignoredActionIds),
+    resolveKeybindingOverrides(
+      platform,
+      mergedOverrides,
+      defaultOverrides,
+      floatingIgnoredActionIds
+    ),
     diagnostics,
-    ignoredActionIds
+    conflictIgnoredActionIds
   )
 
   return {
@@ -212,8 +236,12 @@ export function writeKeybindingOverride(
     throw new Error(`Unknown keybinding action "${actionId}".`)
   }
   const keybindingPlatform = getKeybindingPlatform(platform)
-  const ignoredActionIds = inactiveFloatingWorkspaceActionIds(
+  const floatingIgnoredActionIds = inactiveFloatingWorkspaceActionIds(
     options.floatingWorkspaceShortcutsActive === true
+  )
+  const conflictIgnoredActionIds = mergeConflictIgnoredActionIds(
+    floatingIgnoredActionIds,
+    options.unavailableActionIds
   )
   const currentSnapshot = readKeybindingFile(path, platform, {}, {}, options)
   const normalizedBindings =
@@ -237,8 +265,13 @@ export function writeKeybindingOverride(
   }
   const blockingConflict = findKeybindingConflicts(
     keybindingPlatform,
-    resolveKeybindingOverrides(platform, candidateOverrides, defaultOverrides, ignoredActionIds),
-    { includeMainProcessInterception: true, ignoredActionIds }
+    resolveKeybindingOverrides(
+      platform,
+      candidateOverrides,
+      defaultOverrides,
+      floatingIgnoredActionIds
+    ),
+    { includeMainProcessInterception: true, ignoredActionIds: conflictIgnoredActionIds }
   ).find((conflict) => conflict.actionIds.includes(actionId))
   if (blockingConflict) {
     throw new Error(formatKeybindingWriteConflict(blockingConflict, actionId, keybindingPlatform))

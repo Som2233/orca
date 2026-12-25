@@ -2,7 +2,10 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Layers } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { useMountedRef } from '@/hooks/useMountedRef'
 import { useTranslate } from '@/i18n/use-translate'
+import { useAppStore } from '@/store/index'
+import { isProjectKanbanEnabled } from '../../../../shared/settings/project-kanban-setting'
 import { usePipelineDrawerToggleState } from './use-pipeline-drawer-toggle-state'
 import {
   createPipelineLibraryRpcClient,
@@ -55,6 +58,7 @@ export function PipelineLibraryTrigger({
   className
 }: PipelineLibraryTriggerProps): React.JSX.Element | null {
   const t = useTranslate()
+  const mountedRef = useMountedRef()
   const { enabled: projectKanbanEnabled, open, setOpen } = usePipelineDrawerToggleState()
   const [pendingCount, setPendingCount] = useState(0)
   const client = useMemo(
@@ -64,7 +68,7 @@ export function PipelineLibraryTrigger({
 
   const refreshPendingCount = useCallback(
     (isCancelled: () => boolean): void => {
-      if (!client) {
+      if (!client || isCancelled()) {
         return
       }
       void fetchPendingReviewCount(client, isCancelled, setPendingCount)
@@ -77,11 +81,14 @@ export function PipelineLibraryTrigger({
       return
     }
     let cancelled = false
-    refreshPendingCount(() => cancelled)
+    refreshPendingCount(
+      () =>
+        cancelled || !mountedRef.current || !isProjectKanbanEnabled(useAppStore.getState().settings)
+    )
     return () => {
       cancelled = true
     }
-  }, [projectKanbanEnabled, refreshPendingCount, open])
+  }, [mountedRef, projectKanbanEnabled, refreshPendingCount, open])
 
   if (!projectKanbanEnabled) {
     return null
@@ -119,7 +126,12 @@ export function PipelineLibraryTrigger({
         onFillComposer={onFillComposer}
         onLaunch={onLaunch}
         onChanged={() => {
-          refreshPendingCount(() => false)
+          const isStale = (): boolean =>
+            !mountedRef.current || !isProjectKanbanEnabled(useAppStore.getState().settings)
+          if (isStale()) {
+            return
+          }
+          refreshPendingCount(isStale)
           onChanged?.()
         }}
       />

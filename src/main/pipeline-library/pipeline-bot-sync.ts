@@ -216,6 +216,44 @@ export function watchPrimaryBotChangesForPipelineSync(
   })
 }
 
+/** Re-syncs bot pipeline copies immediately when experimentalProjectKanban transitions false -> true. */
+export function watchProjectKanbanToggleForPipelineSync(
+  store:
+    | (PrimaryBotStoreReader & {
+        onSettingsChanged?: (
+          listener: (
+            updates: Partial<GlobalSettings>,
+            settings: Partial<Pick<GlobalSettings, 'experimentalProjectKanban'>>
+          ) => void
+        ) => () => void
+      })
+    | null
+    | undefined,
+  onEnabled: () => void | Promise<void>
+): () => void {
+  if (!store?.onSettingsChanged) {
+    return () => {}
+  }
+  let wasEnabled = isProjectKanbanEnabled(store.getSettings?.())
+  return store.onSettingsChanged((updates, settings) => {
+    if (!('experimentalProjectKanban' in updates)) {
+      return
+    }
+    const nextEnabled = isProjectKanbanEnabled(settings)
+    const transitionedOn = !wasEnabled && nextEnabled
+    wasEnabled = nextEnabled
+    if (!transitionedOn) {
+      return
+    }
+    void Promise.resolve(onEnabled()).catch((error) => {
+      console.warn(
+        '[bots] managed pipeline skills could not be synced after enabling project kanban',
+        error
+      )
+    })
+  })
+}
+
 export function wrapBotLaunchWithPipelineSync<TRecord, TArgs extends unknown[]>(
   prepareOwnSkills: (record: TRecord, ...rest: TArgs) => Promise<void>,
   botOfRecord: (record: TRecord) => Bot | null,
@@ -228,7 +266,7 @@ export function wrapBotLaunchWithPipelineSync<TRecord, TArgs extends unknown[]>(
       return
     }
     const store = getStore()
-    if (store.getSettings && !isProjectKanbanEnabled(store.getSettings())) {
+    if (!isProjectKanbanEnabled(store?.getSettings?.())) {
       return
     }
     await syncBotLaunchPipelineCopies(

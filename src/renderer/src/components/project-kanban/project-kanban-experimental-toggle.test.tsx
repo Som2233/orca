@@ -13,6 +13,20 @@ import {
 import { shouldShowKanbanButton } from '@/components/sidebar/chrome/SidebarNav'
 import { sanitizeHydratedActiveView } from '@/store/slices/ui/ui-slice-hydration-sanitizers'
 import { reconcileProjectKanbanDisabledState } from '@/store/slices/ui/project-kanban-disabled-reconciliation'
+import { reconcileAppRailPreview } from '@/store/slices/ui/app-rail-preview-preferences'
+import {
+  findPrevLiveWorktreeHistoryIndex,
+  isLiveEntry,
+  setWorktreeNavViewActivator
+} from '@/store/slices/ui/workspace-navigation-history'
+import {
+  executePipelineLaunchSubmit,
+  runPipelineListLoad
+} from '@/components/pipeline-library/pipeline-library-drawer-actions'
+import type {
+  PipelineEntry,
+  PipelineLibraryListResult
+} from '../../../../shared/pipeline-library/pipeline-library-types'
 import {
   createAppCommandHandlers,
   type AppShortcutState
@@ -354,6 +368,18 @@ describe('view.kanban shortcut gating and keyboard shortcuts settings catalog', 
     })
     expect(enabledCatalog.definitions.map((d) => d.id)).toContain('view.kanban')
 
+    // Omitted projectKanbanEnabled fails closed just like explicit false.
+    const omittedCatalog = buildShortcutDefinitionCatalog({
+      disabledTuiAgents: [],
+      pluginCommands: [],
+      keybindings: {},
+      platform: 'darwin',
+      missionControlConflictMessage: '',
+      floatingWorkspaceShortcutsActive: false
+    })
+    expect(omittedCatalog.definitions.map((d) => d.id)).not.toContain('view.kanban')
+    expect(omittedCatalog.ignoredConflictActionIds).toContain('view.kanban')
+
     expect(
       getShortcutsPaneSearchEntries({ includeProjectKanban: false }).some((entry) =>
         entry.title.toLowerCase().includes('project board')
@@ -489,5 +515,194 @@ describe('Shared Pipeline Library entrypoints gating and live true -> false draw
     })
     expect(onOpenChange).toHaveBeenCalledWith(false)
     expect(document.querySelector('[data-pipeline-library-drawer]')).toBeNull()
+  })
+
+  it('skips stale kanban history entries on Back when disabled and visits them when enabled', () => {
+    const visited: string[] = []
+    setWorktreeNavViewActivator((entry) => {
+      visited.push(typeof entry === 'string' ? entry : entry.kind)
+      useAppStore.getState().setActiveView(typeof entry === 'string' ? entry : 'automations')
+    })
+    try {
+      const disabledState = {
+        ...useAppStore.getState(),
+        settings: { ...getDefaultSettings('/fixture-home'), experimentalProjectKanban: false },
+        worktreeNavHistory: ['tasks', 'kanban', 'skills'],
+        worktreeNavHistoryIndex: 2,
+        activeView: 'skills' as const
+      }
+      expect(isLiveEntry('kanban', disabledState)).toBe(false)
+      expect(findPrevLiveWorktreeHistoryIndex(disabledState)).toBe(0)
+
+      useAppStore.setState(disabledState)
+      useAppStore.getState().goBackWorktree()
+      expect(visited).toEqual(['tasks'])
+      expect(useAppStore.getState().activeView).toBe('tasks')
+      expect(useAppStore.getState().worktreeNavHistoryIndex).toBe(0)
+
+      // When enabled, kanban is live and Back lands on it cleanly.
+      visited.length = 0
+      useAppStore.setState({
+        settings: { ...getDefaultSettings('/fixture-home'), experimentalProjectKanban: true },
+        worktreeNavHistory: ['tasks', 'kanban', 'skills'],
+        worktreeNavHistoryIndex: 2,
+        activeView: 'skills'
+      })
+      expect(isLiveEntry('kanban', useAppStore.getState())).toBe(true)
+      useAppStore.getState().goBackWorktree()
+      expect(visited).toEqual(['kanban'])
+      expect(useAppStore.getState().activeView).toBe('kanban')
+      expect(useAppStore.getState().worktreeNavHistoryIndex).toBe(1)
+    } finally {
+      setWorktreeNavViewActivator(null)
+    }
+  })
+
+  it('keeps appRailPreview.activeView sanitized when settings broadcast disables kanban', () => {
+    const store = useAppStore.getState()
+    const preview = {
+      activeView: 'kanban' as const,
+      sidebarOpen: true,
+      sidebarBody: 'workspaces' as const,
+      workspaceIdAtCursor: null,
+      history: { worktreeNavHistory: [], worktreeNavHistoryIndex: -1 },
+      page: {
+        previousViewBeforeTasks: 'terminal' as const,
+        previousViewBeforeKanban: 'terminal' as const,
+        previousViewBeforeSettings: 'terminal' as const,
+        previousViewBeforeActivity: 'terminal' as const,
+        previousViewBeforeAutomations: 'terminal' as const,
+        previousViewBeforeSpace: 'terminal' as const,
+        previousViewBeforeSkills: 'terminal' as const,
+        previousViewBeforeMobile: 'terminal' as const,
+        previousViewBeforePlugins: 'terminal' as const,
+        previousViewBeforeArtifacts: 'terminal' as const,
+        taskPageData: {},
+        githubTaskDrawerWorkItem: null,
+        automationsPageBotFilterRequest: null,
+        automationsPageLocationRequest: null,
+        pendingAutomationRunNavigation: null
+      },
+      preferences: {},
+      preferenceEdits: new Map<string, symbol>(),
+      saving: false,
+      startedAt: 0
+    }
+    const nextSettings = {
+      ...getDefaultSettings('/fixture-home'),
+      experimentalProjectKanban: false
+    }
+    const nextAppRailPreview =
+      reconcileAppRailPreview(store, preview, {
+        experimentalProjectKanban: false
+      }).appRailPreview ?? preview
+    const merged = {
+      appRailPreview: nextAppRailPreview,
+      ...reconcileProjectKanbanDisabledState(
+        { ...store, appRailPreview: nextAppRailPreview },
+        nextSettings
+      )
+    }
+    expect(merged.appRailPreview?.activeView).toBe('terminal')
+  })
+
+  it('drops stale in-flight pipeline list responses and aborts mid-flight launch submits when disabled', async () => {
+    setProjectKanbanFlag(true)
+
+    // 1. Stale list load response after toggle/sequence change must not overwrite state.
+    let resolveSlow!: (value: PipelineLibraryListResult) => void
+    const slowPromise = new Promise<PipelineLibraryListResult>((res) => {
+      resolveSlow = res
+    })
+    const staleResult: PipelineLibraryListResult = {
+      staging: [],
+      active: [],
+      disabled: [],
+      counts: { staging: 9, active: 0, disabled: 0, total: 9 },
+      tokenBudget: {
+        activeEstimatedIndexTokens: 0,
+        stagingInjectedTokens: 0,
+        disabledInjectedTokens: 0,
+        disabledSavedTokens: 0
+      }
+    }
+    const listClient = {
+      ...makePipelineClient(),
+      list: vi.fn(() => slowPromise)
+    }
+    const setData = vi.fn()
+    const setLoading = vi.fn()
+    let currentSeq = 1
+    const loadPromise = runPipelineListLoad({
+      client: listClient,
+      allowAutoSwitchTab: false,
+      fallbackError: 'failed',
+      isCurrent: () =>
+        currentSeq === 1 && useAppStore.getState().settings?.experimentalProjectKanban === true,
+      setLoading,
+      setErrorMessage: vi.fn(),
+      setData,
+      setSelectedDraftSlug: vi.fn(),
+      setTab: vi.fn()
+    })
+    // Simulate rapid disable before slow response resolves.
+    currentSeq = 2
+    setProjectKanbanFlag(false)
+    resolveSlow(staleResult)
+    await loadPromise
+    expect(setData).not.toHaveBeenCalled()
+
+    // 2. Mid-flight launch submit aborts cleanly when disabled while awaiting renderLaunchPrompt.
+    setProjectKanbanFlag(true)
+    let resolveRender!: (value: {
+      slug: string
+      name: string
+      prompt: string
+      entry: PipelineEntry
+      resolvedValues: Record<string, string>
+      usedDefaults: string[]
+    }) => void
+    const renderPromise = new Promise<{
+      slug: string
+      name: string
+      prompt: string
+      entry: PipelineEntry
+      resolvedValues: Record<string, string>
+      usedDefaults: string[]
+    }>((res) => {
+      resolveRender = res
+    })
+    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: launch submit test reads only slug and entry pass-through fields.
+    const fakeEntry = { slug: 'demo-pipe', name: 'Demo Pipe' } as unknown as PipelineEntry
+    const launchClient = {
+      ...makePipelineClient(),
+      renderLaunchPrompt: vi.fn(() => renderPromise)
+    }
+    const onLaunch = vi.fn()
+    const onOpenChange = vi.fn()
+    const submitPromise = executePipelineLaunchSubmit({
+      client: launchClient,
+      pipeline: fakeEntry,
+      values: {},
+      mode: 'dispatch',
+      onLaunch,
+      onOpenChange,
+      refresh: vi.fn(async () => undefined),
+      deliveryFailedMessage: 'failed',
+      copiedFallbackMessage: 'copied'
+    })
+    setProjectKanbanFlag(false)
+    resolveRender({
+      slug: 'demo-pipe',
+      name: 'Demo Pipe',
+      prompt: 'Run demo',
+      entry: fakeEntry,
+      resolvedValues: {},
+      usedDefaults: []
+    })
+    await submitPromise
+    expect(onLaunch).not.toHaveBeenCalled()
+    expect(launchClient.renderLaunchPrompt).toHaveBeenCalledTimes(1)
+    expect(onOpenChange).toHaveBeenCalledWith(false)
   })
 })

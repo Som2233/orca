@@ -60,7 +60,7 @@ export function buildShortcutDefinitionCatalog(
   const inactiveActionIds: readonly KeybindingActionId[] = [
     ...inactiveFloatingWorkspaceActionIds(options.floatingWorkspaceShortcutsActive),
     ...(options.workspaceBoardAvailable === false ? (['workspace.openBoard'] as const) : []),
-    ...(options.projectKanbanEnabled === false ? (['view.kanban'] as const) : [])
+    ...(options.projectKanbanEnabled !== true ? (['view.kanban'] as const) : [])
   ]
   // Rows, conflicts and the live map agree: an inactive action is neither listed nor checked.
   const groups = groupDefinitions(options.disabledTuiAgents, pluginDefinitions, inactiveActionIds)
