@@ -8,6 +8,7 @@ import {
   type WorktreeVisibilityDefaultsByHost
 } from './worktree-visibility-owner-settings'
 import { migrateLegacyBrowserUseOptOut } from '@/lib/browser/browser-use-setup-state'
+import { reconcileProjectKanbanDisabledState } from '../ui/project-kanban-disabled-reconciliation'
 
 export type SettingsStateSetter = Parameters<StateCreator<AppState, [], []>>[0]
 type SettingsStateGetter = Parameters<StateCreator<AppState, [], []>>[1]
@@ -132,6 +133,7 @@ export function startOwnerWorktreeVisibilityDefaultsHydration(args: {
 }): Promise<void> {
   if (args.deferPublication) {
     args.set((state) => ({
+      ...reconcileProjectKanbanDisabledState(state, args.settings),
       settings: args.settings,
       worktreeVisibilityDefaultsByHost: args.settings.worktreeVisibilityDefaults
         ? {
@@ -148,21 +150,25 @@ export function startOwnerWorktreeVisibilityDefaultsHydration(args: {
       if (!args.shouldPublish()) {
         return
       }
-      args.set((state) => ({
-        settings:
+      args.set((state) => {
+        const nextSettings =
           state.settings === settingsAtHydrationStart
             ? hydrated.settings
-            : mergeOwnerDefaultsIntoCurrentSettings(state.settings, hydrated.settings),
-        worktreeVisibilityDefaultsByHost: mergeHydratedOwnerDefaults(
-          state.worktreeVisibilityDefaultsByHost,
-          defaultsByHostAtStart,
-          hydrated.defaultsByHost
-        ),
-        worktreeVisibilityDefaultsSupportedRuntimeEnvironmentId:
-          hydrated.supportedRuntimeEnvironmentId,
-        worktreeVisibilitySourceDefaultsSupportedRuntimeEnvironmentId:
-          hydrated.sourceDefaultsSupportedRuntimeEnvironmentId
-      }))
+            : mergeOwnerDefaultsIntoCurrentSettings(state.settings, hydrated.settings)
+        return {
+          ...reconcileProjectKanbanDisabledState(state, nextSettings),
+          settings: nextSettings,
+          worktreeVisibilityDefaultsByHost: mergeHydratedOwnerDefaults(
+            state.worktreeVisibilityDefaultsByHost,
+            defaultsByHostAtStart,
+            hydrated.defaultsByHost
+          ),
+          worktreeVisibilityDefaultsSupportedRuntimeEnvironmentId:
+            hydrated.supportedRuntimeEnvironmentId,
+          worktreeVisibilitySourceDefaultsSupportedRuntimeEnvironmentId:
+            hydrated.sourceDefaultsSupportedRuntimeEnvironmentId
+        }
+      })
     })
     .catch((err) => console.error('Failed to fetch settings:', err))
   return hydration

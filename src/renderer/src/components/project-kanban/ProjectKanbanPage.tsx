@@ -20,6 +20,8 @@ import { RailPageSearch } from '@/components/rail-page/RailPageSearch'
 import { RailPageToolbar, RailPageViews } from '@/components/rail-page/RailPageToolbar'
 import { useTranslate } from '@/i18n/use-translate'
 import { appStoreActions } from '@/store/actions'
+import { useAppStore } from '@/store/index'
+import { isProjectKanbanEnabled } from '../../../../shared/settings/project-kanban-setting'
 import { useBots } from '@/lib/bot-catalog'
 import { openBotSession } from '@/components/bots/bot-session-open'
 import { installWindowVisibilityInterval } from '@/lib/window-activity/window-visibility-interval'
@@ -153,6 +155,9 @@ export function ProjectKanbanPage({
   )
 
   const handlePopOut = useCallback((): void => {
+    if (!isProjectKanbanEnabled(useAppStore.getState().settings)) {
+      return
+    }
     void window.api?.projectKanban?.openPopout().catch((err: unknown) => {
       toast.error(
         err instanceof Error

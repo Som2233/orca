@@ -11,6 +11,7 @@ import { translate } from '@/i18n/i18n'
 import { toast } from 'sonner'
 import { isMainWindow } from '@/lib/workspace/ownership/window-ownership-client'
 import { reconcileAppRailPreview } from '@/store/slices/ui/app-rail-preview-preferences'
+import { reconcileProjectKanbanDisabledState } from '@/store/slices/ui/project-kanban-disabled-reconciliation'
 import { useAppStore } from '../../store/index'
 import { showWorkspaceListThen } from '../../components/app-rail/app-rail-navigation'
 import { openPluginInstallLink } from '../../store/plugins/navigation/plugin-preview-request'
@@ -176,21 +177,23 @@ export function registerSettingsAndSidebarIpcBridge(unsubs: (() => void)[]): voi
       const settingsUpdates = store.settings.activeRuntimeEnvironmentId
         ? activeOwnerUpdates
         : updates
+      const nextSettings = {
+        ...store.settings,
+        ...settingsUpdates,
+        notifications: {
+          ...store.settings.notifications,
+          ...updates.notifications
+        }
+      }
       useAppStore.setState({
+        ...reconcileProjectKanbanDisabledState(store, nextSettings),
         ...(store.appRailPreview
           ? {
               appRailPreview: reconcileAppRailPreview(store, store.appRailPreview, settingsUpdates)
                 .appRailPreview
             }
           : {}),
-        settings: {
-          ...store.settings,
-          ...settingsUpdates,
-          notifications: {
-            ...store.settings.notifications,
-            ...updates.notifications
-          }
-        },
+        settings: nextSettings,
         ...(worktreeVisibilityDefaults
           ? {
               worktreeVisibilityDefaultsByHost: {

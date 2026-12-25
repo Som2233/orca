@@ -215,6 +215,33 @@ export const getExperimentalSearchEntry = createLocalizedCatalog(
           ...translateSearchKeyword('settings.experimental.slackQuestionCards.kw.bots', 'bots'),
           ...translateSearchKeyword('settings.experimental.slackQuestionCards.kw.items', 'items')
         ]
+      },
+      projectKanban: {
+        title: translate(
+          'settings.experimental.projectKanban.title',
+          'Project Kanban & Pipeline Library'
+        ),
+        description: translate(
+          'settings.experimental.projectKanban.description',
+          'Show the Project Board view, top-bar live status badge, pop-out window, and shared Pipeline Library drawer. Off by default; turning it off keeps all local files intact.'
+        ),
+        keywords: [
+          ...translateSearchKeyword(
+            'auto.components.settings.experimental.search.0d24759f14',
+            'experimental'
+          ),
+          ...translateSearchKeyword('settings.experimental.projectKanban.kw.kanban', 'kanban'),
+          ...translateSearchKeyword(
+            'settings.experimental.projectKanban.kw.projectBoard',
+            'project board'
+          ),
+          ...translateSearchKeyword('settings.experimental.projectKanban.kw.pipeline', 'pipeline'),
+          ...translateSearchKeyword(
+            'settings.experimental.projectKanban.kw.pipelineLibrary',
+            'pipeline library'
+          ),
+          ...translateSearchKeyword('settings.experimental.projectKanban.kw.popout', 'pop-out')
+        ]
       }
     }) satisfies Record<string, SettingsSearchEntry>
 )

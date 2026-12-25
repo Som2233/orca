@@ -127,6 +127,8 @@ export function normalizeLoadedGlobalSettings(
     artifactSharingEnabled: parsed.settings?.artifactSharingEnabled === true,
     // Carry the retired sidekick flag into pet settings.
     experimentalPet: parsed.settings?.experimentalPet ?? readLegacySidekickFlag(parsed) ?? false,
+    // Always default off for both fresh and legacy profiles without an explicit true opt-in.
+    experimentalProjectKanban: parsed.settings?.experimentalProjectKanban === true,
     // Migrate old platform defaults once; retain later opt-outs.
     primarySelectionMiddleClickPaste: migratePrimarySelectionPlatformDefault
       ? true

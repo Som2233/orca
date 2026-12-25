@@ -178,5 +178,5 @@ export function useProjectKanbanLiveCounts(enabled: boolean): ProjectKanbanSumma
     }
   }, [enabled])
 
-  return summary
+  return enabled ? summary : EMPTY_SUMMARY
 }

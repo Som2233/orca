@@ -5,26 +5,45 @@ import { useTranslate } from '@/i18n/use-translate'
 import { cn } from '@/lib/class-names'
 import { appStoreActions } from '@/store/actions'
 import { useAppStore } from '@/store/index'
-import { useAppStoreKey } from '@/store/use-app-store-keys'
+import { subscribeAppStoreKeys, useAppStoreKey } from '@/store/use-app-store-keys'
+import { reconcileProjectKanbanDisabledState } from '@/store/slices/ui/project-kanban-disabled-reconciliation'
 import { isMainWindow } from '@/lib/workspace/ownership/window-ownership-client'
-import { useBots, useBotsEnabled } from '@/lib/bot-catalog'
+import { readBots, useBotsEnabled } from '@/lib/bot-catalog'
 import { openBotSession } from '@/components/bots/bot-session-open'
+import { isProjectKanbanEnabled } from '../../../../shared/settings/project-kanban-setting'
 import { useProjectKanbanLiveCounts } from './project-kanban-live-counts'
 
 const NO_DRAG_BUTTON_STYLE: React.CSSProperties & Record<'WebkitAppRegion', string> = {
   WebkitAppRegion: 'no-drag'
 }
 
-/** Installs the popout -> main Open Chat IPC bridge for Project Kanban. */
+/** Installs the popout -> main Open Chat IPC bridge and exits Kanban immediately if disabled. */
 export function useProjectKanbanGlobalShortcut(): void {
-  const bots = useBots()
+  const projectKanbanEnabled = useAppStoreKey('settings', (settings) =>
+    isProjectKanbanEnabled(settings)
+  )
 
   useEffect(() => {
-    if (!isMainWindow() || typeof window === 'undefined') {
+    const reconcileIfDisabled = (): void => {
+      const state = useAppStore.getState()
+      const patch = reconcileProjectKanbanDisabledState(state, state.settings)
+      if (Object.keys(patch).length > 0) {
+        useAppStore.setState(patch)
+      }
+    }
+    reconcileIfDisabled()
+    return subscribeAppStoreKeys(['settings', 'activeView'], reconcileIfDisabled)
+  }, [])
+
+  useEffect(() => {
+    if (!projectKanbanEnabled || !isMainWindow() || typeof window === 'undefined') {
       return
     }
     const offReveal = window.api?.projectKanban?.onRevealBotChat?.(({ botId, sessionId }) => {
-      const bot = bots.find((entry) => entry.id === botId)
+      if (!isProjectKanbanEnabled(useAppStore.getState().settings)) {
+        return
+      }
+      const bot = readBots().find((entry) => entry.id === botId)
       if (!bot) {
         return
       }
@@ -37,18 +56,21 @@ export function useProjectKanbanGlobalShortcut(): void {
       }
     })
     return () => offReveal?.()
-  }, [bots])
+  }, [projectKanbanEnabled])
 }
 
 /** Compact live pill in the top bar jumping directly to the Project Kanban board. */
 export function KanbanHeaderLiveBadge(): React.JSX.Element | null {
   const t = useTranslate()
   const botsEnabled = useBotsEnabled()
+  const projectKanbanEnabled = useAppStoreKey('settings', (settings) =>
+    isProjectKanbanEnabled(settings)
+  )
   const activeView = useAppStoreKey('activeView')
   const mainWin = isMainWindow()
 
-  const summary = useProjectKanbanLiveCounts(mainWin && botsEnabled)
-  if (!mainWin || !botsEnabled) {
+  const summary = useProjectKanbanLiveCounts(mainWin && botsEnabled && projectKanbanEnabled)
+  if (!mainWin || !botsEnabled || !projectKanbanEnabled) {
     return null
   }
 

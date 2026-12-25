@@ -13,6 +13,7 @@ import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { LOCAL_EXECUTION_HOST_ID } from '../../shared/execution-host/execution-host'
 import { LOCAL_RUNTIME_CLIENT_TARGET } from '../../shared/remote-runtime/host-catalog/runtime-client-target'
 import type { GlobalSettings } from '../../shared/settings/global-settings-types'
+import { isProjectKanbanEnabled } from '../../shared/settings/project-kanban-setting'
 import { getOrCreateRendererRoot } from './app-shell/startup/react-renderer-root'
 import { emitBotsChangedWindowEvent } from './lib/bots-changed-window-event'
 import { installBodyOverlayAttributes } from './lib/overlay-interaction/body-overlay-attributes'
@@ -87,11 +88,17 @@ function KanbanPopoutSettingsSync(): null {
   return null
 }
 
-function KanbanPopoutRoot(): React.JSX.Element {
+function KanbanPopoutRoot(): React.JSX.Element | null {
   const t = useTranslate()
+  const projectKanbanEnabled = useAppStoreKey('settings', (settings) =>
+    isProjectKanbanEnabled(settings)
+  )
   useEffect(() => {
     document.title = t('native.dialog.projectKanbanTitle', 'Orca Project Board')
   }, [t])
+  if (!projectKanbanEnabled) {
+    return null
+  }
   return (
     <RecoverableRenderErrorBoundary
       boundaryId="project-kanban-popout.root"

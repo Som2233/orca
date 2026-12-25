@@ -48,7 +48,8 @@ function setUp(railOn: boolean, sidebarOpen: boolean): void {
   useAppStore.setState({
     settings: {
       ...(initial.settings ?? getDefaultSettings('/fixture-home')),
-      experimentalAppRail: railOn
+      experimentalAppRail: railOn,
+      experimentalProjectKanban: true
     },
     activeView: 'terminal',
     sidebarOpen,

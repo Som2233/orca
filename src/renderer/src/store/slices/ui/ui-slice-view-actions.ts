@@ -1,5 +1,6 @@
 import { isMainWindow } from '@/lib/workspace/ownership/window-ownership-client'
 import { routeAppViewToMainWindow } from '@/lib/workspace/ownership/route-app-view-to-main-window'
+import { isProjectKanbanEnabled } from '../../../../../shared/settings/project-kanban-setting'
 import type { UISlice, UISliceGet, UISliceSet } from './ui-slice-contract'
 import { rewindHistoryIndexPastView } from './workspace-navigation-history'
 import { isAutomationsHistoryEntry } from './automations-page-location'
@@ -8,6 +9,9 @@ import { appendAutomationsPageEntry } from './automations-page-history'
 export function createUiViewActions(set: UISliceSet, get: UISliceGet): Partial<UISlice> {
   return {
     openKanbanPage: () => {
+      if (!isProjectKanbanEnabled(get().settings)) {
+        return
+      }
       if (!isMainWindow()) {
         routeAppViewToMainWindow({ view: 'kanban' })
         return
@@ -27,7 +31,7 @@ export function createUiViewActions(set: UISliceSet, get: UISliceGet): Partial<U
     toggleKanbanPage: () => {
       if (get().activeView === 'kanban') {
         get().closeKanbanPage()
-      } else {
+      } else if (isProjectKanbanEnabled(get().settings)) {
         get().openKanbanPage()
       }
     },

@@ -1,6 +1,7 @@
 import { appStoreActions } from '@/store/actions'
 import type { AppState } from '@/store/types'
 import { useAppStore } from '@/store/index'
+import { isProjectKanbanEnabled } from '../../../../shared/settings/project-kanban-setting'
 import {
   shouldShowArtifactsButton,
   shouldShowAutomationsButton,
@@ -19,7 +20,7 @@ const DESTINATION_VISIBLE: Record<
   (settings: AppState['settings']) => boolean
 > = {
   tasks: (settings) => settings?.showTasksButton !== false,
-  kanban: (settings) => settings?.showKanbanButton !== false,
+  kanban: (settings) => isProjectKanbanEnabled(settings) && settings?.showKanbanButton !== false,
   automations: shouldShowAutomationsButton,
   artifacts: shouldShowArtifactsButton,
   skills: shouldShowSkillsButton,
@@ -70,6 +71,9 @@ export function isRailDestinationShown(
   s: Pick<AppState, 'settings'> & Partial<Pick<AppState, 'appRailPreview'>>,
   id: AppRailDestinationId
 ): boolean {
+  if (id === 'kanban' && !isProjectKanbanEnabled(s.settings)) {
+    return false
+  }
   return (
     s.appRailPreview?.preferences[DESTINATION_SETTING[id]] ?? DESTINATION_VISIBLE[id](s.settings)
   )

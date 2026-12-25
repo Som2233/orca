@@ -84,6 +84,7 @@ export function getStoredSettings(): GlobalSettings {
   delete settings.nativeChatAutoContinueAfterUsageLimit
   delete settings.zcodePlanSite
   settings.floatingTerminalEnabled = false // A browser tab cannot host it, whatever was stored (#40268).
+  settings.experimentalProjectKanban = settings.experimentalProjectKanban === true
   return settings
 }
 

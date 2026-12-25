@@ -71,21 +71,62 @@ describe('KeybindingService dispatch overrides', () => {
     }
   })
 
-  it('masks the dashboard and the board independently', () => {
+  it('masks the dashboard, workspace board, and project kanban independently', () => {
     expect(
       getUnavailableKeybindingActionIds({
         experimentalAgentDashboardPopout: false,
+        experimentalProjectKanban: false,
         workspaceBoardAvailable: false
       })
-    ).toEqual(['dashboard.toggle', 'workspace.openBoard'])
+    ).toEqual(['dashboard.toggle', 'workspace.openBoard', 'view.kanban'])
     expect(
       getUnavailableKeybindingActionIds({
         experimentalAgentDashboardPopout: true,
+        experimentalProjectKanban: true,
         workspaceBoardAvailable: false
       })
     ).toEqual(['workspace.openBoard'])
-    expect(getUnavailableKeybindingActionIds({ experimentalAgentDashboardPopout: true })).toEqual(
-      []
-    )
+    expect(
+      getUnavailableKeybindingActionIds({
+        experimentalAgentDashboardPopout: true,
+        experimentalProjectKanban: true
+      })
+    ).toEqual([])
+    expect(
+      getUnavailableKeybindingActionIds({
+        experimentalAgentDashboardPopout: true
+      })
+    ).toEqual(['view.kanban'])
+  })
+
+  it('masks view.kanban default and saved chords while experimentalProjectKanban is off and restores them when on', () => {
+    const homePath = mkdtempSync(join(tmpdir(), 'orca-keybindings-'))
+    homes.push(homePath)
+    let kanbanEnabled = false
+    const service = new KeybindingService({
+      homePath,
+      platform: 'darwin',
+      getUnavailableActionIds: () =>
+        getUnavailableKeybindingActionIds({
+          experimentalAgentDashboardPopout: true,
+          experimentalProjectKanban: kanbanEnabled
+        })
+    })
+
+    // Default Alt+Shift+B is masked to [] while disabled, even without user overrides.
+    expect(service.getOverrides()['view.kanban']).toEqual([])
+
+    kanbanEnabled = true
+    expect(service.getOverrides()['view.kanban']).toBeUndefined()
+
+    service.setActionBindings('view.kanban', ['Mod+Alt+Shift+B'])
+    expect(service.getOverrides()['view.kanban']).toEqual(['Mod+Alt+Shift+B'])
+
+    kanbanEnabled = false
+    expect(service.getOverrides()['view.kanban']).toEqual([])
+    expect(service.getSnapshot().overrides['view.kanban']).toEqual(['Mod+Alt+Shift+B'])
+
+    kanbanEnabled = true
+    expect(service.getOverrides()['view.kanban']).toEqual(['Mod+Alt+Shift+B'])
   })
 })

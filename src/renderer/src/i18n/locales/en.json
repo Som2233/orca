@@ -3388,6 +3388,17 @@
           "bots": "bots",
           "items": "items"
         }
+      },
+      "projectKanban": {
+        "title": "Project Kanban & Pipeline Library",
+        "description": "Show the Project Board view, top-bar live status badge, pop-out window, and shared Pipeline Library drawer. Off by default; turning it off keeps all local files intact.",
+        "kw": {
+          "kanban": "kanban",
+          "projectBoard": "project board",
+          "pipeline": "pipeline",
+          "pipelineLibrary": "pipeline library",
+          "popout": "pop-out"
+        }
       }
     },
     "recoverServer": {

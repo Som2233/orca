@@ -1,4 +1,5 @@
 import { useAppStore } from '@/store/index'
+import { isProjectKanbanEnabled } from '../../../../../shared/settings/project-kanban-setting'
 import type { WorktreeNavHistoryViewEntry } from '@/store/slices/ui/workspace-navigation-history'
 
 // Replay via setActiveView: open*Page would mutate previousViewBefore* or duplicate history (navigateToIndex).
@@ -9,6 +10,10 @@ export function applyWorktreeNavViewEntry(entry: WorktreeNavHistoryViewEntry): v
     entry === 'artifacts' ||
     entry === 'skills'
   ) {
+    if (entry === 'kanban' && !isProjectKanbanEnabled(useAppStore.getState().settings)) {
+      useAppStore.getState().setActiveView('terminal')
+      return
+    }
     if (entry === 'automations') {
       // Why: Back/Forward is a user navigation; the page focuses its title once it settles.
       useAppStore.setState({ automationsPageFocusTitleOnOpen: true })

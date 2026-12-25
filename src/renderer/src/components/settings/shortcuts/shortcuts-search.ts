@@ -55,11 +55,14 @@ export function getShortcutsPaneSearchEntries(options?: {
   includeFloatingWorkspace?: boolean
   /** New profiles have no Workspace board, so its shortcut is neither listed nor found. */
   includeWorkspaceBoard?: boolean
+  /** Default-off experimental Project Kanban toggle; hides view.kanban from shortcut search when off. */
+  includeProjectKanban?: boolean
 }): SettingsSearchEntry[] {
   const includeManagedBrowser = options?.includeManagedBrowser !== false
   const includeMobileEmulator = options?.includeMobileEmulator !== false
   const includeFloatingWorkspace = options?.includeFloatingWorkspace === true
   const includeWorkspaceBoard = options?.includeWorkspaceBoard !== false
+  const includeProjectKanban = options?.includeProjectKanban === true
   return [
     ...getShortcutDefinitionSearchEntries()
       .filter(
@@ -68,7 +71,8 @@ export function getShortcutsPaneSearchEntries(options?: {
             (actionId !== 'tab.newBrowser' && actionId !== 'tab.newBrowserSplitRight')) &&
           (includeMobileEmulator || actionId !== 'tab.newSimulator') &&
           (includeFloatingWorkspace || !isFloatingWorkspaceKeybindingActionId(actionId)) &&
-          (includeWorkspaceBoard || actionId !== 'workspace.openBoard')
+          (includeWorkspaceBoard || actionId !== 'workspace.openBoard') &&
+          (includeProjectKanban || actionId !== 'view.kanban')
       )
       .map(({ searchEntry }) => searchEntry),
     getTerminalShortcutPolicySearchEntry()

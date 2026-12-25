@@ -17,6 +17,7 @@ import {
   watchPrimaryBotChangesForPipelineSync,
   wrapBotLaunchWithPipelineSync
 } from '../pipeline-library/pipeline-bot-sync'
+import { isProjectKanbanEnabled } from '../../shared/settings/project-kanban-setting'
 import { mergeBotEffectiveSkillRepoIds } from '../bots/bot-project-runtime-env'
 import {
   getDefaultPipelineLibraryService,
@@ -165,6 +166,9 @@ export abstract class OrcaRuntimeWithBotSessionHost extends OrcaRuntimeWithBots 
 
   /** Re-reads active pipelines and re-syncs all bot copies (e.g. after `ui.primaryBotId` changes). */
   async syncAllActiveBotPipelineCopies(): Promise<void> {
+    if (this.store?.getSettings && !isProjectKanbanEnabled(this.store.getSettings())) {
+      return
+    }
     const activePipelines = (await getDefaultPipelineLibraryService().list()).active
     await this.syncAllBotPipelineCopies(activePipelines)
     clearSkillDiscoveryCaches()

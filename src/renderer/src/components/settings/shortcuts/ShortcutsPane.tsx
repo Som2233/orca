@@ -25,6 +25,7 @@ import type {
   KeybindingOverrides
 } from '../../../../../shared/keybindings/types'
 import { appStoreActions } from '@/store/actions'
+import { isProjectKanbanEnabled } from '../../../../../shared/settings/project-kanban-setting'
 
 const EMPTY_COMMON_OVERRIDES: KeybindingOverrides = {}
 
@@ -62,6 +63,9 @@ export function ShortcutsPane(): React.JSX.Element {
     'settings',
     (settings) => settings?.experimentalAgentDashboardPopout === true
   )
+  const projectKanbanEnabled = useAppStoreKey('settings', (settings) =>
+    isProjectKanbanEnabled(settings)
+  )
   const [recordingActionId, setRecordingActionId] = useState<KeybindingActionId | null>(null)
   const [recordingBindingIndex, setRecordingBindingIndex] = useState<number | null>(null)
   const [disableMemory, setDisableMemory] = useState<Partial<Record<KeybindingActionId, string[]>>>(
@@ -71,7 +75,10 @@ export function ShortcutsPane(): React.JSX.Element {
   const [shortcutFilter, setShortcutFilter] = useState<ShortcutFilter>('all')
   const shortcutSearchRef = useRef<HTMLInputElement>(null)
 
-  if (!agentDashboardEnabled && recordingActionId === 'dashboard.toggle') {
+  if (
+    (!agentDashboardEnabled && recordingActionId === 'dashboard.toggle') ||
+    (!projectKanbanEnabled && recordingActionId === 'view.kanban')
+  ) {
     setRecordingActionId(null)
     setRecordingBindingIndex(null)
   }

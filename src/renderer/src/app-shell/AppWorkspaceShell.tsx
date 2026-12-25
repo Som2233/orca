@@ -24,6 +24,7 @@ import { useRailPageFocusRecovery } from './chrome/use-rail-page-focus-recovery'
 import { RightSidebarToggle } from './chrome/RightSidebarToggle'
 import { TitlebarMainStrip } from './chrome/TitlebarMainStrip'
 import { useProjectKanbanGlobalShortcut } from '../components/project-kanban/KanbanHeaderLiveBadge'
+import { isProjectKanbanEnabled } from '../../../shared/settings/project-kanban-setting'
 import { LOCAL_RUNTIME_CLIENT_TARGET } from '../../../shared/remote-runtime/host-catalog/runtime-client-target'
 import type { AppChromeLayout } from './chrome/use-app-chrome-layout'
 import type { FloatingWorkspacePanelState } from '../components/floating-terminal/workspace/use-floating-workspace-panel'
@@ -110,13 +111,16 @@ function PendingCreationSurface(props: {
 
 function ActivePage({ layout }: { layout: AppChromeLayout }): React.JSX.Element {
   const { activeView, activePendingCreationId, creationLayoutActive } = layout
+  const projectKanbanEnabled = useAppStoreKey('settings', (settings) =>
+    isProjectKanbanEnabled(settings)
+  )
   return (
     <>
       {activeView === 'settings' ? <Settings /> : null}
       {activeView === 'skills' ? <SkillsPage /> : null}
       {activeView === 'artifacts' ? <ArtifactsPage /> : null}
       {activeView === 'tasks' ? <TaskPage /> : null}
-      {activeView === 'kanban' ? (
+      {activeView === 'kanban' && projectKanbanEnabled ? (
         <ProjectKanbanPage
           pipelinesSlot={
             <PipelineLibraryTrigger runtimeTarget={LOCAL_RUNTIME_CLIENT_TARGET} size="toolbar" />

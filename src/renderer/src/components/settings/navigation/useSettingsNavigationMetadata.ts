@@ -38,6 +38,7 @@ import { isZcodeCliSetupVisible } from '../agents/launch/zcode-cli-setup-search'
 import { isLocalNotificationsPaneVisible } from '../notifications/notifications-search'
 import { isFloatingWorkspaceInSettings } from '../../../../../shared/settings/floating-workspace-cohort'
 import { isWorkspaceBoardAvailable } from '../../../../../shared/settings/workspace-board-availability'
+import { isProjectKanbanEnabled } from '../../../../../shared/settings/project-kanban-setting'
 import { selectFloatingWorkspaceShortcutsActive } from '../../../store/slices/keybindings/floating-workspace-shortcuts-selector'
 import type { RuntimeClientTarget } from '../../../../../shared/remote-runtime/host-catalog/runtime-client-target'
 import { useTranslate } from '@/i18n/use-translate'
@@ -80,6 +81,7 @@ export function useSettingsNavigationMetadata(
   const groupingSettings = getProjectGroupingSettings(settings)
   const floatingWorkspaceShortcutsActive = useAppStore(selectFloatingWorkspaceShortcutsActive)
   const workspaceBoardAvailable = isWorkspaceBoardAvailable(settings)
+  const projectKanbanEnabled = isProjectKanbanEnabled(settings)
   const typedChatPermissions = useChatSettingsOwnPermissions()
   const hostQueuesMessages = useStructuredAgentSessionHostQueuesMessages({ kind: 'local' })
   const isMac = isMacUserAgent()
@@ -160,6 +162,7 @@ export function useSettingsNavigationMetadata(
               floatingWorkspaceInSettings,
               floatingWorkspaceShortcutsActive,
               workspaceBoardAvailable,
+              projectKanbanEnabled,
               isDev: import.meta.env.DEV,
               showAgentDashboardExperiment: optInOnlyExperiments.agentDashboard,
               isLinearConnected,
@@ -201,6 +204,7 @@ export function useSettingsNavigationMetadata(
       floatingWorkspaceInSettings,
       floatingWorkspaceShortcutsActive,
       workspaceBoardAvailable,
+      projectKanbanEnabled,
       optInOnlyExperiments.agentDashboard,
       isLinearConnected,
       accountSelfDeleteAvailable,

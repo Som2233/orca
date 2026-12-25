@@ -45,6 +45,8 @@ import { reportProfileStateWriteFailure } from './profile-startup/profile-state-
 import { reportProfileStateSaveDelay } from './profile-startup/profile-state-save-delay'
 import { loadWslMappedDriveStartup } from '../wsl/filesystem/wsl-mapped-drive-startup'
 import { startWslMoveStartupIfNeeded } from './wsl-move-startup-probe'
+import { closeProjectKanbanPopout } from '../window/kanban-popout-window'
+import { isProjectKanbanEnabled } from '../../shared/settings/project-kanban-setting'
 import { getWindowsNotificationAppUserModelId } from '../notifications/windows-notification-app-user-model-id'
 
 export async function initializeReadyFoundation(): Promise<void> {
@@ -280,6 +282,9 @@ export async function initializeReadyFoundation(): Promise<void> {
       process.platform === 'win32'
     ) {
       applyWindowsShellPath(settings)
+    }
+    if ('experimentalProjectKanban' in updates && !isProjectKanbanEnabled(settings)) {
+      closeProjectKanbanPopout()
     }
     if ('agentStatusHooksEnabled' in updates) {
       agentHookServer.setStatusHooksEnabled(isAgentStatusHooksEnabled(settings))

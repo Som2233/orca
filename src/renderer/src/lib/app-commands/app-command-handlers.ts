@@ -26,6 +26,7 @@ import { createPrimaryBotShortcutHandler } from '@/components/bots/BotPrimaryCon
 import { resolveActiveTabRenameTarget } from './active-tab-rename-target'
 import { createPluginsSettingsShortcutHandler } from './plugin-settings-shortcut-handler'
 import { createProjectKanbanShortcutHandler } from './project-kanban-shortcut-handler'
+import { isProjectKanbanEnabled } from '../../../../shared/settings/project-kanban-setting'
 import type { KeybindingActionId, KeybindingContext } from '../../../../shared/keybindings/types'
 import { shortcutPlatform } from '../../app-shell/chrome/app-window-chrome'
 import '../../hooks/app-commands/use-app-shortcut-actions'
@@ -235,9 +236,12 @@ export function createAppCommandHandlers(
     ],
     [
       'view.kanban',
-      createProjectKanbanShortcutHandler(input, keybindingContext, () =>
-        claim('view.kanban', () => useAppStore.getState().toggleKanbanPage())
-      )
+      createProjectKanbanShortcutHandler(input, keybindingContext, () => {
+        if (!isProjectKanbanEnabled(useAppStore.getState().settings)) {
+          return false
+        }
+        return claim('view.kanban', () => useAppStore.getState().toggleKanbanPage())
+      })
     ],
     [
       'view.plugins',

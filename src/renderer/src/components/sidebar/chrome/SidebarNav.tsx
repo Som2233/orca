@@ -23,6 +23,7 @@ import { WorktreeJumpPalette } from '@/components/worktree-jump/worktree-jump-pa
 import { useTranslate } from '@/i18n/use-translate'
 import { lazyWithRetry } from '@/app-shell/startup/lazy-with-retry'
 import type { GlobalSettings } from '../../../../../shared/settings/global-settings-types'
+import { isProjectKanbanEnabled } from '../../../../../shared/settings/project-kanban-setting'
 import { useBotsEnabled } from '@/lib/bot-catalog'
 import { selectAppRailVisible } from '../../app-rail/app-rail-layout'
 import { useCurrentWindowProjectClaim } from '@/lib/workspace/ownership/window-ownership-client'
@@ -37,9 +38,12 @@ export function shouldShowMobileButton(
 }
 
 export function shouldShowKanbanButton(
-  settings: Partial<Pick<GlobalSettings, 'showKanbanButton'>> | null | undefined
+  settings:
+    | Partial<Pick<GlobalSettings, 'showKanbanButton' | 'experimentalProjectKanban'>>
+    | null
+    | undefined
 ): boolean {
-  return settings?.showKanbanButton !== false
+  return isProjectKanbanEnabled(settings) && settings?.showKanbanButton !== false
 }
 
 export function shouldShowAutomationsButton(

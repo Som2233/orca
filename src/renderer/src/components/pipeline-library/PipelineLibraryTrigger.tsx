@@ -3,6 +3,7 @@ import { Layers } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { useTranslate } from '@/i18n/use-translate'
+import { usePipelineDrawerToggleState } from './use-pipeline-drawer-toggle-state'
 import {
   createPipelineLibraryRpcClient,
   type PipelineLibraryClient
@@ -52,9 +53,9 @@ export function PipelineLibraryTrigger({
   variant = 'outline',
   size = 'xs',
   className
-}: PipelineLibraryTriggerProps): React.JSX.Element {
+}: PipelineLibraryTriggerProps): React.JSX.Element | null {
   const t = useTranslate()
-  const [open, setOpen] = useState(false)
+  const { enabled: projectKanbanEnabled, open, setOpen } = usePipelineDrawerToggleState()
   const [pendingCount, setPendingCount] = useState(0)
   const client = useMemo(
     () => injectedClient ?? (runtimeTarget ? createPipelineLibraryRpcClient(runtimeTarget) : null),
@@ -72,12 +73,19 @@ export function PipelineLibraryTrigger({
   )
 
   useEffect(() => {
+    if (!projectKanbanEnabled) {
+      return
+    }
     let cancelled = false
     refreshPendingCount(() => cancelled)
     return () => {
       cancelled = true
     }
-  }, [refreshPendingCount, open])
+  }, [projectKanbanEnabled, refreshPendingCount, open])
+
+  if (!projectKanbanEnabled) {
+    return null
+  }
 
   const label = t('pipelineLibrary.trigger.label', 'Pipelines')
 

@@ -3,7 +3,11 @@ import type { IpcHandleRegistrar } from '../lazy-ipc-handle-group'
 import type { Store } from '../../persistence/loading-store/store'
 import { createStoreNativeSettingsProjection } from '../../core-desktop/native-settings-projection'
 import type { KeybindingService } from '../../keybindings/keybinding-service'
-import { createOrFocusProjectKanbanPopout } from '../../window/kanban-popout-window'
+import {
+  closeProjectKanbanPopout,
+  createOrFocusProjectKanbanPopout
+} from '../../window/kanban-popout-window'
+import { isProjectKanbanEnabled } from '../../../shared/settings/project-kanban-setting'
 import { mainWindow, senderIs } from '../../window/app-window-registry'
 import { safelyRevealWindow } from '../../window/activation/focus-existing-window'
 import { isBackgroundLaunch } from '../../window/activation/foreground-activation-policy'
@@ -13,6 +17,8 @@ export const PROJECT_KANBAN_POPOUT_IPC_CHANNELS = [
   'projectKanban:openPopout',
   'projectKanban:revealBotChat'
 ] as const
+
+let stopKanbanPopoutSettingsWatch: (() => void) | null = null
 
 export function registerProjectKanbanPopoutHandlers(
   store: Store,
@@ -26,8 +32,16 @@ export function registerProjectKanbanPopoutHandlers(
     }
   }
 
+  stopKanbanPopoutSettingsWatch?.()
+  stopKanbanPopoutSettingsWatch =
+    store.onSettingsChanged?.((updates, settings) => {
+      if ('experimentalProjectKanban' in updates && !isProjectKanbanEnabled(settings)) {
+        closeProjectKanbanPopout()
+      }
+    }) ?? null
+
   ipc.handle('projectKanban:openPopout', (event): void => {
-    if (!isFullTrustUIRenderer(event.sender)) {
+    if (!isFullTrustUIRenderer(event.sender) || !isProjectKanbanEnabled(store.getSettings())) {
       return
     }
     createOrFocusProjectKanbanPopout(nativeSettings, {
@@ -38,7 +52,10 @@ export function registerProjectKanbanPopoutHandlers(
   ipc.handle(
     'projectKanban:revealBotChat',
     (event, args: { botId?: unknown; sessionId?: unknown }): void => {
-      if (!senderIs(event.sender, 'kanban') && !isFullTrustUIRenderer(event.sender)) {
+      if (
+        (!senderIs(event.sender, 'kanban') && !isFullTrustUIRenderer(event.sender)) ||
+        !isProjectKanbanEnabled(store.getSettings())
+      ) {
         return
       }
       const botId = typeof args?.botId === 'string' && args.botId.trim() ? args.botId.trim() : null

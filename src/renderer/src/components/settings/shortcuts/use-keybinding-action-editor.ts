@@ -22,6 +22,7 @@ import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { selectFloatingWorkspaceShortcutsActive } from '../../../store/slices/keybindings/floating-workspace-shortcuts-selector'
 import { inactiveFloatingWorkspaceActionIds } from '../../../../../shared/settings/floating-workspace-cohort'
 import { isWorkspaceBoardAvailable } from '../../../../../shared/settings/workspace-board-availability'
+import { isProjectKanbanEnabled } from '../../../../../shared/settings/project-kanban-setting'
 import { useMountedRef } from '@/hooks/useMountedRef'
 import { useTranslate } from '@/i18n/use-translate'
 import { useEditableRunnablePluginCommands } from '@/lib/plugins/commands/plugin-command-board-alias'
@@ -56,6 +57,9 @@ export function useKeybindingActionEditor() {
   const workspaceBoardAvailable = useAppStoreKey('settings', (settings) =>
     isWorkspaceBoardAvailable(settings)
   )
+  const projectKanbanEnabled = useAppStoreKey('settings', (settings) =>
+    isProjectKanbanEnabled(settings)
+  )
   const disabledTuiAgents = useAppStoreKey(
     'settings',
     (settings) => settings?.disabledTuiAgents ?? EMPTY_DISABLED_TUI_AGENTS
@@ -82,7 +86,8 @@ export function useKeybindingActionEditor() {
           macCapturedDigitChords,
           missionControlConflictMessage,
           floatingWorkspaceShortcutsActive,
-          workspaceBoardAvailable
+          workspaceBoardAvailable,
+          projectKanbanEnabled
         },
         t
       ),
@@ -90,6 +95,7 @@ export function useKeybindingActionEditor() {
       disabledTuiAgents,
       floatingWorkspaceShortcutsActive,
       workspaceBoardAvailable,
+      projectKanbanEnabled,
       keybindings,
       macCapturedDigitChords,
       missionControlConflictMessage,

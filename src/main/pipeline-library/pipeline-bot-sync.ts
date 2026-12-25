@@ -20,6 +20,8 @@ import {
   type BotProjectRuntimeEnvStore
 } from '../bots/bot-project-runtime-env'
 import type { Bot } from '../../shared/bot-types'
+import type { GlobalSettings } from '../../shared/settings/global-settings-types'
+import { isProjectKanbanEnabled } from '../../shared/settings/project-kanban-setting'
 import { getDefaultPipelineLibraryService } from './pipeline-library-service'
 
 export type PipelineBotSyncTarget = {
@@ -164,6 +166,7 @@ export async function syncBotLaunchPipelineCopies(
 
 export type PrimaryBotStoreReader = {
   getBots?: () => readonly Bot[]
+  getSettings?: () => Partial<Pick<GlobalSettings, 'experimentalProjectKanban'>> | undefined
   getUI?: () => { primaryBotId?: string | null }
   getUIState?: () => { primaryBotId?: string | null }
 }
@@ -225,6 +228,9 @@ export function wrapBotLaunchWithPipelineSync<TRecord, TArgs extends unknown[]>(
       return
     }
     const store = getStore()
+    if (store.getSettings && !isProjectKanbanEnabled(store.getSettings())) {
+      return
+    }
     await syncBotLaunchPipelineCopies(
       {
         botId: bot.id,

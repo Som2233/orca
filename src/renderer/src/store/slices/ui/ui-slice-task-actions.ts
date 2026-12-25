@@ -1,5 +1,6 @@
 import { isMainWindow } from '@/lib/workspace/ownership/window-ownership-client'
 import { routeAppViewToMainWindow } from '@/lib/workspace/ownership/route-app-view-to-main-window'
+import { isProjectKanbanEnabled } from '../../../../../shared/settings/project-kanban-setting'
 import type { UISlice, UISliceGet, UISliceSet } from './ui-slice-contract'
 import { findPrevLiveNonTaskStackHistoryIndex } from './workspace-navigation-history'
 import { hasFeatureInteraction } from '../../../../../shared/feature-education/interactions/feature-interactions'
@@ -38,7 +39,10 @@ export function createUiTaskActions(set: UISliceSet, get: UISliceGet): Partial<U
     previousViewBeforeMobile: 'terminal',
     previousViewBeforePlugins: 'terminal',
     previousViewBeforeArtifacts: 'terminal',
-    setActiveView: (view) => set({ activeView: view }),
+    setActiveView: (view) =>
+      set((state) => ({
+        activeView: view === 'kanban' && !isProjectKanbanEnabled(state.settings) ? 'terminal' : view
+      })),
     taskPageData: {},
     taskResumeState: undefined,
     taskListPosition: null,

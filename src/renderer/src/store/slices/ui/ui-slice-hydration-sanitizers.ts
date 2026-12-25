@@ -13,6 +13,8 @@ import {
   WORKSPACE_CLEANUP_CLASSIFIER_VERSION
 } from '../../../../../shared/workspace-cleanup/workspace-cleanup'
 import { isTopLevelView } from '../../../../../shared/ui-chrome/top-level-view'
+import type { GlobalSettings } from '../../../../../shared/settings/global-settings-types'
+import { isProjectKanbanEnabled } from '../../../../../shared/settings/project-kanban-setting'
 import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
 import { resolveVisibleWorkspaceHostIds } from '../../../../../shared/workspace-view/workspace-host-visibility'
 import { persistedUIValuesEqual } from '../../../../../shared/collections/persisted-ui-equality'
@@ -131,7 +133,8 @@ export function sanitizeWorkspaceCleanupDismissals(
 
 export function sanitizeHydratedActiveView(
   value: PersistedUIState['activeView'],
-  webClient = isWebClientLocation()
+  webClient = isWebClientLocation(),
+  settings?: Partial<Pick<GlobalSettings, 'experimentalProjectKanban'>> | null
 ): TopLevelView {
   // Why: older data (pre-activeView) or a view a different build doesn't have falls back to terminal rather than rendering nothing.
   if (!isTopLevelView(value)) {
@@ -141,7 +144,19 @@ export function sanitizeHydratedActiveView(
   if (value === 'plugins' && webClient) {
     return 'terminal'
   }
+  if (value === 'kanban' && !isProjectKanbanEnabled(settings)) {
+    return 'terminal'
+  }
   return value
+}
+
+export function hydrateActiveView(
+  source: 'startup' | 'sync' | 'startup-fallback',
+  current: TopLevelView,
+  persisted: PersistedUIState['activeView'],
+  settings?: Partial<Pick<GlobalSettings, 'experimentalProjectKanban'>> | null
+): TopLevelView {
+  return source === 'sync' ? current : sanitizeHydratedActiveView(persisted, undefined, settings)
 }
 
 /**

@@ -2326,6 +2326,17 @@
           "bots": "机器人",
           "items": "事项"
         }
+      },
+      "projectKanban": {
+        "title": "项目看板与流水线库",
+        "description": "显示项目看板视图、顶栏实时状态徽章、独立弹窗以及共享流水线库抽屉。默认关闭；关闭后不会删除任何本地文件。",
+        "kw": {
+          "kanban": "看板",
+          "projectBoard": "项目看板",
+          "pipeline": "流水线",
+          "pipelineLibrary": "流水线库",
+          "popout": "弹窗"
+        }
       }
     },
     "recoverServer": {

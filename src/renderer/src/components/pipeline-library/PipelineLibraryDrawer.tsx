@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { Layers, Plus, RefreshCw, Search, ShieldCheck } from 'lucide-react'
 import {
   Sheet,
@@ -11,6 +12,9 @@ import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { useTranslate } from '@/i18n/use-translate'
+import { useAppStore } from '@/store/index'
+import { subscribeAppStoreKeys, useAppStoreKey } from '@/store/use-app-store-keys'
+import { isProjectKanbanEnabled } from '../../../../shared/settings/project-kanban-setting'
 import type { PipelineLibraryClient } from '@/runtime/pipeline-library/pipeline-library-client'
 import type { RuntimeClientTarget } from '../../../../shared/remote-runtime/host-catalog/runtime-client-target'
 import type { PipelineEntry } from '../../../../shared/pipeline-library/pipeline-library-types'
@@ -45,10 +49,26 @@ export function PipelineLibraryDrawer({
   onLaunch,
   onChanged,
   client: injectedClient
-}: PipelineLibraryDrawerProps): React.JSX.Element {
+}: PipelineLibraryDrawerProps): React.JSX.Element | null {
   const t = useTranslate()
+  const projectKanbanEnabled = useAppStoreKey('settings', (settings) =>
+    isProjectKanbanEnabled(settings)
+  )
+  const effectiveOpen = open && projectKanbanEnabled
+
+  useEffect(() => {
+    let wasEnabled = isProjectKanbanEnabled(useAppStore.getState().settings)
+    return subscribeAppStoreKeys(['settings'], () => {
+      const enabled = isProjectKanbanEnabled(useAppStore.getState().settings)
+      if (wasEnabled && !enabled) {
+        onOpenChange(false)
+      }
+      wasEnabled = enabled
+    })
+  }, [onOpenChange])
+
   const state = usePipelineLibraryDrawerState({
-    open,
+    open: effectiveOpen,
     initialTab,
     runtimeTarget,
     onOpenChange,
@@ -58,9 +78,13 @@ export function PipelineLibraryDrawer({
     injectedClient
   })
 
+  if (!projectKanbanEnabled) {
+    return null
+  }
+
   return (
     <>
-      <Sheet open={open} onOpenChange={onOpenChange}>
+      <Sheet open={effectiveOpen} onOpenChange={onOpenChange}>
         <SheetContent
           side="right"
           className="w-full sm:max-w-[680px]"
@@ -255,7 +279,7 @@ export function PipelineLibraryDrawer({
             : 'closed'
         }
         pipeline={state.launchTarget}
-        open={state.launchTarget !== null}
+        open={effectiveOpen && state.launchTarget !== null}
         onOpenChange={(nextOpen) => {
           if (!nextOpen) {
             state.setLaunchTarget(null)

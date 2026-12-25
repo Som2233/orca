@@ -11,6 +11,7 @@ import type { RuntimeClientTarget } from '../../../../../shared/remote-runtime/h
 import type { WorktreeVisibilityDefaults } from '../../../../../shared/repository/repo-types'
 import type { GlobalSettings } from '../../../../../shared/settings/global-settings-types'
 import type { AppState } from '../../types'
+import { reconcileProjectKanbanDisabledState } from '../ui/project-kanban-disabled-reconciliation'
 import type { SettingsStateSetter } from './settings-owner-hydration-publication'
 
 function writeRuntimeWorktreeVisibilityDefaults(
@@ -179,8 +180,8 @@ export async function persistVisibilityAwareSettings(args: {
   if (!shouldPublish()) {
     return
   }
-  set((state) => ({
-    settings: (() => {
+  set((state) => {
+    const resolvedSettings = (() => {
       const persisted = nextSettings
         ? keepUnchangedSettings(state.settings, nextSettings, normalizedUpdates)
         : state.settings
@@ -200,16 +201,20 @@ export async function persistVisibilityAwareSettings(args: {
       }
       const { worktreeVisibilityDefaults: _unsupported, ...settingsWithoutDefaults } = persisted
       return settingsWithoutDefaults as GlobalSettings
-    })(),
-    ...('worktreeVisibilityDefaults' in normalizedUpdates
-      ? {
-          worktreeVisibilityDefaultsByHost: {
-            ...state.worktreeVisibilityDefaultsByHost,
-            [LOCAL_EXECUTION_HOST_ID]: (nextSettings as GlobalSettings | undefined)
-              ?.worktreeVisibilityDefaults ??
-              normalizedUpdates.worktreeVisibilityDefaults ?? { external: 'hide' }
+    })()
+    return {
+      ...reconcileProjectKanbanDisabledState(state, resolvedSettings),
+      settings: resolvedSettings,
+      ...('worktreeVisibilityDefaults' in normalizedUpdates
+        ? {
+            worktreeVisibilityDefaultsByHost: {
+              ...state.worktreeVisibilityDefaultsByHost,
+              [LOCAL_EXECUTION_HOST_ID]: (nextSettings as GlobalSettings | undefined)
+                ?.worktreeVisibilityDefaults ??
+                normalizedUpdates.worktreeVisibilityDefaults ?? { external: 'hide' }
+            }
           }
-        }
-      : {})
-  }))
+        : {})
+    }
+  })
 }

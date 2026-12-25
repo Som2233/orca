@@ -30,6 +30,7 @@ import { ActivityRailButton } from './ActivityRailButton'
 import { RevealCurrentRailButton } from './RevealCurrentRailButton'
 import { WorkspaceBoardRailButton } from './WorkspaceBoardRailButton'
 import { isWorkspaceBoardAvailable } from '../../../../shared/settings/workspace-board-availability'
+import { isProjectKanbanEnabled } from '../../../../shared/settings/project-kanban-setting'
 import {
   APP_RAIL_ICON_SIZE,
   APP_RAIL_ICON_STROKE_WIDTH,
@@ -73,6 +74,9 @@ export function AppRail({
   const settingsActive = useAppStoreKey('activeView', (activeView) => activeView === 'settings')
   const workspaceBoardAvailable = useAppStoreKey('settings', (settings) =>
     isWorkspaceBoardAvailable(settings)
+  )
+  const projectKanbanEnabled = useAppStoreKey('settings', (settings) =>
+    isProjectKanbanEnabled(settings)
   )
   const autoHide = useAppStore(selectAppRailAutoHide)
   const shownDestinationsKey = useAppStore(selectShownRailDestinationsKey)
@@ -265,7 +269,8 @@ export function AppRail({
   const shownDestinationSet = new Set<AppRailDestinationId>(shownDestinations)
   // Every page but Workspaces, in rail order, shown or not.
   const customizeRows: AppRailCustomizeRow[] = APP_RAIL_DESTINATION_IDS.filter(
-    (id) => id !== 'plugins' || !isWebClientLocation()
+    (id) =>
+      (id !== 'plugins' || !isWebClientLocation()) && (id !== 'kanban' || projectKanbanEnabled)
   ).map((id) => ({
     id,
     label: destinationLabel(id),

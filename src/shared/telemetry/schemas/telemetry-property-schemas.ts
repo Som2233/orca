@@ -214,6 +214,7 @@ export const SETTINGS_CHANGED_WHITELIST = [
   'experimentalActivityCenter',
   'experimentalAppRail',
   'experimentalAgentDashboardPopout',
+  'experimentalProjectKanban',
   'experimentalAgentHibernation',
   'experimentalEphemeralVms',
   'botsEnabled',

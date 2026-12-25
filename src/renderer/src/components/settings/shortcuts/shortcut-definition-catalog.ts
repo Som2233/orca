@@ -40,6 +40,8 @@ export function buildShortcutDefinitionCatalog(
     floatingWorkspaceShortcutsActive: boolean
     /** Fail-open like the setting: only a profile stamped as new drops the board row. */
     workspaceBoardAvailable?: boolean
+    /** Default-off experimental gate for Project Kanban; hides view.kanban when false. */
+    projectKanbanEnabled?: boolean
   },
   t: Translate = translate
 ): ShortcutDefinitionCatalog {
@@ -57,7 +59,8 @@ export function buildShortcutDefinitionCatalog(
   )
   const inactiveActionIds: readonly KeybindingActionId[] = [
     ...inactiveFloatingWorkspaceActionIds(options.floatingWorkspaceShortcutsActive),
-    ...(options.workspaceBoardAvailable === false ? (['workspace.openBoard'] as const) : [])
+    ...(options.workspaceBoardAvailable === false ? (['workspace.openBoard'] as const) : []),
+    ...(options.projectKanbanEnabled === false ? (['view.kanban'] as const) : [])
   ]
   // Rows, conflicts and the live map agree: an inactive action is neither listed nor checked.
   const groups = groupDefinitions(options.disabledTuiAgents, pluginDefinitions, inactiveActionIds)

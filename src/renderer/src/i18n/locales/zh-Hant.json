@@ -3392,6 +3392,17 @@
           "bots": "機器人",
           "items": "項目"
         }
+      },
+      "projectKanban": {
+        "title": "專案看板與流水線庫",
+        "description": "顯示專案看板檢視、頂欄即時狀態徽章、獨立彈窗與共享流水線庫抽屜。預設關閉；關閉後不會刪除任何本機檔案。",
+        "kw": {
+          "kanban": "看板",
+          "projectBoard": "專案看板",
+          "pipeline": "流水線",
+          "pipelineLibrary": "流水線庫",
+          "popout": "彈窗"
+        }
       }
     },
     "recoverServer": {

@@ -17,6 +17,7 @@ import { useTranslate } from '@/i18n/use-translate'
 import { AgentDashboardExperimentalSetting } from '../../dashboard/settings/AgentDashboardExperimentalSetting'
 import { EphemeralVmsExperimentalSetting } from '../virtual-machines/recipes/EphemeralVmsExperimentalSetting'
 import { BunAotRuntimeExperimentalSetting } from './BunAotRuntimeExperimentalSetting'
+import { ProjectKanbanExperimentalSetting } from './ProjectKanbanExperimentalSetting'
 import { AppRailExperimentalSetting } from '../../app-rail/AppRailExperimentalSetting'
 import { ActivityCenterExperimentalSetting } from '../../activity/settings/ActivityCenterExperimentalSetting'
 import {
@@ -57,6 +58,9 @@ export function ExperimentalPane({
 }: ExperimentalPaneProps): React.JSX.Element {
   const t = useTranslate()
   const searchQuery = useAppStoreKey('settingsSearchQuery')
+  const showProjectKanban = matchesSettingsSearch(searchQuery, [
+    getExperimentalSearchEntry().projectKanban
+  ])
   const showPet = matchesSettingsSearch(searchQuery, [getExperimentalSearchEntry().pet])
   const showAgentDashboard =
     optInOnlyExperimentRows.agentDashboard &&
@@ -113,6 +117,10 @@ export function ExperimentalPane({
   return (
     <div className="space-y-10">
       <SettingsGroup>
+        {showProjectKanban ? (
+          <ProjectKanbanExperimentalSetting settings={settings} updateSettings={updateSettings} />
+        ) : null}
+
         {showAgentDashboard ? (
           <AgentDashboardExperimentalSetting settings={settings} updateSettings={updateSettings} />
         ) : null}

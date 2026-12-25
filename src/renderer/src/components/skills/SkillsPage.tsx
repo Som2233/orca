@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Share2, Trash2 } from 'lucide-react'
 import { readIpcErrorDetail } from '@/runtime/errors/ipc-error'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
+import { usePipelineDrawerToggleState } from '@/components/pipeline-library/use-pipeline-drawer-toggle-state'
 import { discoverSkillsForRuntimeTarget } from '@/runtime/skills/configuration/runtime-skills-client'
 import type { RuntimeClientTarget } from '../../../../shared/remote-runtime/host-catalog/runtime-client-target'
 import { useActiveSkillDiscoveryRuntimeTarget } from '@/hooks/skills/discovery/use-active-skill-discovery-runtime-target'
@@ -73,11 +74,9 @@ type SkillScanState = {
 
 export default function SkillsPage(): React.JSX.Element {
   const t = useTranslate()
-  const closeSkillsPage = appStoreActions.closeSkillsPage
+  const { closeSkillsPage, clearPendingSkillShare, clearPendingSkillsSharedView } = appStoreActions
   const pendingSkillShareId = useAppStoreKey('pendingSkillShareId')
-  const clearPendingSkillShare = appStoreActions.clearPendingSkillShare
   const pendingSkillsSharedView = useAppStoreKey('pendingSkillsSharedView')
-  const clearPendingSkillsSharedView = appStoreActions.clearPendingSkillsSharedView
   const runtimeTarget = useActiveSkillDiscoveryRuntimeTarget()
   const hostLabel = useSkillDiscoveryHostLabel(runtimeTarget)
   const [scanState, setScanState] = useState<SkillScanState | null>(null)
@@ -92,7 +91,7 @@ export default function SkillsPage(): React.JSX.Element {
   const [installOpen, setInstallOpen] = useState(false)
   const [installLink, setInstallLink] = useState('')
   const [managementOpen, setManagementOpen] = useState(false)
-  const [pipelineDrawerOpen, setPipelineDrawerOpen] = useState(false)
+  const pipelineDrawer = usePipelineDrawerToggleState()
   const [filters, setFilters] = useState<SkillsFilterState>(NO_FILTERS)
   const [view, setView] = useState<SkillsPageView>('skills')
   const ownedShares = useOwnedSkillShares()
@@ -233,7 +232,6 @@ export default function SkillsPage(): React.JSX.Element {
     setInstallLink('')
     setInstallOpen(true)
   }
-
   const closeShare = (): void => {
     setShareSkills([])
     exitSelection()
@@ -326,7 +324,7 @@ export default function SkillsPage(): React.JSX.Element {
           onInstallFromLink={openInstallDialog}
           onManageInstalls={() => setManagementOpen(true)}
           onOpenSharedLinks={openSharedLinks}
-          onOpenPipelineLibrary={() => setPipelineDrawerOpen(true)}
+          onOpenPipelineLibrary={pipelineDrawer.openDrawer}
         />
       )}
       <SkillsFilterToolbar
@@ -414,11 +412,11 @@ export default function SkillsPage(): React.JSX.Element {
         installLink={installLink}
         installOpen={installOpen}
         managementOpen={managementOpen}
-        pipelineDrawerOpen={pipelineDrawerOpen}
+        pipelineDrawerOpen={pipelineDrawer.open}
         onCloseShare={closeShare}
         onInstallOpenChange={changeInstallOpen}
         onManagementOpenChange={setManagementOpen}
-        onPipelineDrawerOpenChange={setPipelineDrawerOpen}
+        onPipelineDrawerOpenChange={pipelineDrawer.setOpen}
         onPipelineLibraryChanged={() => void loadSkills(true)}
       />
     </RailPage>

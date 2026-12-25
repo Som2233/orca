@@ -37,12 +37,15 @@ import {
   normalizeSortBy
 } from './ui-selection-normalization'
 import { stripMainOwnedTelemetryMarkerFromUI } from './ui-interaction-merge'
+import { isProjectKanbanEnabled } from '../../../shared/settings/project-kanban-setting'
 
 export function getPersistedUI(
   state: PersistedState,
   activeView: PersistedState['ui']['activeView']
 ): PersistedState['ui'] {
   const uiState = stripMainOwnedTelemetryMarkerFromUI(state.ui)
+  const resolvedActiveView =
+    activeView === 'kanban' && !isProjectKanbanEnabled(state.settings) ? 'terminal' : activeView
   return {
     ...getDefaultUIState(),
     ...uiState,
@@ -92,6 +95,6 @@ export function getPersistedUI(
     featureTipsSeenIds: normalizeFeatureTipIds(state.ui?.featureTipsSeenIds),
     contextualToursSeenIds: normalizeContextualTourIds(state.ui?.contextualToursSeenIds),
     featureInteractions: normalizeFeatureInteractions(state.ui?.featureInteractions),
-    activeView: activeView
+    activeView: resolvedActiveView
   }
 }

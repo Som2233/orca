@@ -31,6 +31,7 @@ export function buildInterfaceSettingsSections(
     worktreeCardStyleInSettings,
     floatingWorkspaceShortcutsActive,
     workspaceBoardAvailable = true,
+    projectKanbanEnabled = false,
     showLocalNotifications = !isWebClient
   }: SettingsNavigationBuildOptions,
   t: Translate = translate
@@ -118,7 +119,8 @@ export function buildInterfaceSettingsSections(
         includeManagedBrowser: managedBrowserCreationEnabled,
         includeMobileEmulator: mobileEmulatorCreationEnabled,
         includeFloatingWorkspace: floatingWorkspaceShortcutsActive,
-        includeWorkspaceBoard: workspaceBoardAvailable
+        includeWorkspaceBoard: workspaceBoardAvailable,
+        includeProjectKanban: projectKanbanEnabled
       }),
       group: 'interface'
     },

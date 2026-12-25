@@ -24,6 +24,8 @@ export type SettingsNavigationBuildOptions = {
   floatingWorkspaceShortcutsActive: boolean
   /** Frozen cohort: new profiles never see the Workspace board, so its shortcut row is gone too. */
   workspaceBoardAvailable?: boolean
+  /** Default-off experimental Project Kanban toggle; hides view.kanban shortcut search when off. */
+  projectKanbanEnabled?: boolean
   isDev: boolean
   /** Opt-in-only experiments stay searchable only while the user has them on. */
   optInOnlyExperiments: OptInOnlyExperimentVisibility

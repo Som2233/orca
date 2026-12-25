@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { getDefaultSettings } from '../../../../shared/orca-profiles/constants'
+import { useAppStore } from '@/store/index'
 import type {
   PipelineEntry,
   PipelineLibraryListResult
@@ -16,8 +18,21 @@ import { deliverPipelinePromptToComposer } from './pipeline-composer-bridge'
 import { PipelineLibraryDrawer } from './PipelineLibraryDrawer'
 import { PipelineLibraryTrigger } from './PipelineLibraryTrigger'
 
+const initialStoreState = useAppStore.getState()
+
+beforeEach(() => {
+  useAppStore.setState({
+    ...initialStoreState,
+    settings: {
+      ...(initialStoreState.settings ?? getDefaultSettings('/fixture-home')),
+      experimentalProjectKanban: true
+    }
+  })
+})
+
 afterEach(() => {
   cleanup()
+  useAppStore.setState(initialStoreState, true)
   vi.restoreAllMocks()
 })
 
