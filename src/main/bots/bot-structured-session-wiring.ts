@@ -52,6 +52,7 @@ import {
   appendBotBoundProjectInstructions,
   getBotMcpWorkspaceKey
 } from './bot-project-session-context'
+import { appendBotAuthorizedCliInstructions } from '../cli-tools/bot-cli-allowlist-store'
 
 /** The agents that reload a watched skills folder mid-chat (checked on Claude 2.1.319, Codex 0.163). */
 const LIVE_SKILLS_PROVIDERS = new Set(['claude', 'codex'])
@@ -197,16 +198,13 @@ export function botStructuredSessionWiring(
     const store = deps.store()
     const ids = mergeBotEffectiveSkillRepoIds(bot, store)
     const disabled = getBotProjectDisabledSkills(bot, store)
-    return {
-      linked: await linkedSkillProjects(
-        { ...bot, skillProjects: ids },
-        store.getRepos(),
-        botLinkedSkillsFolder(bot.id),
-        disabled
-      ),
-      ids,
+    const linked = await linkedSkillProjects(
+      { ...bot, skillProjects: ids },
+      store.getRepos(),
+      botLinkedSkillsFolder(bot.id),
       disabled
-    }
+    )
+    return { linked, ids, disabled }
   }
   const mentions = createBotSessionMentions({ botById, ...deps })
   const baseInstructions = createBotSessionInstructionsResolver(turnContext, deps.imessageBotId)
@@ -214,7 +212,8 @@ export function botStructuredSessionWiring(
     resolveSessionInstructions: async (record, launchDirectory, linkedSkills, eachStart) => {
       const bot = ownSkills.noteSession(record)
       const base = await baseInstructions(bot, record, launchDirectory, linkedSkills, eachStart)
-      return appendBotBoundProjectInstructions(base, bot, deps.store())
+      const withProject = await appendBotBoundProjectInstructions(base, bot, deps.store())
+      return appendBotAuthorizedCliInstructions(withProject, bot ? botHomeFolder(bot) : null)
     },
     resolveSessionEnv: (record, launch) =>
       resolveBotSessionEnv(botOfRecord(record), deps.store(), record.provider, launch),

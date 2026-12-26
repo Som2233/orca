@@ -68,7 +68,7 @@ export function getDefaultRightSidebarActivityItems({
     {
       id: 'bot-connectors',
       icon: Plug,
-      title: t('bots.connectors.tab', 'Connectors'),
+      title: t('botCapabilities.tab', 'Capabilities'),
       shortcut: '',
       botPageOnly: true,
       labeledTab: isBot,
