@@ -209,7 +209,13 @@ const SESSION_GROUPS = [
     async () =>
       (await import('./structured-sessions/attachments/structured-agent-session-visual'))
         .STRUCTURED_AGENT_SESSION_VISUAL_METHODS,
-    { exactNames: ['agentSession.readVisual', 'agentSession.readVisualImage'] }
+    {
+      exactNames: [
+        'agentSession.readVisual',
+        'agentSession.readVisualImage',
+        'agentSession.readDeliverableArtifact'
+      ]
+    }
   ),
   group(
     ['agentSession.'],

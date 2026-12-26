@@ -9,11 +9,16 @@ import {
   type AgentSessionReadVisualImageResult,
   type AgentSessionReadVisualResult
 } from '../../../../../../shared/rpc-contract/structured-agent-session/agent-session-visual-params'
+import {
+  ReadDeliverableArtifactParams,
+  type AgentSessionReadDeliverableArtifactResult
+} from '../../../../../../shared/rpc-contract/structured-agent-session/agent-session-deliverable-artifact-params'
 import { remoteRpcContentBudget } from '../../../../../../shared/remote-runtime/rpc/remote-rpc-content-budget'
 import { nativeChatScratchFolderFor } from '../../../../../native-chat/conversation-files/native-chat-scratch-folder'
 import { getProfileUserDataPath } from '../../../../../orca-profiles/profile-storage-paths'
 import { readNativeChatVisualFile } from '../../../../../native-chat/conversation-files/native-chat-visual-file-read'
 import { readNativeChatVisualImageFile } from '../../../../../native-chat/conversation-files/native-chat-visual-image-read'
+import { readNativeChatDeliverableArtifactFile } from '../../../../../native-chat/conversation-files/native-chat-deliverable-artifact-read'
 import { defineMethod, type RpcContext } from '../../../core'
 import { requireInstalledStructuredHost } from '../creation/structured-agent-session-gate'
 import { resolveChatScratchSelectorFolder } from '../../../../files/chat-scratch-file-root'
@@ -132,6 +137,32 @@ export const STRUCTURED_AGENT_SESSION_VISUAL_METHODS = [
           windowBytes
         })
         if (last.ok || last.error !== 'not_found' || (isAbsoluteSrc && !scratchOnly)) {
+          return last
+        }
+      }
+      return last
+    }
+  }),
+  defineMethod({
+    name: 'agentSession.readDeliverableArtifact',
+    permission: 'workspace',
+    share: SHARE_BY_SESSION,
+    params: ReadDeliverableArtifactParams,
+    handler: async (params, ctx): Promise<AgentSessionReadDeliverableArtifactResult> => {
+      const folders = await visualFolders(
+        ctx,
+        params.sessionId,
+        allowsForkAncestorFallback(ctx.callerScope)
+      )
+      if (!Array.isArray(folders)) {
+        return folders
+      }
+      let last: AgentSessionReadDeliverableArtifactResult = { ok: false, error: 'not_found' }
+      for (const folder of folders) {
+        last = await readNativeChatDeliverableArtifactFile(folder, params.file, {
+          includePreview: params.includePreview
+        })
+        if (last.ok || last.error !== 'not_found') {
           return last
         }
       }

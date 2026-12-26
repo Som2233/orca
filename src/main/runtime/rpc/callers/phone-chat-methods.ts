@@ -24,6 +24,7 @@ export const PHONE_CHAT_METHODS: ReadonlySet<string> = new Set([
   'agentSession.modelCatalog',
   'agentSession.readVisual',
   'agentSession.readVisualImage',
+  'agentSession.readDeliverableArtifact',
   // Writing in a chat.
   'agentSession.send',
   'agentSession.cancel',

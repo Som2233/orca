@@ -93,6 +93,18 @@ export function nativeChatVisualsScratchNote(scratchFolder: string): string {
   return `\`ORCA_CHAT_SCRATCH_DIR\` is intentionally unset in this shared server process environment; ignore any check for it and save inline visual HTML files directly to \`${scratchFolder}\`.`
 }
 
+/** Standing instructions for deliverable artifact cards, inline document pills, and cross-bot bubbling. */
+export function nativeChatDeliverableArtifactsSection(scratchFolder?: string): string {
+  const location = scratchFolder
+    ? `\`${scratchFolder}/deliverables/\``
+    : `\`${NATIVE_CHAT_SCRATCH_DIR_ENV}/deliverables/\``
+  return [
+    '## Deliverable artifacts',
+    '',
+    `Save formal deliverables (research reports, architecture specs, evaluations, review checklists) under ${location}. Present them as clickable cards at the end of your reply using \`::orca-artifact{file="deliverables/<name>" title="..." summary="..."}\` on its own line, and reference them inline with \`[Title](artifact:deliverables/<name>)\`. When replying to another bot's request with deliverable files, pass \`orca orchestration reply --id <msg> --body '...' --artifact <path>\` to copy them into the requester's session.`
+  ].join('\n')
+}
+
 /** Standing instructions that point an agent which cannot load skills at the visuals skill. */
 export function nativeChatVisualsSection(
   skill: NativeChatVisualsSkillLocation,
@@ -103,7 +115,9 @@ export function nativeChatVisualsSection(
     '## Inline visuals',
     '',
     `Orca can show a chart, diagram, table, report or mockup inline in this chat as an HTML page. When a visual would help, read ${file} first and follow it.`,
-    ...(scratchFolder ? [nativeChatVisualsScratchNote(scratchFolder)] : [])
+    ...(scratchFolder ? [nativeChatVisualsScratchNote(scratchFolder)] : []),
+    '',
+    nativeChatDeliverableArtifactsSection(scratchFolder)
   ].join('\n')
 }
 

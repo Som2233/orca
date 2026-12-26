@@ -103,6 +103,14 @@ export const CheckParams = lazyZodSchema(() =>
     })
 )
 
+const ReplyArtifactParam = lazyZodSchema(() =>
+  z.object({
+    path: requiredString('Missing artifact path'),
+    title: z.string().max(120).optional(),
+    summary: z.string().max(240).optional()
+  })
+)
+
 export const ReplyParams = lazyZodSchema(() =>
   z.object({
     id: requiredString('Missing --id'),
@@ -110,7 +118,8 @@ export const ReplyParams = lazyZodSchema(() =>
     from: OptionalString,
     run: OptionalString,
     // Optional check: mail from a paired server always answers there.
-    on: OptionalString
+    on: OptionalString,
+    artifacts: z.array(ReplyArtifactParam).max(10).optional()
   })
 )
 

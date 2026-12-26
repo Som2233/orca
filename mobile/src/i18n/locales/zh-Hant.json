@@ -2099,7 +2099,9 @@
       "openImage": "開啟圖片",
       "wrapLines": "自動換行",
       "disableLineWrap": "停用自動換行",
-      "codeLabel": "程式碼"
+      "codeLabel": "程式碼",
+      "deliverableOpenOnDesktop": "請於桌面版開啟以檢視交付文件",
+      "deliverableFromSource": "來自 {{source}}"
     },
     "markdownCarousel": {
       "label": "圖片輪播",

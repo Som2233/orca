@@ -20,6 +20,10 @@ import {
   formatBotItemReportHint,
   type BotItemReportFact
 } from '../../../../../shared/bots/bot-item-report-hint'
+import {
+  formatReplyArtifactManifest,
+  readPayloadDeliverableArtifacts
+} from '../../../../../shared/native-chat/artifacts/deliverable-artifact-manifest'
 
 // The fields of this host's own bot-request record that name a paired sender, in every shape it
 // has saved them.
@@ -174,6 +178,10 @@ export function formatMessageBannerWithContent(
 
   const body = msg.body ? appendField(msg.body) : undefined
   const payload = msg.payload ? appendField(msg.payload, '[Payload: ', ']') : undefined
+  const replyArtifacts = readPayloadDeliverableArtifacts(msg.payload)
+  if (replyArtifacts.length > 0) {
+    lines.push(formatReplyArtifactManifest(replyArtifacts))
+  }
 
   if (authority === 'current' && options.followUp) {
     lines.push(`[${formatReportFollowUpLine(options.followUp, options.cliCommand ?? 'orca')}]`)

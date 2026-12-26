@@ -1,7 +1,11 @@
+import { resolve } from 'node:path'
 import type { CommandHandler } from '../../dispatch/dispatch'
 import { printResult } from '../../output/command-result-output'
+import { REPEATED_FLAG_SEPARATOR } from '../../arguments/args'
 import {
   getOptionalStringFlag,
+  getOptionalStringFlagAllowingEmpty,
+  getPresentNonBlankRepeatedStringFlag,
   getPresentStringFlag,
   getRequiredStringFlag
 } from '../../arguments/flags'
@@ -24,6 +28,38 @@ export const ORCHESTRATION_INBOX_HANDLERS: Record<string, CommandHandler> = {
     const { flags, client, cwd, json } = ctx
     await requirePeerMailCarrier(ctx)
     const from = await resolveOrchestrationTerminalHandle(flags, cwd, client, 'from')
+    const artifactPaths = getPresentNonBlankRepeatedStringFlag(flags, 'artifact')
+    const artifactTitles =
+      getOptionalStringFlagAllowingEmpty(flags, 'artifact-title')?.split(REPEATED_FLAG_SEPARATOR) ??
+      []
+    const artifactSummaries =
+      getOptionalStringFlagAllowingEmpty(flags, 'artifact-summary')?.split(
+        REPEATED_FLAG_SEPARATOR
+      ) ?? []
+    if (artifactPaths.length > 10) {
+      throw new RuntimeClientError(
+        'invalid_argument',
+        'At most 10 --artifact files can be attached to a single reply.'
+      )
+    }
+    if (artifactPaths.length === 0 && (artifactTitles.length > 0 || artifactSummaries.length > 0)) {
+      throw new RuntimeClientError(
+        'invalid_argument',
+        '--artifact-title and --artifact-summary require at least one --artifact <path>.'
+      )
+    }
+    const artifacts =
+      artifactPaths.length > 0
+        ? artifactPaths.map((rawPath, index) => {
+            const title = artifactTitles[index]?.trim()
+            const summary = artifactSummaries[index]?.trim()
+            return {
+              path: resolve(cwd, rawPath),
+              ...(title ? { title } : {}),
+              ...(summary ? { summary } : {})
+            }
+          })
+        : undefined
     const result = await callOrchestrationMutation<{
       message: { id: string }
       warnings?: { message: string }[]
@@ -33,7 +69,8 @@ export const ORCHESTRATION_INBOX_HANDLERS: Record<string, CommandHandler> = {
       body: await readTextOrFileFlag(flags, cwd, 'body', true),
       run: getOptionalStringFlag(flags, 'run'),
       on: getOptionalStringFlag(flags, 'on'),
-      from
+      from,
+      ...(artifacts ? { artifacts } : {})
     })
     if (!flags.has('full')) {
       printOrchestrationResult(result, json, {

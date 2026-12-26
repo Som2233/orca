@@ -1,0 +1,270 @@
+// @vitest-environment happy-dom
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { TooltipProvider } from '@/components/ui/tooltip'
+import { NativeChatMarkdown } from '../../markdown/NativeChatMarkdown'
+import { NativeChatBotRequestCard } from '../../NativeChatBotRequestCard'
+import {
+  NativeChatVisualOwnerContext,
+  type NativeChatVisualOwner
+} from '../visuals/native-chat-visual-owner'
+import {
+  clearDeliverableArtifactCache,
+  type DeliverableArtifactDocument
+} from './native-chat-deliverable-artifact-client'
+import { NativeChatDeliverableArtifactCard } from './NativeChatDeliverableArtifactCard'
+
+const mocks = vi.hoisted(() => ({
+  callRuntimeRpc: vi.fn(),
+  callBotRpc: vi.fn(),
+  openDeliverableArtifactInRightSplit: vi.fn(),
+  revealDeliverableArtifactInFolder: vi.fn(),
+  canRevealDeliverableArtifactInFolder: vi.fn((..._args: unknown[]) => true),
+  toastSuccess: vi.fn(),
+  toastError: vi.fn(),
+  writeText: vi.fn(async () => {})
+}))
+
+vi.mock('@/runtime/rpc/calls/runtime-rpc-call', () => ({
+  callRuntimeRpc: (...args: unknown[]) => mocks.callRuntimeRpc(...args)
+}))
+
+vi.mock('@/lib/bot-hosts', () => ({
+  callBotRpc: (...args: unknown[]) => mocks.callBotRpc(...args)
+}))
+
+vi.mock('./native-chat-deliverable-artifact-open', () => ({
+  canRevealDeliverableArtifactInFolder: (...args: unknown[]) =>
+    mocks.canRevealDeliverableArtifactInFolder(...args),
+  openDeliverableArtifactInRightSplit: (...args: unknown[]) =>
+    mocks.openDeliverableArtifactInRightSplit(...args),
+  revealDeliverableArtifactInFolder: (...args: unknown[]) =>
+    mocks.revealDeliverableArtifactInFolder(...args)
+}))
+
+vi.mock('sonner', () => ({
+  toast: {
+    success: (...args: unknown[]) => mocks.toastSuccess(...args),
+    error: (...args: unknown[]) => mocks.toastError(...args),
+    info: vi.fn()
+  }
+}))
+
+vi.mock('@/lib/bot-catalog', () => ({
+  openBotHomeTab: vi.fn(),
+  useBots: () => [
+    {
+      id: 'bot-analyst',
+      name: 'Analyst Bot',
+      hostId: 'local',
+      folderWorkspaceId: 'folder-analyst',
+      chatSessionId: 'session-analyst',
+      paused: false
+    }
+  ],
+  useBotsEnabled: () => false
+}))
+
+vi.mock('@/components/sidebar/workspace-card/activity/use-worktree-activity-status', () => ({
+  useWorktreeActivityStatus: () => 'idle'
+}))
+
+const LOCAL_OWNER: NativeChatVisualOwner = {
+  target: { kind: 'local' },
+  sessionId: 'session-main-1',
+  worktreeId: 'folder:workspace-1',
+  tabId: 'tab-chat-1'
+}
+
+const SAMPLE_DOC: DeliverableArtifactDocument = {
+  file: 'deliverables/report.md',
+  name: 'report.md',
+  resolvedPath: '/tmp/chat-scratch/0123456789abcdef0123456789abcdef/deliverables/report.md',
+  sizeBytes: 12_288,
+  extension: '.md',
+  mimeKind: 'markdown',
+  previewable: true,
+  truncated: false
+}
+
+beforeEach(() => {
+  clearDeliverableArtifactCache()
+  vi.clearAllMocks()
+  mocks.canRevealDeliverableArtifactInFolder.mockReturnValue(true)
+  Object.defineProperty(navigator, 'clipboard', {
+    value: { writeText: mocks.writeText },
+    configurable: true
+  })
+})
+
+afterEach(() => {
+  cleanup()
+})
+
+describe('NativeChatDeliverableArtifactCard', () => {
+  it('opens in right split on body click, reveals in folder without bubbling, and expands inline preview with copy/open actions', async () => {
+    mocks.callRuntimeRpc.mockImplementation(
+      async (_target: unknown, _method: string, params: { includePreview?: boolean }) => ({
+        ok: true,
+        exists: true,
+        ...SAMPLE_DOC,
+        ...(params.includePreview
+          ? { previewText: '# Report Title\n\nPreview body text.', truncated: true }
+          : {})
+      })
+    )
+
+    render(
+      <TooltipProvider>
+        <NativeChatDeliverableArtifactCard
+          owner={LOCAL_OWNER}
+          file="deliverables/report.md"
+          title="Feasibility Report"
+          summary="Coupling and cost overview"
+          source="Analyst Bot"
+        />
+      </TooltipProvider>
+    )
+
+    const cardButton = await screen.findByRole('button', {
+      name: /Open Feasibility Report in right split pane/i
+    })
+    expect(screen.getByText('From Analyst Bot')).toBeTruthy()
+    expect(screen.getByText('Coupling and cost overview')).toBeTruthy()
+
+    // Reveal button must NOT bubble to card body open.
+    fireEvent.click(screen.getByRole('button', { name: /Show in folder/i }))
+    expect(mocks.revealDeliverableArtifactInFolder).toHaveBeenCalledWith(
+      LOCAL_OWNER,
+      SAMPLE_DOC.resolvedPath
+    )
+    expect(mocks.openDeliverableArtifactInRightSplit).not.toHaveBeenCalled()
+
+    // Clicking card body opens in right split pane.
+    fireEvent.click(cardButton)
+    expect(mocks.openDeliverableArtifactInRightSplit).toHaveBeenCalledTimes(1)
+
+    // Expanding quick preview loads markdown preview, truncation notice, and copy/open actions.
+    fireEvent.click(screen.getByRole('button', { name: /Quick preview/i }))
+    await waitFor(() => {
+      expect(screen.getByText(/Preview body text\./i)).toBeTruthy()
+    })
+    expect(screen.getByText(/Preview truncated at 512 KB/i)).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: /Copy full text/i }))
+    await waitFor(() => {
+      expect(mocks.writeText).toHaveBeenCalledWith('# Report Title\n\nPreview body text.')
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: /Open in right split/i }))
+    expect(mocks.openDeliverableArtifactInRightSplit).toHaveBeenCalledTimes(2)
+  })
+
+  it('renders graceful degraded state when artifact file is missing or unreadable', async () => {
+    mocks.callRuntimeRpc.mockResolvedValue({ ok: false, error: 'not_found' })
+
+    render(
+      <TooltipProvider>
+        <NativeChatDeliverableArtifactCard
+          owner={LOCAL_OWNER}
+          file="deliverables/missing.md"
+          title="Missing Report"
+        />
+      </TooltipProvider>
+    )
+
+    expect(await screen.findByText('Artifact file unavailable')).toBeTruthy()
+    expect(screen.getByText('Missing Report')).toBeTruthy()
+    expect(mocks.openDeliverableArtifactInRightSplit).not.toHaveBeenCalled()
+  })
+})
+
+describe('artifact: inline document pills and XSS rejection', () => {
+  it('renders valid artifact: links as clickable pills opening right split and degrades invalid targets to inert text', async () => {
+    mocks.callRuntimeRpc.mockResolvedValue({
+      ok: true,
+      exists: true,
+      ...SAMPLE_DOC
+    })
+
+    const content = [
+      'See [Feasibility Report](artifact:deliverables/report.md) for full details.',
+      'Unsafe links: [Traversal](artifact:../secret.md) and [Script](artifact:javascript:alert(1)).'
+    ].join('\n\n')
+
+    const { container } = render(
+      <TooltipProvider>
+        <NativeChatVisualOwnerContext.Provider value={LOCAL_OWNER}>
+          <NativeChatMarkdown content={content} visualMessageId="msg-1" variant="document" />
+        </NativeChatVisualOwnerContext.Provider>
+      </TooltipProvider>
+    )
+
+    const pill = container.querySelector('[data-orca-artifact-pill="deliverables/report.md"]')
+    expect(pill).toBeTruthy()
+    fireEvent.click(pill!)
+    await waitFor(() => {
+      expect(mocks.openDeliverableArtifactInRightSplit).toHaveBeenCalledWith(
+        LOCAL_OWNER,
+        expect.objectContaining({ resolvedPath: SAMPLE_DOC.resolvedPath })
+      )
+    })
+
+    // Invalid artifact: links must NOT become interactive pills or clickable anchors.
+    expect(container.querySelectorAll('a')).toHaveLength(0)
+    expect(container.querySelectorAll('[data-orca-artifact-pill]')).toHaveLength(1)
+    expect(screen.getByText('Traversal')).toBeTruthy()
+    expect(screen.getByText('Script')).toBeTruthy()
+  })
+})
+
+describe('NativeChatBotRequestCard bubbled artifact auto-display', () => {
+  it('displays bubbled deliverable artifact cards even while the request card is collapsed', async () => {
+    mocks.callBotRpc.mockResolvedValue({
+      outcome: 'answered',
+      answer: 'Done. See attached report.',
+      mailIds: ['msg_reply_1'],
+      chatId: 'session-analyst',
+      delivered: true,
+      artifacts: [
+        {
+          file: 'deliverables/report.md',
+          name: 'report.md',
+          title: 'Feasibility Report',
+          summary: 'Coupling and cost overview',
+          sizeBytes: 12_288,
+          sourceBotName: 'Analyst Bot'
+        }
+      ]
+    })
+    mocks.callRuntimeRpc.mockResolvedValue({
+      ok: true,
+      exists: true,
+      ...SAMPLE_DOC
+    })
+
+    const { container } = render(
+      <TooltipProvider>
+        <NativeChatVisualOwnerContext.Provider value={LOCAL_OWNER}>
+          <NativeChatBotRequestCard
+            card={{
+              toBotId: 'bot-analyst',
+              toBotName: 'Analyst Bot',
+              purpose: 'question',
+              subject: 'Run feasibility study',
+              messageId: 'msg_req_1'
+            }}
+            cardId="card-1"
+            timestamp={Date.now()}
+            fallback="Asked Analyst Bot"
+          />
+        </NativeChatVisualOwnerContext.Provider>
+      </TooltipProvider>
+    )
+
+    // Request details stay collapsed, yet the bubbled artifact card renders immediately below.
+    expect(screen.queryByText('Done. See attached report.')).toBeNull()
+    expect(await screen.findByText('Feasibility Report')).toBeTruthy()
+    expect(container.querySelector('[data-bot-request-artifacts]')).toBeTruthy()
+  })
+})

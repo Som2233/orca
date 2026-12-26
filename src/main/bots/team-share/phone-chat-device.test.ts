@@ -49,6 +49,7 @@ const ALLOWED = [
   'agentSession.queuedMessageSend',
   'agentSession.queuedMessageUpdate',
   'agentSession.queuedMessagesResume',
+  'agentSession.readDeliverableArtifact',
   'agentSession.readVisual',
   'agentSession.readVisualImage',
   'agentSession.respondToApproval',

@@ -45,7 +45,7 @@ import {
 import { isBoldOnlyParagraph } from './native-chat-bold-paragraph'
 import { useNativeChatInsightQuotes, withInsightCallouts } from './native-chat-insight-callout'
 import { remarkNativeChatListItemNumbers } from './native-chat-markdown-list-item-numbers'
-import { createNativeChatItemLinkExtension } from './native-chat-markdown-item-links'
+import { createNativeChatArtifactAndItemLinkExtension } from './native-chat-markdown-artifact-links'
 import { NativeChatLinkPeek } from '../links/previews/NativeChatLinkPeek'
 import {
   createNativeChatMentionExtension,
@@ -121,8 +121,8 @@ function withFileDestinations(
         slackPeople
       )
     : null
-  // Mentions draw their spans over a visual's, as the merge below already lets them.
-  const items = createNativeChatItemLinkExtension(
+  // Mentions draw their spans over a visual's; artifact and item links layer cleanly on top.
+  const items = createNativeChatArtifactAndItemLinkExtension(
     mentions?.components.span ?? visualExtension?.components.span
   )
   return {

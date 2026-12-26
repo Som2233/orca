@@ -1,4 +1,9 @@
 import { describe, expect, it } from 'vitest'
+import {
+  mobileMarkdownArtifactPlaceholderIndex,
+  protectMobileMarkdownVisualLines
+} from './blocks/mobile-markdown-visual-lines'
+import { routeMarkdownHref } from './links/markdown-href-routing'
 import { normalizeMobileMarkdownPreviewHtml } from './parsing/mobile-markdown-preview-html'
 
 describe('normalizeMobileMarkdownPreviewHtml', () => {
@@ -123,5 +128,42 @@ describe('normalizeMobileMarkdownPreviewHtml', () => {
     expect(normalizeMobileMarkdownPreviewHtml(`${'<p>x'.repeat(4096)}</p>`)).toBe(
       `${'x'.repeat(4095)}\nx`
     )
+  })
+})
+
+describe('mobile deliverable artifact compatibility', () => {
+  it('extracts ::orca-artifact lines into placeholders and keeps fenced code intact', () => {
+    const raw = [
+      'Done.',
+      '::orca-artifact{file="deliverables/report.md" title="Feasibility Report" source="Analyst Bot"}',
+      '```text',
+      '::orca-artifact{file="deliverables/literal.md" title="Code Example"}',
+      '```'
+    ].join('\n')
+
+    const protectedLines = protectMobileMarkdownVisualLines(raw, false)
+    expect(protectedLines.artifacts).toEqual([
+      {
+        file: 'deliverables/report.md',
+        title: 'Feasibility Report',
+        summary: null,
+        source: 'Analyst Bot'
+      }
+    ])
+    expect(protectedLines.text).not.toContain('title="Feasibility Report"')
+    expect(protectedLines.text).toContain('::orca-artifact{file="deliverables/literal.md"')
+    const placeholderLine = protectedLines.text
+      .split('\n')
+      .find((line) => mobileMarkdownArtifactPlaceholderIndex(line, 1) === 0)
+    expect(placeholderLine).toBeTruthy()
+  })
+
+  it('routes valid artifact: hrefs safely and rejects unsafe targets', () => {
+    expect(routeMarkdownHref('artifact:deliverables/report.md')).toEqual({
+      kind: 'artifact',
+      file: 'deliverables/report.md'
+    })
+    expect(routeMarkdownHref('artifact:../secret.md')).toEqual({ kind: 'none' })
+    expect(routeMarkdownHref('artifact:CON.md')).toEqual({ kind: 'none' })
   })
 })

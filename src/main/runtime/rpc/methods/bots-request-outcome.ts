@@ -2,6 +2,8 @@
 import { BotRequestOutcomeParams } from '../../../../shared/rpc-contract/bots-look-around-params'
 import type { BotRequestCardReading } from '../../../../shared/bots/bot-request-card'
 import { parseOrcaSessionAddress } from '../../../../shared/agent-session/identity/orca-session-address'
+import { readPayloadDeliverableArtifacts } from '../../../../shared/native-chat/artifacts/deliverable-artifact-manifest'
+import type { DeliverableArtifactMetadata } from '../../../../shared/native-chat/artifacts/deliverable-artifact-types'
 import { defineMethod, InvalidArgumentError } from '../core'
 import { isBotAnswerTo } from './orchestration/messaging/bot-request-outcome'
 import { readClientAskOutcome } from './orchestration/messaging/client-ask-card'
@@ -33,7 +35,15 @@ export const BOT_REQUEST_OUTCOME_METHOD = defineMethod({
     }
     const replies = db.getThreadMessagesFor(request.thread_id ?? request.id, request.from_handle)
     // The newest answer: an acceptance first, then the result, which the card shows once it lands.
-    const answer = replies.findLast((reply) => isBotAnswerTo(reply.payload, messageId))
+    const answerReplies = replies.filter((reply) => isBotAnswerTo(reply.payload, messageId))
+    const answer = answerReplies.at(-1)
+    const artifactsByFile = new Map<string, DeliverableArtifactMetadata>()
+    for (const reply of answerReplies) {
+      for (const artifact of readPayloadDeliverableArtifacts(reply.payload)) {
+        artifactsByFile.set(artifact.file, artifact)
+      }
+    }
+    const artifacts = [...artifactsByFile.values()]
     return {
       outcome,
       answer: answer?.body ?? null,
@@ -42,7 +52,8 @@ export const BOT_REQUEST_OUTCOME_METHOD = defineMethod({
       mailIds: botRequest.from_bot_id ? replies.map((reply) => reply.id) : [],
       // A request is mailed to the chat it runs in: the bot's Chat, a named one, or one made for it.
       chatId: parseOrcaSessionAddress(request.to_handle),
-      delivered: true
+      delivered: true,
+      ...(artifacts.length > 0 ? { artifacts } : {})
     }
   }
 })

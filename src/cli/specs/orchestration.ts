@@ -9,7 +9,18 @@ import { CANCELLED_TASK_RESULT } from '../../shared/orchestration/orchestration-
 import { ORCHESTRATION_GATE_COMMAND_SPECS } from './orchestration-gate-specs'
 import { ORCHESTRATION_WORKER_COMMAND_SPECS } from './orchestration-worker-specs'
 
-const REPLY_FLAGS = ['id', 'body', 'body-file', 'run', 'from', 'on', 'retry-request']
+const REPLY_FLAGS = [
+  'id',
+  'body',
+  'body-file',
+  'run',
+  'from',
+  'on',
+  'retry-request',
+  'artifact',
+  'artifact-title',
+  'artifact-summary'
+]
 
 export const ORCHESTRATION_COMMAND_SPECS: CommandSpec[] = [
   {
@@ -112,13 +123,15 @@ export const ORCHESTRATION_COMMAND_SPECS: CommandSpec[] = [
     summary: 'Reply to a message',
     rootHelp: { section: 'Orchestration', order: -1 },
     usage:
-      'orca orchestration reply --id <msg_id> (--body <text> | --body-file <path|->) [--run <run_id>] [--from <handle>] [--retry-request <id>] [--json]',
+      'orca orchestration reply --id <msg_id> (--body <text> | --body-file <path|->) [--artifact <path>]... [--artifact-title <text>]... [--artifact-summary <text>]... [--run <run_id>] [--from <handle>] [--retry-request <id>] [--json]',
     // --on is accepted only to refuse it with the fix; a reply finds its server by itself.
     allowedFlags: [...GLOBAL_FLAGS, ...REPLY_FLAGS],
+    repeatableFlags: ['artifact', 'artifact-title', 'artifact-summary'],
     identityFlagRoles: { from: 'caller' },
     notes: [
       AGENT_MAIL_QUOTING_RULE,
-      'A reply to mail from an agent on another server goes back to that server by itself; no flag is needed.'
+      'A reply to mail from an agent on another server goes back to that server by itself; no flag is needed.',
+      'Pass --artifact <path> (repeatable, up to 10) to copy deliverable files into the requester session deliverables/ folder; pair optional --artifact-title and --artifact-summary by index.'
     ]
   },
   {

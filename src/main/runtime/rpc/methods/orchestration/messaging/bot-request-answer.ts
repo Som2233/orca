@@ -12,22 +12,29 @@ import { OrchestrationError } from '../../../../orchestration/orchestration-erro
 import { loadBotSubsystems } from '../../../../construction/bot-subsystems-slot'
 import { awaitsAnswer } from '../../../../../bots/requests/bot-request-policy'
 import { passedOnRequestIds } from '../../../../orchestration/mailbox/questions/question-reconcile'
+import type { DeliverableArtifactMetadata } from '../../../../../../shared/native-chat/artifacts/deliverable-artifact-types'
 import { readBotTurn } from './bot-recipient'
 import { botRequestRecord } from './bot-request-record'
 
 export const BOT_ANSWER_CORRECTION = 'This answer supersedes the earlier notice about this request.'
 
-/** The payload a reply to a request carries: what the sender does with the answer. */
+/** The payload a reply to a request carries: what the sender does with the answer, plus any staged artifacts. */
 export function botAnswerPayload(
   db: OrchestrationDb,
   original: MessageRow,
   shownInRoom = false,
-  mailbox?: { to: string; runId?: string }
+  mailbox?: { to: string; runId?: string },
+  artifacts: readonly DeliverableArtifactMetadata[] = []
 ): string | undefined {
   const answer = botAnswerOf(db, original, shownInRoom, mailbox).botAnswer
-  return answer
-    ? JSON.stringify({ requestId: answer.requestId, botAnswer: answer.view })
-    : undefined
+  if (!answer) {
+    return artifacts.length > 0 ? JSON.stringify({ artifacts }) : undefined
+  }
+  return JSON.stringify({
+    requestId: answer.requestId,
+    botAnswer: answer.view,
+    ...(artifacts.length > 0 ? { artifacts } : {})
+  })
 }
 
 /** The answer a reply to a request is, recorded once; empty for a reply to other mail. */

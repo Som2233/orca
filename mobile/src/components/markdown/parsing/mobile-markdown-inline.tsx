@@ -2,6 +2,10 @@ import type { PhrasingContent } from 'mdast'
 import { Fragment, type ReactNode } from 'react'
 import type { TextProps } from 'react-native'
 import { botItemReferenceNumber } from '../../../../../src/shared/bots/bot-item-references'
+import {
+  isDeliverableArtifactHref,
+  parseDeliverableArtifactHref
+} from '../../../../../src/shared/native-chat/artifacts/native-chat-deliverable-artifact-directive'
 import { openExternalLink } from '../../../platform/external-links/external-link'
 import {
   detectFilePathSegments,
@@ -241,6 +245,17 @@ function renderPhrasing(
     }
     case 'link': {
       const only = node.children.length === 1 ? node.children[0] : undefined
+      if (isDeliverableArtifactHref(node.url)) {
+        const label = inlineLabel(node)
+        const safeFile = parseDeliverableArtifactHref(node.url)
+        return safeFile ? (
+          <MarkdownText key={key} style={[outer, ctx.styles.inlineCode, ctx.tone.inlineCode]}>
+            {label}
+          </MarkdownText>
+        ) : (
+          <Fragment key={key}>{label}</Fragment>
+        )
+      }
       // `item:<n>` where nothing opens items stays words, as desktop draws it.
       const inert = !ctx.onOpenItem && botItemReferenceNumber(node.url) !== null
       if (only?.type === 'inlineCode') {

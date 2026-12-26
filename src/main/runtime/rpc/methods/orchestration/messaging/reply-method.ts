@@ -6,6 +6,7 @@ import type { OrcaRuntimeService } from '../../../../orca-runtime'
 import { resolveBareOrchestrationRecipient } from './recipient-routing'
 import { isOrcaSessionId } from '../../../../../../shared/agent-session/identity/orca-session-address'
 import { ORCA_SESSION_ADDRESS_PREFIX } from '../../../../../../shared/agent-session/identity/orca-session-address-prefix'
+import { stageReplyArtifactsForRecipient } from './reply-artifacts'
 import { answerSenderRelayReport } from '../../../../orchestration/mailbox/senders/answer-sender-relay-report'
 import { defineOrchestrationMethod } from '../access/orchestration-method-access'
 import { deliverQuestionAnswer } from '../../../../orchestration/mailbox/questions/question-answer-delivery'
@@ -208,6 +209,14 @@ export const ORCHESTRATION_REPLY_METHOD = defineOrchestrationMethod({
     )?.id
     // Read before the reply is stored, so a reply to one's own mail never counts as newer mail.
     const supersededWarning = supersededReplyWarning(db, original)
+    const stagedArtifacts = await stageReplyArtifactsForRecipient({
+      runtime,
+      db,
+      original,
+      recipient,
+      orchestrationCaller,
+      artifacts: params.artifacts
+    })
     // The answer's record and its mail commit together, so a crash between them can't keep one alone.
     const reply = runLifecycleWriteTransaction(db.db, 'reply_with_answer', () => {
       refuseLegacyAttachedRecipient(runtime, db, recipient.to, 'No reply was sent.')
@@ -222,7 +231,7 @@ export const ORCHESTRATION_REPLY_METHOD = defineOrchestrationMethod({
         replyTo: original.id,
         runId: recipient.runId,
         // Refuses a group room's second answer, before the original is marked read.
-        payload: botAnswerPayload(db, original, answerTurn !== null, recipient)
+        payload: botAnswerPayload(db, original, answerTurn !== null, recipient, stagedArtifacts)
       })
       db.markAsRead([original.id], { kind: 'reply' })
       return stored

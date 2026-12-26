@@ -6,8 +6,16 @@ import {
   NATIVE_CHAT_VISUAL_DIRECTIVE_MARKER,
   isNativeChatVisualFileName
 } from '../../../../../../shared/native-chat/visuals/native-chat-visual-directive'
+import {
+  NATIVE_CHAT_ARTIFACT_DIRECTIVE_MARKER,
+  NATIVE_CHAT_ARTIFACT_SOURCE_MAX_LENGTH,
+  NATIVE_CHAT_ARTIFACT_SUMMARY_MAX_LENGTH,
+  NATIVE_CHAT_ARTIFACT_TITLE_MAX_LENGTH
+} from '../../../../../../shared/native-chat/artifacts/deliverable-artifact-types'
+import { isSafeDeliverableArtifactPath } from '../../../../../../shared/native-chat/artifacts/native-chat-deliverable-artifact-directive'
 import { WEBHOOK_HOOK_ID_PATTERN } from '../../../../../../shared/connector-webhook-contract'
 import { NativeChatInlineVisual } from './NativeChatInlineVisual'
+import { NativeChatDeliverableArtifactCard } from '../artifacts/NativeChatDeliverableArtifactCard'
 import { NativeChatWebhookCard } from '../../NativeChatWebhookCard'
 import type { NativeChatVisualOwner } from './native-chat-visual-owner'
 import { useNativeChatVisualOwner } from './native-chat-visual-owner'
@@ -23,12 +31,23 @@ function placeholderAttributes(props: DivProps): {
   file: unknown
   title: unknown
   hook: unknown
+  artifactFile: unknown
+  artifactTitle: unknown
+  artifactSummary: unknown
+  artifactSource: unknown
 } {
   return {
     nonce: 'data-orca-visual' in props ? props['data-orca-visual'] : undefined,
     file: 'data-orca-visual-file' in props ? props['data-orca-visual-file'] : undefined,
     title: 'data-orca-visual-title' in props ? props['data-orca-visual-title'] : undefined,
-    hook: 'data-orca-visual-hook' in props ? props['data-orca-visual-hook'] : undefined
+    hook: 'data-orca-visual-hook' in props ? props['data-orca-visual-hook'] : undefined,
+    artifactFile: 'data-orca-artifact-file' in props ? props['data-orca-artifact-file'] : undefined,
+    artifactTitle:
+      'data-orca-artifact-title' in props ? props['data-orca-artifact-title'] : undefined,
+    artifactSummary:
+      'data-orca-artifact-summary' in props ? props['data-orca-artifact-summary'] : undefined,
+    artifactSource:
+      'data-orca-artifact-source' in props ? props['data-orca-artifact-source'] : undefined
   }
 }
 
@@ -43,7 +62,16 @@ function createVisualExtension(
   nonce: string
 ): CommentMarkdownExtension {
   function VisualPlaceholder({ node: _node, ...props }: DivProps): React.JSX.Element {
-    const { nonce: placeholderNonce, file, title, hook } = placeholderAttributes(props)
+    const {
+      nonce: placeholderNonce,
+      file,
+      title,
+      hook,
+      artifactFile,
+      artifactTitle,
+      artifactSummary,
+      artifactSource
+    } = placeholderAttributes(props)
     // Only the parser's own placeholders carry this message's nonce; the fields are re-checked anyway.
     if (
       placeholderNonce === nonce &&
@@ -51,6 +79,38 @@ function createVisualExtension(
       WEBHOOK_HOOK_ID_PATTERN.test(hook)
     ) {
       return <NativeChatWebhookCard owner={owner} hookId={hook} />
+    }
+    if (
+      placeholderNonce === nonce &&
+      typeof artifactFile === 'string' &&
+      isSafeDeliverableArtifactPath(artifactFile) &&
+      (artifactTitle === undefined ||
+        (typeof artifactTitle === 'string' &&
+          artifactTitle.length <= NATIVE_CHAT_ARTIFACT_TITLE_MAX_LENGTH)) &&
+      (artifactSummary === undefined ||
+        (typeof artifactSummary === 'string' &&
+          artifactSummary.length <= NATIVE_CHAT_ARTIFACT_SUMMARY_MAX_LENGTH)) &&
+      (artifactSource === undefined ||
+        (typeof artifactSource === 'string' &&
+          artifactSource.length <= NATIVE_CHAT_ARTIFACT_SOURCE_MAX_LENGTH))
+    ) {
+      return (
+        <NativeChatDeliverableArtifactCard
+          owner={owner}
+          file={artifactFile}
+          title={
+            typeof artifactTitle === 'string' && artifactTitle.length > 0 ? artifactTitle : null
+          }
+          summary={
+            typeof artifactSummary === 'string' && artifactSummary.length > 0
+              ? artifactSummary
+              : null
+          }
+          source={
+            typeof artifactSource === 'string' && artifactSource.length > 0 ? artifactSource : null
+          }
+        />
+      )
     }
     if (
       placeholderNonce !== nonce ||
@@ -71,7 +131,10 @@ function createVisualExtension(
   }
   return {
     remarkPlugins: nativeChatVisualRemarkPlugins(nonce),
-    extraFlowSyntaxMarkers: [NATIVE_CHAT_VISUAL_DIRECTIVE_MARKER],
+    extraFlowSyntaxMarkers: [
+      NATIVE_CHAT_VISUAL_DIRECTIVE_MARKER,
+      NATIVE_CHAT_ARTIFACT_DIRECTIVE_MARKER
+    ],
     sanitizeAttributes: { div: [...NATIVE_CHAT_VISUAL_PLACEHOLDER_PROPERTIES] },
     components: { div: VisualPlaceholder }
   }

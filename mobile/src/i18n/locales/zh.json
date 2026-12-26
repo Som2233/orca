@@ -2049,7 +2049,9 @@
       "openImage": "打开图片",
       "wrapLines": "自动换行",
       "disableLineWrap": "关闭自动换行",
-      "codeLabel": "代码"
+      "codeLabel": "代码",
+      "deliverableOpenOnDesktop": "请在桌面端打开以查看交付文档",
+      "deliverableFromSource": "来自 {{source}}"
     },
     "markdownCarousel": {
       "label": "图集",

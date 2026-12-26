@@ -1091,6 +1091,7 @@ import {
   AttachmentUploadStartParams
 } from './structured-agent-session/agent-session-attachment-params'
 import { CurrentRequestsParams } from './structured-agent-session/agent-session-current-requests-params'
+import { ReadDeliverableArtifactParams } from './structured-agent-session/agent-session-deliverable-artifact-params'
 import {
   ReadVisualImageParams,
   ReadVisualParams
@@ -1447,6 +1448,7 @@ export const RPC_PARAMS_BY_METHOD = {
   'agentSession.queuedMessageUpdate': QueuedMessageUpdateParams,
   'agentSession.queuedMessagesResume': QueuedMessagesResumeParams,
   'agentSession.queuedMessagesSendAll': QueuedMessagesSendAllParams,
+  'agentSession.readDeliverableArtifact': ReadDeliverableArtifactParams,
   'agentSession.readVisual': ReadVisualParams,
   'agentSession.readVisualImage': ReadVisualImageParams,
   'agentSession.regenerateName': OptionsParams,

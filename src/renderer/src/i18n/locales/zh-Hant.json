@@ -25675,6 +25675,36 @@
       },
       "groupMember": {
         "sendInRoom": "請在群組聊天中傳送訊息。"
+      },
+      "deliverableArtifact": {
+        "unavailable": "交付文件檔案無法使用",
+        "revealUnsupported": "「在資料夾中顯示」僅於本機桌面版可用。",
+        "pdfDesktopOnly": "在外部應用程式中開啟 PDF 檔案僅於桌面版可用。",
+        "openedInDefaultApp": "已在預設應用程式中開啟 {{name}}。",
+        "openExternalFailed": "無法在預設應用程式中開啟 {{name}}。",
+        "kind": {
+          "markdown": "Markdown 文件",
+          "text": "純文字",
+          "html": "HTML 網頁",
+          "pdf": "PDF 文件",
+          "json": "JSON 資料",
+          "csv": "CSV 表格",
+          "yaml": "YAML 設定",
+          "image": "圖片"
+        },
+        "fromSource": "來自 {{source}}",
+        "loading": "正在載入交付文件",
+        "showInFolder": "在資料夾中顯示",
+        "collapsePreview": "收合預覽",
+        "expandPreview": "快速預覽",
+        "copied": "已複製全文到剪貼簿",
+        "copyFailed": "無法複製文字",
+        "openCardAria": "在右側分割窗格中開啟 {{title}}",
+        "loadingPreview": "正在載入預覽…",
+        "previewTruncated": "預覽已於 512 KB 處截斷。請在右側分割窗格中開啟以閱讀完整文件。",
+        "copyFullText": "複製全文",
+        "openInRightSplit": "在右側分割窗格開啟",
+        "previewUnavailable": "內嵌預覽無法使用。"
       }
     },
     "tab": {

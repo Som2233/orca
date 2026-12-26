@@ -16,31 +16,61 @@ import {
   NATIVE_CHAT_VISUAL_MAX_PER_MESSAGE,
   parseNativeChatVisualDirectiveLine
 } from '../../../../../../shared/native-chat/visuals/native-chat-visual-directive'
+import {
+  NATIVE_CHAT_ARTIFACT_DIRECTIVE_MAX_LINE_LENGTH,
+  NATIVE_CHAT_ARTIFACT_MAX_PER_MESSAGE
+} from '../../../../../../shared/native-chat/artifacts/deliverable-artifact-types'
+import { parseNativeChatDeliverableArtifactDirectiveLine } from '../../../../../../shared/native-chat/artifacts/native-chat-deliverable-artifact-directive'
 import { nativeChatBotDirectiveCardOf } from '../../../../../../shared/native-chat/bot-cards/native-chat-bot-card-kind'
 
 const TOKEN_TYPE = 'nativeChatVisual'
 const COLON = 58
 const HORIZONTAL_TAB = -2
 const VIRTUAL_SPACE = -1
+const MAX_TOKEN_LINE_LENGTH = Math.max(
+  NATIVE_CHAT_VISUAL_DIRECTIVE_MAX_LINE_LENGTH,
+  NATIVE_CHAT_ARTIFACT_DIRECTIVE_MAX_LINE_LENGTH
+)
 
 // Hast properties the placeholder carries through sanitize to the React component.
 const NONCE_PROPERTY = 'dataOrcaVisual'
 const FILE_PROPERTY = 'dataOrcaVisualFile'
 const TITLE_PROPERTY = 'dataOrcaVisualTitle'
 const HOOK_PROPERTY = 'dataOrcaVisualHook'
+const ARTIFACT_FILE_PROPERTY = 'dataOrcaArtifactFile'
+const ARTIFACT_TITLE_PROPERTY = 'dataOrcaArtifactTitle'
+const ARTIFACT_SUMMARY_PROPERTY = 'dataOrcaArtifactSummary'
+const ARTIFACT_SOURCE_PROPERTY = 'dataOrcaArtifactSource'
 export const NATIVE_CHAT_VISUAL_PLACEHOLDER_PROPERTIES = [
   NONCE_PROPERTY,
   FILE_PROPERTY,
   TITLE_PROPERTY,
-  HOOK_PROPERTY
+  HOOK_PROPERTY,
+  ARTIFACT_FILE_PROPERTY,
+  ARTIFACT_TITLE_PROPERTY,
+  ARTIFACT_SUMMARY_PROPERTY,
+  ARTIFACT_SOURCE_PROPERTY
 ] as const
 
-function parseDirectiveLine(
-  line: string
-): { file: string; title: string | null; hookId: null } | { hookId: string } | null {
+type ParsedDirective =
+  | { kind: 'visual'; file: string; title: string | null }
+  | { kind: 'webhook'; hookId: string }
+  | {
+      kind: 'artifact'
+      file: string
+      title: string | null
+      summary: string | null
+      source: string | null
+    }
+
+function parseDirectiveLine(line: string): ParsedDirective | null {
   const visual = parseNativeChatVisualDirectiveLine(line)
   if (visual) {
-    return { ...visual, hookId: null }
+    return { kind: 'visual', ...visual }
+  }
+  const artifact = parseNativeChatDeliverableArtifactDirectiveLine(line)
+  if (artifact) {
+    return { kind: 'artifact', ...artifact }
   }
   const card = nativeChatBotDirectiveCardOf(line)
   if (!card) {
@@ -48,14 +78,17 @@ function parseDirectiveLine(
   }
   switch (card.kind) {
     case 'webhook':
-      return { hookId: card.value.hookId }
+      return { kind: 'webhook', hookId: card.value.hookId }
   }
 }
 
 export type NativeChatVisualNode = Node & {
   type: 'nativeChatVisual'
+  directiveKind: 'visual' | 'webhook' | 'artifact'
   file: string
   title: string | null
+  summary: string | null
+  artifactSource: string | null
   /** Set for a webhook card line, whose file and title stay empty. */
   hookId: string | null
   /** The line as written, for a directive shown as text instead. */
@@ -85,7 +118,7 @@ function tokenizeVisualLine(this: TokenizeContext, effects: Effects, ok: State, 
       effects.exit(TOKEN_TYPE)
       return parseDirectiveLine(line) ? ok(code) : nok(code)
     }
-    if (line.length >= NATIVE_CHAT_VISUAL_DIRECTIVE_MAX_LINE_LENGTH) {
+    if (line.length >= MAX_TOKEN_LINE_LENGTH) {
       return nok(code)
     }
     if (code !== VIRTUAL_SPACE) {
@@ -108,7 +141,16 @@ const visualFromMarkdown: FromMarkdownExtension = {
   enter: {
     [TOKEN_TYPE](token) {
       this.enter(
-        { type: 'nativeChatVisual', file: '', title: null, hookId: null, source: '' },
+        {
+          type: 'nativeChatVisual',
+          directiveKind: 'visual',
+          file: '',
+          title: null,
+          summary: null,
+          artifactSource: null,
+          hookId: null,
+          source: ''
+        },
         token
       )
     }
@@ -119,9 +161,15 @@ const visualFromMarkdown: FromMarkdownExtension = {
       const source = this.sliceSerialize(token)
       const directive = parseDirectiveLine(source)
       if (node?.type === 'nativeChatVisual' && directive) {
-        if (directive.hookId === null) {
+        node.directiveKind = directive.kind
+        if (directive.kind === 'visual') {
           node.file = directive.file
           node.title = directive.title
+        } else if (directive.kind === 'artifact') {
+          node.file = directive.file
+          node.title = directive.title
+          node.summary = directive.summary
+          node.artifactSource = directive.source
         } else {
           node.hookId = directive.hookId
         }
@@ -142,19 +190,39 @@ function hasChildren(node: RootContent): node is RootContent & ChildList {
   return 'children' in node && Array.isArray(node.children)
 }
 
-/** Mount only standalone top-level directives within the per-message cap; render nested/excess directives as authored text. */
+/** Mount only standalone top-level directives within per-message caps; drop excess artifacts safely and render nested/excess visuals as text. */
 function placeVisuals(
   parent: ChildList,
   isRoot: boolean,
   nonce: string,
-  mounted: { count: number }
+  mounted: { visuals: number; artifacts: number }
 ): void {
-  parent.children = parent.children.map((child) => {
+  parent.children = parent.children.flatMap((child): RootContent[] => {
     if (child.type === 'nativeChatVisual') {
-      if (!isRoot || mounted.count >= NATIVE_CHAT_VISUAL_MAX_PER_MESSAGE) {
-        return literalParagraph(child)
+      if (child.directiveKind === 'artifact') {
+        if (!isRoot) {
+          return [literalParagraph(child)]
+        }
+        if (mounted.artifacts >= NATIVE_CHAT_ARTIFACT_MAX_PER_MESSAGE) {
+          return []
+        }
+        mounted.artifacts += 1
+        child.data = {
+          hName: 'div',
+          hProperties: {
+            [NONCE_PROPERTY]: nonce,
+            [ARTIFACT_FILE_PROPERTY]: child.file,
+            ...(child.title ? { [ARTIFACT_TITLE_PROPERTY]: child.title } : {}),
+            ...(child.summary ? { [ARTIFACT_SUMMARY_PROPERTY]: child.summary } : {}),
+            ...(child.artifactSource ? { [ARTIFACT_SOURCE_PROPERTY]: child.artifactSource } : {})
+          }
+        }
+        return [child]
       }
-      mounted.count += 1
+      if (!isRoot || mounted.visuals >= NATIVE_CHAT_VISUAL_MAX_PER_MESSAGE) {
+        return [literalParagraph(child)]
+      }
+      mounted.visuals += 1
       child.data = {
         hName: 'div',
         hProperties: {
@@ -167,12 +235,12 @@ function placeVisuals(
               })
         }
       }
-      return child
+      return [child]
     }
     if (hasChildren(child)) {
       placeVisuals(child, false, nonce, mounted)
     }
-    return child
+    return [child]
   })
 }
 
@@ -181,7 +249,7 @@ export function remarkNativeChatVisuals(this: Processor, nonce: string): (tree: 
   const data = this.data()
   data.micromarkExtensions = [...(data.micromarkExtensions ?? []), visualMicromarkExtension]
   data.fromMarkdownExtensions = [...(data.fromMarkdownExtensions ?? []), visualFromMarkdown]
-  return (tree) => placeVisuals(tree, true, nonce, { count: 0 })
+  return (tree) => placeVisuals(tree, true, nonce, { visuals: 0, artifacts: 0 })
 }
 
 export function nativeChatVisualRemarkPlugins(nonce: string): PluggableList {

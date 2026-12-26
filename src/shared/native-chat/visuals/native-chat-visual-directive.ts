@@ -3,13 +3,19 @@
 // (no quote/backslash/control characters). file is required; title optional; reject duplicate keys, ignore unknown keys for newer agents.
 
 import { WEBHOOK_HOOK_ID_PATTERN } from '../../connector-webhook-id-pattern'
+import {
+  NATIVE_CHAT_ARTIFACT_DIRECTIVE_MARKER,
+  NATIVE_CHAT_ARTIFACT_DIRECTIVE_MAX_LINE_LENGTH
+} from '../artifacts/deliverable-artifact-types'
+import { parseNativeChatDeliverableArtifactDirectiveLine } from '../artifacts/native-chat-deliverable-artifact-directive'
 
 export const NATIVE_CHAT_VISUAL_DIRECTIVE_MARKER = '::orca-visual{'
 // ::orca-webhook{hook="wh_…"}: the webhook card. Only the hook id is in the line; the card reads the rest from the host.
 export const NATIVE_CHAT_WEBHOOK_DIRECTIVE_MARKER = '::orca-webhook{'
 const DIRECTIVE_MARKERS = [
   NATIVE_CHAT_VISUAL_DIRECTIVE_MARKER,
-  NATIVE_CHAT_WEBHOOK_DIRECTIVE_MARKER
+  NATIVE_CHAT_WEBHOOK_DIRECTIVE_MARKER,
+  NATIVE_CHAT_ARTIFACT_DIRECTIVE_MARKER
 ]
 
 /** Longest line the grammar considers. Bounds parsing and the streaming-tail check. */
@@ -141,21 +147,26 @@ export function parseNativeChatWebhookDirectiveLine(
   return hookId !== undefined && WEBHOOK_HOOK_ID_PATTERN.test(hookId) ? { hookId } : null
 }
 
-/** Whether a whole line is a visual or webhook directive. */
+/** Whether a whole line is a visual, webhook, or deliverable artifact directive. */
 export function isNativeChatDirectiveLine(line: string): boolean {
   if (!line.startsWith('::', leadingSpaceCount(line))) {
     return false
   }
   return (
     parseNativeChatVisualDirectiveLine(line) !== null ||
-    parseNativeChatWebhookDirectiveLine(line) !== null
+    parseNativeChatWebhookDirectiveLine(line) !== null ||
+    parseNativeChatDeliverableArtifactDirectiveLine(line) !== null
   )
 }
 
 /** Hold possible directive tails only while streaming to avoid raw-syntax flashes; even complete-looking tails can grow. Finished replies show them. */
 export function isPendingNativeChatVisualDirectiveTail(lastLine: string): boolean {
   const line = stripLineEnding(lastLine)
-  if (line.length === 0 || line.length > NATIVE_CHAT_VISUAL_DIRECTIVE_MAX_LINE_LENGTH) {
+  const maxLineLength = Math.max(
+    NATIVE_CHAT_VISUAL_DIRECTIVE_MAX_LINE_LENGTH,
+    NATIVE_CHAT_ARTIFACT_DIRECTIVE_MAX_LINE_LENGTH
+  )
+  if (line.length === 0 || line.length > maxLineLength) {
     return false
   }
   const indent = leadingSpaceCount(line)
@@ -163,11 +174,18 @@ export function isPendingNativeChatVisualDirectiveTail(lastLine: string): boolea
     return false
   }
   const rest = line.slice(indent)
-  return DIRECTIVE_MARKERS.some((marker) =>
-    rest.length <= marker.length
+  return DIRECTIVE_MARKERS.some((marker) => {
+    const markerLimit =
+      marker === NATIVE_CHAT_ARTIFACT_DIRECTIVE_MARKER
+        ? NATIVE_CHAT_ARTIFACT_DIRECTIVE_MAX_LINE_LENGTH
+        : NATIVE_CHAT_VISUAL_DIRECTIVE_MAX_LINE_LENGTH
+    if (line.length > markerLimit) {
+      return false
+    }
+    return rest.length <= marker.length
       ? marker.startsWith(rest)
       : rest.startsWith(marker) && !/[\r\n]/.test(rest)
-  )
+  })
 }
 
 /** Drops a pending directive tail (see above) from streaming reply text. */

@@ -1,4 +1,8 @@
 import { botItemReferenceNumber } from '../../../../../src/shared/bots/bot-item-references'
+import {
+  isDeliverableArtifactHref,
+  parseDeliverableArtifactHref
+} from '../../../../../src/shared/native-chat/artifacts/native-chat-deliverable-artifact-directive'
 import { formatFileLinkLocation } from '../../../../../src/shared/file-links/file-link-location'
 import { routeNativeChatHref } from '../../../../../src/shared/native-chat/file-access/native-chat-href-routing'
 import { parseTerminalFileUriDestination } from '../../../../../src/shared/terminal/links/terminal-file-uri-link'
@@ -7,6 +11,7 @@ export type MarkdownHrefRoute =
   | { kind: 'web'; url: string }
   | { kind: 'file'; pathText: string }
   | { kind: 'item'; number: number }
+  | { kind: 'artifact'; file: string }
   | { kind: 'none' }
 
 function preserveFileUriHref(href: string): string | null {
@@ -33,6 +38,10 @@ export function routeMarkdownHref(href: string): MarkdownHrefRoute {
   const number = botItemReferenceNumber(href)
   if (number !== null) {
     return { kind: 'item', number }
+  }
+  if (isDeliverableArtifactHref(href)) {
+    const file = parseDeliverableArtifactHref(href)
+    return file ? { kind: 'artifact', file } : { kind: 'none' }
   }
   // Keep local file: URIs intact so splitFilePathLineSuffix distinguishes encoded colons from :line.
   const fileUri = preserveFileUriHref(href)

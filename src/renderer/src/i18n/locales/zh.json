@@ -24441,6 +24441,36 @@
         "phaseTitle": "阶段 {{index}}",
         "phasePosition": "阶段 {{position}}/{{phases}}",
         "notListed": "另有 {{count}} 个未列出"
+      },
+      "deliverableArtifact": {
+        "unavailable": "交付文档文件不可用",
+        "revealUnsupported": "“在文件夹中显示”仅在本地桌面端可用。",
+        "pdfDesktopOnly": "在外部应用中打开 PDF 文件仅在桌面端可用。",
+        "openedInDefaultApp": "已在默认应用中打开 {{name}}。",
+        "openExternalFailed": "无法在默认应用中打开 {{name}}。",
+        "kind": {
+          "markdown": "Markdown 文档",
+          "text": "纯文本",
+          "html": "HTML 网页",
+          "pdf": "PDF 文档",
+          "json": "JSON 数据",
+          "csv": "CSV 表格",
+          "yaml": "YAML 配置",
+          "image": "图片"
+        },
+        "fromSource": "来自 {{source}}",
+        "loading": "正在加载交付文档",
+        "showInFolder": "在文件夹中显示",
+        "collapsePreview": "收起预览",
+        "expandPreview": "快速预览",
+        "copied": "已复制全文到剪贴板",
+        "copyFailed": "无法复制文本",
+        "openCardAria": "在右侧分屏中打开 {{title}}",
+        "loadingPreview": "正在加载预览…",
+        "previewTruncated": "预览已在 512 KB 处截断。请在右侧分屏中打开以阅读完整文档。",
+        "copyFullText": "复制全文",
+        "openInRightSplit": "在右侧分屏打开",
+        "previewUnavailable": "内联预览不可用。"
       }
     },
     "tab": {
