@@ -1960,7 +1960,9 @@
       "openImage": "Open image",
       "wrapLines": "Wrap lines",
       "disableLineWrap": "Disable line wrap",
-      "codeLabel": "Code"
+      "codeLabel": "Code",
+      "deliverableOpenOnDesktop": "Open on desktop to view deliverable",
+      "deliverableFromSource": "From {{source}}"
     },
     "markdownCarousel": {
       "label": "Image carousel",

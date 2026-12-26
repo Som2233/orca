@@ -3,7 +3,7 @@ import { pathSpellingMatcher } from '../../../../../../shared/git/status/git-pat
 import { lazyWorktreeHostFoldsUnicodeSpellings } from '@/runtime/hosts/platform/worktree-host-folds-unicode-spellings'
 import { useMemo, useRef } from 'react'
 import type { ArtifactRequestSource } from '@/components/artifacts/artifact-publish-flow'
-import { Eye } from 'lucide-react'
+import { Code2, Eye } from 'lucide-react'
 import { useAppStoreEntry, useAppStoreKey } from '@/store/use-app-store-keys'
 import { useVisibleWorktreeDiffComments } from '../../../diff-comments/use-visible-worktree-diff-comments'
 import type { OpenFile } from '@/store/slices/editor/types/open-file'
@@ -64,6 +64,7 @@ type EditorPanelHeaderProps = GitExecutableBitChange & {
   onOpenDiffTargetFile: (preferredMarkdownViewMode?: 'rich') => void
   onOpenPreview: () => void
   onOpenMarkdownPreview: () => void
+  onOpenMarkdownSource?: () => void
   onToggleSideBySide: () => void
   onEditorToggleChange: (next: EditorToggleValue) => void
   onToggleMarkdownTableOfContents: () => void
@@ -103,6 +104,7 @@ export function EditorPanelHeader({
   onOpenDiffTargetFile,
   onOpenPreview,
   onOpenMarkdownPreview,
+  onOpenMarkdownSource,
   onToggleSideBySide,
   onEditorToggleChange,
   onToggleMarkdownTableOfContents,
@@ -196,6 +198,15 @@ export function EditorPanelHeader({
             label={t('auto.components.editor.EditorViewToggle.0d193dc03c', 'Preview')}
             icon={Eye}
             onClick={onOpenPreview}
+          />
+        </TooltipProvider>
+      )}
+      {activeFile.mode === 'markdown-preview' && onOpenMarkdownSource && (
+        <TooltipProvider>
+          <EditorHeaderIconButton
+            label={t('components.editor.openMarkdownSource', 'Open source')}
+            icon={Code2}
+            onClick={onOpenMarkdownSource}
           />
         </TooltipProvider>
       )}

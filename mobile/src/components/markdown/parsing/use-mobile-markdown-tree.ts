@@ -7,6 +7,10 @@ import {
   type FileLinkExists
 } from '../../../../../src/shared/native-chat/file-access/native-chat-file-link-tree'
 import type { NativeChatVisualDirective } from '../../../../../src/shared/native-chat/visuals/native-chat-visual-directive'
+import {
+  NATIVE_CHAT_ARTIFACT_DIRECTIVE_MARKER,
+  type NativeChatDeliverableArtifactDirective
+} from '../../../../../src/shared/native-chat/artifacts/deliverable-artifact-types'
 import type { NativeChatDirectiveBotCard } from '../../../../../src/shared/native-chat/bot-cards/native-chat-bot-card-kind'
 import {
   parseGrowingMobileMarkdownTree,
@@ -23,6 +27,7 @@ import { showSlackMentionTokens } from '../../../../../src/shared/connectors/sla
 
 const NO_DIRECTIVES: NativeChatVisualDirective[] = []
 const NO_CARDS: NativeChatDirectiveBotCard[] = []
+const NO_ARTIFACTS: NativeChatDeliverableArtifactDirective[] = []
 
 const MAX_SETTLED_TREE_ENTRIES = 256
 const MAX_SETTLED_TREE_CHARS = 1_500_000
@@ -116,10 +121,12 @@ export function useMobileMarkdownTree(
   root: Root
   directives: NativeChatVisualDirective[]
   cards: NativeChatDirectiveBotCard[]
+  artifacts: NativeChatDeliverableArtifactDirective[]
 } {
+  const hasArtifacts = text.includes(NATIVE_CHAT_ARTIFACT_DIRECTIVE_MARKER)
   const visualLines = useMemo(
-    () => (visuals ? protectMobileMarkdownVisualLines(text) : null),
-    [text, visuals]
+    () => (visuals || hasArtifacts ? protectMobileMarkdownVisualLines(text, visuals) : null),
+    [hasArtifacts, text, visuals]
   )
   const source = visualLines?.text ?? text
   const link = useMemo(
@@ -178,6 +185,7 @@ export function useMobileMarkdownTree(
   return {
     root,
     directives: visualLines?.directives ?? NO_DIRECTIVES,
-    cards: visualLines?.cards ?? NO_CARDS
+    cards: visualLines?.cards ?? NO_CARDS,
+    artifacts: visualLines?.artifacts ?? NO_ARTIFACTS
   }
 }

@@ -8,10 +8,13 @@ import type { Code, List, RootContent } from 'mdast'
 import { Fragment, type ReactNode } from 'react'
 import { Pressable, Text as NativeText, View, type StyleProp, type TextStyle } from 'react-native'
 import type { NativeChatVisualDirective } from '../../../../../src/shared/native-chat/visuals/native-chat-visual-directive'
+import type { NativeChatDeliverableArtifactDirective } from '../../../../../src/shared/native-chat/artifacts/deliverable-artifact-types'
+import { deliverableArtifactBasename } from '../../../../../src/shared/native-chat/artifacts/native-chat-deliverable-artifact-directive'
 import { isMobileMermaidLanguage } from './mobile-mermaid-language'
 import { renderMobileMarkdownCarouselCode } from './MobileMarkdownImageCarousel'
 import { renderTable } from './mobile-markdown-table'
 import {
+  mobileMarkdownArtifactPlaceholderIndex,
   mobileMarkdownCardPlaceholderIndex,
   mobileMarkdownVisualPlaceholderIndex
 } from './mobile-markdown-visual-lines'
@@ -59,6 +62,8 @@ export type MarkdownBlockContext = MarkdownInlineContext & {
   directives: readonly NativeChatVisualDirective[]
   /** Bot cards the reply's lines name, by their placeholder index. */
   cards: readonly NativeChatDirectiveBotCard[]
+  /** Deliverable artifact cards extracted from top-level directive lines. */
+  artifacts: readonly NativeChatDeliverableArtifactDirective[]
   /** Null or undefined leaves the image a link. */
   renderImage?: MarkdownImageRender
   /** Linked images, rows of images and images in headings draw as a document lays them out. */
@@ -147,6 +152,33 @@ function renderList(node: List, key: number, ctx: MarkdownBlockContext, depth: n
   )
 }
 
+function renderDeliverableArtifactBlock(
+  artifactIndex: number,
+  ctx: MarkdownBlockContext
+): ReactNode {
+  const artifact = ctx.artifacts[artifactIndex]
+  if (!artifact) {
+    return null
+  }
+  const { styles, t } = ctx
+  const label = artifact.title ?? deliverableArtifactBasename(artifact.file)
+  const subtitle =
+    artifact.summary ??
+    t('components.markdownBlocks.deliverableOpenOnDesktop', 'Open on desktop to view deliverable')
+  return (
+    <View key={`artifact:${artifactIndex}:${artifact.file}`} style={styles.imageFrame}>
+      <NativeText style={[styles.paragraph, styles.bold, ctx.tone.text]} numberOfLines={1}>
+        {artifact.source
+          ? `${label} · ${t('components.markdownBlocks.deliverableFromSource', 'From {{source}}', { source: artifact.source })}`
+          : label}
+      </NativeText>
+      <NativeText style={styles.imageCaption} numberOfLines={2}>
+        {subtitle}
+      </NativeText>
+    </View>
+  )
+}
+
 function renderBlock(
   node: RootContent,
   key: number,
@@ -177,6 +209,13 @@ function renderBlock(
         node.children.length === 1 && only?.type === 'text'
           ? mobileMarkdownCardPlaceholderIndex(only.value, ctx.cards.length)
           : null
+      const artifactIndex =
+        node.children.length === 1 && only?.type === 'text'
+          ? mobileMarkdownArtifactPlaceholderIndex(only.value, ctx.artifacts.length)
+          : null
+      if (artifactIndex !== null) {
+        return renderDeliverableArtifactBlock(artifactIndex, ctx)
+      }
       const card = cardIndex === null ? undefined : ctx.cards[cardIndex]
       if (card) {
         return <MobileMarkdownBotCard key={`card:${cardIndex}`} card={card} text={text} />

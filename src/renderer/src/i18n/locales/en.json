@@ -25784,6 +25784,38 @@
         "scrollToCardDown": "Scroll to card ↓",
         "previousCard": "Previous pending decision",
         "nextCard": "Next pending decision"
+      },
+      "deliverableArtifact": {
+        "unavailable": "Artifact file unavailable",
+        "revealUnsupported": "Show in folder is only available on local desktop.",
+        "pdfDesktopOnly": "Opening PDF files in an external application is only available on desktop.",
+        "openedInDefaultApp": "Opened {{name}} in your default app.",
+        "openExternalFailed": "Could not open {{name}} in your default app.",
+        "kind": {
+          "markdown": "Markdown",
+          "text": "Text",
+          "html": "HTML",
+          "pdf": "PDF",
+          "json": "JSON",
+          "csv": "CSV",
+          "yaml": "YAML",
+          "image": "Image"
+        },
+        "fromSource": "From {{source}}",
+        "loading": "Loading deliverable artifact",
+        "showInFolder": "Show in folder",
+        "collapsePreview": "Collapse preview",
+        "expandPreview": "Quick preview",
+        "copied": "Copied text to clipboard",
+        "copyFailed": "Could not copy text",
+        "openCardAria": "Open {{title}} in right split pane",
+        "loadingPreview": "Loading preview…",
+        "previewTruncated": "Preview truncated at 512 KB. Open in right split to read the full document.",
+        "copyFullText": "Copy full text",
+        "openInRightSplit": "Open in right split",
+        "previewUnavailable": "Inline preview unavailable.",
+        "copiedPreview": "Preview excerpt copied to clipboard",
+        "copyPreview": "Copy preview"
       }
     },
     "tab": {
@@ -27084,7 +27116,8 @@
     "editor": {
       "formatOnSave": {
         "failed": "Could not format {{file}}. Saving without formatting: {{reason}}"
-      }
+      },
+      "openMarkdownSource": "Open source"
     },
     "contextualTours": {
       "agentSessions": {

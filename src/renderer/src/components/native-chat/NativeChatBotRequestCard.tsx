@@ -24,6 +24,8 @@ import {
 import type { BotCardCopyValues } from '../../../../shared/native-chat/bot-cards/bot-card-copy'
 import { NativeChatEventRow } from './messages/events/NativeChatEventRow'
 import { NativeChatClientAskRequestCard } from './NativeChatClientAskRequestCard'
+import { NativeChatDeliverableArtifactCard } from './media/artifacts/NativeChatDeliverableArtifactCard'
+import { useNativeChatVisualOwner } from './media/visuals/native-chat-visual-owner'
 import { NATIVE_CHAT_INLINE_NAME } from './messages/events/native-chat-inline-chip'
 import {
   NativeChatRequestSubject,
@@ -132,51 +134,70 @@ function KnownBotRequestCard({
 }): React.JSX.Element {
   const status = useWorktreeActivityStatus(folderWorkspaceKey(bot.folderWorkspaceId))
   const reading = useOutcome(bot, card.messageId, status, timestamp)
+  const owner = useNativeChatVisualOwner()
   // The chat the request went to, unless that is Home now; Home until it's known.
   const { chatId } = reading
   const openChat = () =>
     chatId && chatId !== bot.chatSessionId ? openBotSession(bot, chatId) : void openBotHomeTab(bot)
   const view = botRequestCardView(card, reading, status, say)
   const subject = view.sent ? card.subject : ''
+  const bubbledArtifacts = reading.artifacts ?? []
   return (
-    <NativeChatEventRow
-      icon={REQUEST_ICON}
-      badge={view.badge}
-      label={[`${view.heading} ${bot.name}`, subject].filter(Boolean).join(' · ')}
-      timestamp={timestamp}
-      disclosureKey={cardId ? `bot-request:${cardId}` : undefined}
-      details={
-        view.sent ? (
-          view.answer ? (
-            <p className="whitespace-pre-wrap">{view.answer}</p>
-          ) : null
+    <div>
+      <NativeChatEventRow
+        icon={REQUEST_ICON}
+        badge={view.badge}
+        label={[`${view.heading} ${bot.name}`, subject].filter(Boolean).join(' · ')}
+        timestamp={timestamp}
+        disclosureKey={cardId ? `bot-request:${cardId}` : undefined}
+        details={
+          view.sent ? (
+            view.answer ? (
+              <p className="whitespace-pre-wrap">{view.answer}</p>
+            ) : null
+          ) : (
+            <>
+              <p>{view.line}</p>
+              {card.subject ? <p className="text-chat-foreground-faint">{card.subject}</p> : null}
+            </>
+          )
+        }
+      >
+        <span className="shrink-0">{view.heading}</span>
+        {view.sent ? (
+          <button
+            type="button"
+            onClick={openChat}
+            title={bot.name}
+            className={cn(
+              NATIVE_CHAT_INLINE_NAME,
+              'rounded-sm underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
+            )}
+          >
+            {bot.name}
+          </button>
         ) : (
-          <>
-            <p>{view.line}</p>
-            {card.subject ? <p className="text-chat-foreground-faint">{card.subject}</p> : null}
-          </>
-        )
-      }
-    >
-      <span className="shrink-0">{view.heading}</span>
-      {view.sent ? (
-        <button
-          type="button"
-          onClick={openChat}
-          title={bot.name}
-          className={cn(
-            NATIVE_CHAT_INLINE_NAME,
-            'rounded-sm underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
-          )}
-        >
-          {bot.name}
-        </button>
-      ) : (
-        <span className={NATIVE_CHAT_INLINE_NAME} title={bot.name}>
-          {bot.name}
-        </span>
-      )}
-      <NativeChatRequestSubject subject={subject} />
-    </NativeChatEventRow>
+          <span className={NATIVE_CHAT_INLINE_NAME} title={bot.name}>
+            {bot.name}
+          </span>
+        )}
+        <NativeChatRequestSubject subject={subject} />
+      </NativeChatEventRow>
+      {owner && bubbledArtifacts.length > 0 ? (
+        <div data-bot-request-artifacts className="ml-5 mt-1">
+          {bubbledArtifacts.map((artifact) => (
+            <NativeChatDeliverableArtifactCard
+              key={artifact.file}
+              owner={owner}
+              file={artifact.file}
+              title={artifact.title}
+              summary={artifact.summary}
+              source={artifact.sourceBotName ?? bot.name}
+              compact
+            />
+          ))}
+        </div>
+      ) : null}
+    </div>
   )
 }

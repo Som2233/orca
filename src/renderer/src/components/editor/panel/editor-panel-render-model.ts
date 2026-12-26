@@ -278,7 +278,7 @@ export function getEditorPanelRenderModel({
       activeCustomEditor === null &&
       (hasViewModeToggle || activeFile.mode === 'markdown-preview'),
     canShowMarkdownPreview: canOpenMarkdownPreview({
-      language: viewerLanguage,
+      language: resolvedLanguage,
       mode: activeFile.mode,
       diffSource: activeFile.diffSource
     })

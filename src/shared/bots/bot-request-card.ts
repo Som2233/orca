@@ -7,6 +7,7 @@ import type {
   AgentJournalItemBody,
   AgentJournalPlainStatusItem
 } from '../agent-session/journal/agent-session-journal-types'
+import type { DeliverableArtifactMetadata } from '../native-chat/artifacts/deliverable-artifact-types'
 
 export const BOT_REQUEST_CARD_PRESENTATION = 'bot-request'
 
@@ -58,6 +59,8 @@ export type BotRequestCardReading = {
   botName?: string
   /** Receiving host confirmed the request was admitted into its bot mailbox; absent from older hosts. */
   delivered?: boolean
+  /** Deliverable artifacts copied into the asking session's `deliverables/` folder by the reply. */
+  artifacts?: DeliverableArtifactMetadata[]
 }
 
 /** The line a client that can't draw the card shows instead. */

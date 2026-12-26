@@ -218,11 +218,8 @@ function EditorPanelInner({
     ...customEditors
   })
 
-  const { handleOpenDiffTargetFile, handleOpenMarkdownPreview } = editorPanelFileActions(
-    activeFile,
-    activeViewStateId,
-    model
-  )
+  const { handleOpenDiffTargetFile, handleOpenMarkdownPreview, handleOpenMarkdownSource } =
+    editorPanelFileActions(activeFile, activeViewStateId, model)
   const handleOpenPreview = (): void => {
     if (isVisible) {
       void openEditorHtmlPreview(activeFile.id, activeViewStateId)
@@ -321,6 +318,7 @@ function EditorPanelInner({
             onOpenDiffTargetFile={handleOpenDiffTargetFile}
             onOpenPreview={handleOpenPreview}
             onOpenMarkdownPreview={handleOpenMarkdownPreview}
+            onOpenMarkdownSource={handleOpenMarkdownSource}
             onToggleSideBySide={() =>
               void appStoreActions.updateSettings({
                 diffDefaultView: sideBySide ? 'inline' : 'side-by-side'

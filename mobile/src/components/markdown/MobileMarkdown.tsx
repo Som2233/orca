@@ -132,7 +132,7 @@ function MobileMarkdownContent({
     streaming
   )
   const text = content?.trim() ?? ''
-  const { root, directives, cards } = useMobileMarkdownTree(
+  const { root, directives, cards, artifacts } = useMobileMarkdownTree(
     text,
     renderVisual !== undefined,
     growing,
@@ -185,6 +185,7 @@ function MobileMarkdownContent({
     rowLongPress: setup.androidTranscript ? setup.onLongPress : undefined,
     directives,
     cards,
+    artifacts,
     renderVisual,
     renderImage: renderImage ?? (autoLoadRemoteImages ? renderRemoteImage : renderGatedRemoteImage),
     documentImages,

@@ -3,13 +3,23 @@
 // (no quote/backslash/control characters). file is required; title optional; reject duplicate keys, ignore unknown keys for newer agents.
 
 import { WEBHOOK_HOOK_ID_PATTERN } from '../../connector-webhook-id-pattern'
+import {
+  NATIVE_CHAT_ARTIFACT_DIRECTIVE_MARKER,
+  NATIVE_CHAT_ARTIFACT_DIRECTIVE_MAX_LINE_LENGTH,
+  NATIVE_CHAT_ARTIFACT_HREF_PREFIX
+} from '../artifacts/deliverable-artifact-types'
+import {
+  parseNativeChatDeliverableArtifactDirectiveLine,
+  stripInlineArtifactLinksOutsideCodeSpans
+} from '../artifacts/native-chat-deliverable-artifact-directive'
 
 export const NATIVE_CHAT_VISUAL_DIRECTIVE_MARKER = '::orca-visual{'
 // ::orca-webhook{hook="wh_…"}: the webhook card. Only the hook id is in the line; the card reads the rest from the host.
 export const NATIVE_CHAT_WEBHOOK_DIRECTIVE_MARKER = '::orca-webhook{'
 const DIRECTIVE_MARKERS = [
   NATIVE_CHAT_VISUAL_DIRECTIVE_MARKER,
-  NATIVE_CHAT_WEBHOOK_DIRECTIVE_MARKER
+  NATIVE_CHAT_WEBHOOK_DIRECTIVE_MARKER,
+  NATIVE_CHAT_ARTIFACT_DIRECTIVE_MARKER
 ]
 
 /** Longest line the grammar considers. Bounds parsing and the streaming-tail check. */
@@ -141,21 +151,26 @@ export function parseNativeChatWebhookDirectiveLine(
   return hookId !== undefined && WEBHOOK_HOOK_ID_PATTERN.test(hookId) ? { hookId } : null
 }
 
-/** Whether a whole line is a visual or webhook directive. */
+/** Whether a whole line is a visual, webhook, or deliverable artifact directive. */
 export function isNativeChatDirectiveLine(line: string): boolean {
   if (!line.startsWith('::', leadingSpaceCount(line))) {
     return false
   }
   return (
     parseNativeChatVisualDirectiveLine(line) !== null ||
-    parseNativeChatWebhookDirectiveLine(line) !== null
+    parseNativeChatWebhookDirectiveLine(line) !== null ||
+    parseNativeChatDeliverableArtifactDirectiveLine(line) !== null
   )
 }
 
 /** Hold possible directive tails only while streaming to avoid raw-syntax flashes; even complete-looking tails can grow. Finished replies show them. */
 export function isPendingNativeChatVisualDirectiveTail(lastLine: string): boolean {
   const line = stripLineEnding(lastLine)
-  if (line.length === 0 || line.length > NATIVE_CHAT_VISUAL_DIRECTIVE_MAX_LINE_LENGTH) {
+  const maxLineLength = Math.max(
+    NATIVE_CHAT_VISUAL_DIRECTIVE_MAX_LINE_LENGTH,
+    NATIVE_CHAT_ARTIFACT_DIRECTIVE_MAX_LINE_LENGTH
+  )
+  if (line.length === 0 || line.length > maxLineLength) {
     return false
   }
   const indent = leadingSpaceCount(line)
@@ -163,11 +178,18 @@ export function isPendingNativeChatVisualDirectiveTail(lastLine: string): boolea
     return false
   }
   const rest = line.slice(indent)
-  return DIRECTIVE_MARKERS.some((marker) =>
-    rest.length <= marker.length
+  return DIRECTIVE_MARKERS.some((marker) => {
+    const markerLimit =
+      marker === NATIVE_CHAT_ARTIFACT_DIRECTIVE_MARKER
+        ? NATIVE_CHAT_ARTIFACT_DIRECTIVE_MAX_LINE_LENGTH
+        : NATIVE_CHAT_VISUAL_DIRECTIVE_MAX_LINE_LENGTH
+    if (line.length > markerLimit) {
+      return false
+    }
+    return rest.length <= marker.length
       ? marker.startsWith(rest)
       : rest.startsWith(marker) && !/[\r\n]/.test(rest)
-  )
+  })
 }
 
 /** Drops a pending directive tail (see above) from streaming reply text. */
@@ -215,9 +237,11 @@ export function withLegacyNativeChatIdeasAsList(text: string): string {
     .join('\n')
 }
 
-/** Remove visual and webhook directives for plain-text previews/copy/notifications. Preserve fenced code and surrounding indentation/spacing. */
+/** Remove visual, webhook, and deliverable directives (plus inline artifact: protocol) for plain-text previews/copy/notifications. Preserve fenced/inline code and surrounding indentation/spacing. */
 export function withoutNativeChatVisualDirectiveLines(text: string): string {
-  if (!DIRECTIVE_MARKERS.some((marker) => text.includes(marker))) {
+  const hasDirective = DIRECTIVE_MARKERS.some((marker) => text.includes(marker))
+  const hasArtifactLink = text.toLowerCase().includes(NATIVE_CHAT_ARTIFACT_HREF_PREFIX)
+  if (!hasDirective && !hasArtifactLink) {
     return text
   }
   let fence: string | null = null
@@ -238,20 +262,22 @@ export function withoutNativeChatVisualDirectiveLines(text: string): string {
       kept.push(line)
       continue
     }
-    if (isNativeChatDirectiveLine(line)) {
+    if (hasDirective && isNativeChatDirectiveLine(line)) {
       // Drop one blank neighbour too, so the gap closes; every other line keeps its spacing.
       const previous = kept.at(-1)
       skipBlank = previous === undefined || previous.replace(/\r$/, '').trim().length === 0
       continue
     }
-    kept.push(line)
+    kept.push(hasArtifactLink ? stripInlineArtifactLinksOutsideCodeSpans(line) : line)
   }
   // Only blank lines the removal left at the very start or end go; indentation is kept.
-  return kept
-    .join('\n')
-    .replace(/^(?:[ \t]*\r?\n)+/, '')
-    .replace(/(?:\r?\n[ \t]*)+$/, '')
-    .replace(/\r$/, '')
+  const joined = kept.join('\n')
+  return hasDirective
+    ? joined
+        .replace(/^(?:[ \t]*\r?\n)+/, '')
+        .replace(/(?:\r?\n[ \t]*)+$/, '')
+        .replace(/\r$/, '')
+    : joined
 }
 
 /** Collect visual filenames referenced outside fenced code blocks in message text. */

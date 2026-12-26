@@ -62,7 +62,15 @@ function sameContext(a: MarkdownBlockContext, b: MarkdownBlockContext): boolean 
         directive.title === b.directives[index]?.title
     ) &&
     a.cards.length === b.cards.length &&
-    a.cards.every((card, index) => JSON.stringify(card) === JSON.stringify(b.cards[index]))
+    a.cards.every((card, index) => JSON.stringify(card) === JSON.stringify(b.cards[index])) &&
+    a.artifacts.length === b.artifacts.length &&
+    a.artifacts.every(
+      (artifact, index) =>
+        artifact.file === b.artifacts[index]?.file &&
+        artifact.title === b.artifacts[index]?.title &&
+        artifact.summary === b.artifacts[index]?.summary &&
+        artifact.source === b.artifacts[index]?.source
+    )
   )
 }
 
