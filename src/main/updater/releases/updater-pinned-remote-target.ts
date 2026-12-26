@@ -1,10 +1,14 @@
-import { normalizeTagToVersion, type ReleaseChannel } from '../../../shared/updater/release-channel'
+import {
+  isNonCustomPrereleaseVersion,
+  normalizeTagToVersion,
+  type ReleaseChannel
+} from '../../../shared/updater/release-channel'
 import { updateDelayDaysToMs } from '../../../shared/updater/update-delay'
 import type { DelayedUpdate } from '../../../shared/updater/update-status-types'
 import { PROTOCOL_VERSION } from '../../daemon/protocol/daemon-protocol-version'
 import type { UpdateCheckVariant } from '../lifecycle/updater-types'
 import { isHeldForDaemonProtocol } from './updater-daemon-protocol-hold'
-import { compareVersions, isPrereleaseVersion, isValidVersion } from './updater-fallback'
+import { compareVersions, isValidVersion } from './updater-fallback'
 import { fetchNewerReleaseTagsWithReadiness, isPerfPrereleaseTag } from './updater-prerelease-feed'
 import { fetchOlderReleaseTags, isReleaseOldEnough, toDelayedUpdate } from './updater-release-delay'
 import {
@@ -50,7 +54,7 @@ export async function isPinnedInstallAllowedByDelay(options: {
     team: options.team,
     variant: 'default',
     version: options.currentVersion,
-    includePrerelease: isPrereleaseVersion(options.expectedVersion),
+    includePrerelease: isNonCustomPrereleaseVersion(options.expectedVersion),
     memberChannel: options.memberChannel,
     ignoreDelay: false,
     getUpdateDelayDays: options.getUpdateDelayDays
@@ -142,7 +146,7 @@ export async function resolveHostPinnedRemoteTarget(options: {
   if (compareVersions(version, options.currentVersion) <= 0) {
     return { kind: 'not-available', delayedUpdate: null }
   }
-  const isPrerelease = isPrereleaseVersion(version)
+  const isPrerelease = isNonCustomPrereleaseVersion(version)
   const isPerf = isPerfPrereleaseTag(tag)
   let includePrerelease = isPrerelease
   let delayedUpdate: DelayedUpdate | null = null

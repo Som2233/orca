@@ -85,21 +85,49 @@ describe('custom-win-publish', () => {
     }
   })
 
-  it('enforces strict SemVer ordering above baseline package.json version', () => {
+  it('allows same-or-higher core against official baseline and enforces strict ordering on prerelease baselines', () => {
+    expect(compareSemver('1.4.323-custom.1', '1.4.323')).toBeLessThan(0)
     expect(compareSemver('1.4.214-custom.1', '1.4.214')).toBeLessThan(0)
     expect(compareSemver('1.4.213-custom.9', '1.4.214')).toBeLessThan(0)
     expect(compareSemver('1.4.215-custom.1', '1.4.214')).toBeGreaterThan(0)
     expect(compareSemver('1.4.315-custom.10', '1.4.315-custom.2')).toBeGreaterThan(0)
+    expect(compareSemver('1.4.323-custom.1', '1.4.315-custom.10')).toBeGreaterThan(0)
+    expect(compareSemver('1.4.323-custom.2', '1.4.323-custom.1')).toBeGreaterThan(0)
 
-    expect(() => assertVersionGreaterThanBaseline('1.4.214-custom.1', '1.4.214')).toThrow(
-      /must be strictly greater than baseline/
+    // Same-base official release core -> PASS
+    expect(assertVersionGreaterThanBaseline('1.4.323-custom.1', '1.4.323')).toBe('1.4.323-custom.1')
+    expect(assertVersionGreaterThanBaseline('1.4.214-custom.1', '1.4.214')).toBe('1.4.214-custom.1')
+
+    // Lower core than official baseline -> REJECT
+    expect(() => assertVersionGreaterThanBaseline('1.4.322-custom.9', '1.4.323')).toThrow(
+      /must have major\.minor\.patch >= baseline/
     )
     expect(() => assertVersionGreaterThanBaseline('1.4.213-custom.9', '1.4.214')).toThrow(
-      /must be strictly greater than baseline/
+      /must have major\.minor\.patch >= baseline/
     )
+
+    // Higher core than official baseline -> PASS
+    expect(assertVersionGreaterThanBaseline('1.4.324-custom.1', '1.4.323')).toBe('1.4.324-custom.1')
     expect(assertVersionGreaterThanBaseline('1.4.215-custom.1', '1.4.214')).toBe('1.4.215-custom.1')
     expect(assertVersionGreaterThanBaseline('1.4.315-custom.1', '1.4.214')).toBe('1.4.315-custom.1')
     expect(assertVersionGreaterThanBaseline('1.5.0-custom.1', '1.4.214')).toBe('1.5.0-custom.1')
+
+    // Prerelease / custom-on-custom baseline -> strict SemVer ordering
+    expect(() => assertVersionGreaterThanBaseline('1.4.323-custom.1', '1.4.323-custom.1')).toThrow(
+      /must be strictly greater than prerelease baseline/
+    )
+    expect(() => assertVersionGreaterThanBaseline('1.4.323-custom.1', '1.4.323-custom.2')).toThrow(
+      /must be strictly greater than prerelease baseline/
+    )
+    expect(assertVersionGreaterThanBaseline('1.4.323-custom.2', '1.4.323-custom.1')).toBe(
+      '1.4.323-custom.2'
+    )
+    expect(() => assertVersionGreaterThanBaseline('1.4.323-custom.1', '1.4.323-rc.1')).toThrow(
+      /must be strictly greater than prerelease baseline/
+    )
+    expect(assertVersionGreaterThanBaseline('1.4.324-custom.1', '1.4.323-rc.1')).toBe(
+      '1.4.324-custom.1'
+    )
   })
 
   it('parses latest.yml fields including files[0] consistency and rejects malformed manifests', () => {

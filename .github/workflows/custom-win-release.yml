@@ -93,7 +93,7 @@ jobs:
           node-version-file: package.json
           package-manager-cache: false
 
-      - name: Verify custom version exceeds baseline package.json
+      - name: Verify custom version against baseline package.json
         shell: bash
         env:
           CUSTOM_VERSION: ${{ inputs.version }}
@@ -103,7 +103,7 @@ jobs:
             import { assertVersionGreaterThanBaseline, readBaselinePackageVersion } from './config/scripts/release/custom-win-publish.mjs';
             const baseline = readBaselinePackageVersion('package.json');
             const target = assertVersionGreaterThanBaseline(process.env.CUSTOM_VERSION, baseline);
-            console.log('Baseline version check passed:', target, '>', baseline);
+            console.log('Baseline version check passed:', target, '(baseline:', baseline + ')');
           "
 
       - name: Ensure Rust toolchain for Windows native helpers

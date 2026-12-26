@@ -96,4 +96,29 @@ describe('checkOrcadPinnedVersion', () => {
       })
     ).resolves.toBe('age-unknown')
   })
+
+  it('includes custom releases on the stable channel during minimumVersion delay exemption checks', async () => {
+    seedTeamPolicy({
+      orgIds: ['org_1'],
+      updateChannel: 'stable',
+      updateDelayDays: 7,
+      minimumVersion: '1.4.323-custom.2'
+    })
+    const twoDaysAgo = new Date(NOW_MS - 2 * DAY_MS).toISOString()
+    const listFetch: OrcadUpdatePolicyFetch = async () =>
+      new Response(
+        JSON.stringify([
+          { tag_name: 'v1.4.323-custom.2', published_at: twoDaysAgo, draft: false },
+          { tag_name: 'v1.4.323-rc.1', published_at: twoDaysAgo, draft: false }
+        ]),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      )
+
+    await expect(
+      checkOrcadPinnedVersion('1.4.323-custom.1', 'v1.4.323-custom.2', {
+        fetch: listFetch,
+        now: () => NOW_MS
+      })
+    ).resolves.toBe('allow')
+  })
 })

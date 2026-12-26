@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { validateRemoteServerReleaseTarget } from './remote-server-release-target'
+import { resolveHostPinnedRemoteTarget } from './updater-pinned-remote-target'
 
 const TARGET = {
   currentVersion: '1.4.315-custom.1',
@@ -55,4 +56,44 @@ describe('validateRemoteServerReleaseTarget custom release support', () => {
       ).resolves.toEqual({ kind: 'refused', code: 'remote_update_requested_version_unavailable' })
     }
   )
+
+  it('admits pinned custom release targets on stable team channel in resolveHostPinnedRemoteTarget', async () => {
+    await expect(
+      resolveHostPinnedRemoteTarget({
+        rawTag: 'v1.4.323-custom.2',
+        currentVersion: '1.4.323-custom.1',
+        variant: 'default',
+        team: STABLE_POLICY.teamPolicy,
+        includePrereleaseActive: false,
+        memberChannel: null,
+        getUpdateDelayDays: () => 0,
+        isStillActive: () => true,
+        probeManifest: async () => ({ readiness: 'ready', daemonProtocolVersion: null })
+      })
+    ).resolves.toEqual({
+      kind: 'ready',
+      tag: 'v1.4.323-custom.2',
+      includePrerelease: false,
+      delayedUpdate: null
+    })
+
+    await expect(
+      resolveHostPinnedRemoteTarget({
+        rawTag: 'v1.4.323-custom.1',
+        currentVersion: '1.4.315-custom.10',
+        variant: 'default',
+        team: STABLE_POLICY.teamPolicy,
+        includePrereleaseActive: false,
+        memberChannel: null,
+        getUpdateDelayDays: () => 0,
+        isStillActive: () => true,
+        probeManifest: async () => ({ readiness: 'ready', daemonProtocolVersion: null })
+      })
+    ).resolves.toEqual({
+      kind: 'ready',
+      tag: 'v1.4.323-custom.1',
+      includePrerelease: false,
+      delayedUpdate: null
+    })
+  })
 })
