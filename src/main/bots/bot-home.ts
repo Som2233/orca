@@ -1,5 +1,5 @@
 // A bot's home folder: what it is (SOUL.md), what it remembers (MEMORY.md, memory/) and the files that point its agent at both.
-import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import * as fsp from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { getAppEnvironment } from '../../shared/app-lifecycle/app-environment'
@@ -44,23 +44,31 @@ export type BotHomeFilesystem = {
   reserveDirectory(path: string): Promise<boolean>
   makeDirectory(path: string): Promise<void>
   removeTree(path: string): Promise<void>
+  renamePath?(from: string, to: string): Promise<void>
+  lstatEntry?(path: string): Promise<{
+    isSymbolicLink: boolean
+    isFile: boolean
+    isDirectory: boolean
+    size: number
+  } | null>
+  realpath?(path: string): Promise<string | null>
 }
 
 export const localBotHomeFilesystem: BotHomeFilesystem = {
-  readText: (path) => readFile(path, 'utf8').catch(() => null),
-  readBytes: (path) => readFile(path).catch(() => null),
-  listNames: (path) => readdir(path).catch(() => []),
+  readText: (path) => fsp.readFile(path, 'utf8').catch(() => null),
+  readBytes: (path) => fsp.readFile(path).catch(() => null),
+  listNames: (path) => fsp.readdir(path).catch(() => []),
   statFile: (path) =>
-    stat(path).then(
+    fsp.stat(path).then(
       ({ size, mtimeMs, ctimeMs, ino }) => ({ size, mtimeMs, ctimeMs, ino }),
       () => null
     ),
-  fileMissing: (path) => stat(path).then(() => false, isDefinitiveAbsence),
-  writeBytes: (path, bytes) => writeFile(path, bytes),
+  fileMissing: (path) => fsp.stat(path).then(() => false, isDefinitiveAbsence),
+  writeBytes: (path, bytes) => fsp.writeFile(path, bytes),
   replaceBytes: (path, bytes) => writeFileDurable(durableWriteTempPath(path), path, bytes),
   writeText: async (path, text, options) => {
     try {
-      await writeFile(path, text, options?.exclusive ? { flag: 'wx' } : undefined)
+      await fsp.writeFile(path, text, options?.exclusive ? { flag: 'wx' } : undefined)
       return true
     } catch (error) {
       if (options?.exclusive && errnoCodeOrUnknown(error) === 'EEXIST') {
@@ -76,9 +84,9 @@ export const localBotHomeFilesystem: BotHomeFilesystem = {
       })
     ).ok,
   reserveDirectory: async (path) => {
-    await mkdir(dirname(path), { recursive: true })
+    await fsp.mkdir(dirname(path), { recursive: true })
     try {
-      await mkdir(path)
+      await fsp.mkdir(path)
       return true
     } catch (error) {
       if (errnoCodeOrUnknown(error) === 'EEXIST') {
@@ -88,9 +96,21 @@ export const localBotHomeFilesystem: BotHomeFilesystem = {
     }
   },
   makeDirectory: async (path) => {
-    await mkdir(path, { recursive: true })
+    await fsp.mkdir(path, { recursive: true })
   },
-  removeTree: (path) => rm(path, { recursive: true, force: true })
+  removeTree: (path) => fsp.rm(path, { recursive: true, force: true }),
+  renamePath: (from, to) => fsp.rename(from, to),
+  lstatEntry: (path) =>
+    fsp.lstat(path).then(
+      (s) => ({
+        isSymbolicLink: s.isSymbolicLink(),
+        isFile: s.isFile(),
+        isDirectory: s.isDirectory(),
+        size: s.size
+      }),
+      () => null
+    ),
+  realpath: (path) => fsp.realpath(path).catch(() => null)
 }
 
 export type BotsRootPaths = ProfileStatePaths

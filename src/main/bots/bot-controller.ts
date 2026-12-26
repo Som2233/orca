@@ -42,11 +42,12 @@ import { type BotSlackIcons, botSlackIconsOf } from './connectors/bot-slack-icon
 import { type BotMemoryRecord, hostBotMemoryRecord } from './bot-memory-record'
 import { stampBotLinkOwners } from '../../shared/bot-link-owners'
 import {
-  BotAvatarUploadGate,
+  type BotAvatarUploadGate,
   botForManualPicture,
   knownBotPicture,
   readBotHomePicture
 } from './avatars/bot-avatar-revision'
+import { type BotAvatarRigStore, botAvatarStoresOf } from './avatars/bot-avatar-rig-store'
 import { allocateBotHome, makeBotsHome, type BotsHomeCreateInput } from './bot-home-allocation'
 import { withoutBotHandover } from './bot-side-chat-handover'
 import { suspendBotOwnSkillsSync } from './bot-own-skills-suspend'
@@ -92,23 +93,19 @@ export class BotController {
   readonly memory: BotMemoryRecord
   /** The drawn Slack icons of colored or dressed mascots, kept in Orca's app data. */
   readonly slackIcons: BotSlackIcons
+  /** Optional layered motion rig stored under `<botHome>/avatar-rig/`. */
+  readonly avatarRigs: BotAvatarRigStore<BotStore>
 
   /** Fires when a teammate Home's title changes (bot-share-name-changes.ts). */
   readonly shareNames = new BotShareNameChanges()
 
   constructor(private readonly deps: BotControllerDependencies) {
     this.memory = hostBotMemoryRecord(deps.filesystem)
-    this.slackIcons = botSlackIconsOf(this, deps, (work) => this.serialize(work))
-    this.avatarUploads = new BotAvatarUploadGate(
-      {
-        filesystem: deps.filesystem,
-        botsRoot: deps.botsRoot,
-        notifyBotsWritten: deps.notifyBotsWritten,
-        requireStore: () => requireBotStore(deps.getStore()),
-        requireBot: requireStoredBot
-      },
-      (work) => this.serialize(work)
-    )
+    const run = <T>(work: () => Promise<T>) => this.serialize(work)
+    this.slackIcons = botSlackIconsOf(this, deps, run)
+    const avatars = botAvatarStoresOf(deps, run)
+    this.avatarUploads = avatars.avatarUploads
+    this.avatarRigs = avatars.avatarRigs
   }
 
   /** Off, bots take no conversations or runs, and nothing creates or opens one; their homes stay. */
@@ -254,6 +251,9 @@ export class BotController {
         await writeBotHome(this.deps.filesystem, botHomeFolder(next, this.deps.botsRoot()), next)
         this.specialties.delete(bot.id)
       }
+      if (updates.avatar !== undefined && updates.avatar !== bot.avatar) {
+        await this.avatarRigs.removeForAvatarChange(next)
+      }
       if (next.name !== bot.name) {
         store.updateFolderWorkspace(bot.folderWorkspaceId, { name: next.name })
       }
@@ -353,6 +353,7 @@ export class BotController {
       })
       this.specialties.delete(bot.id)
       this.avatarUploads.forget(bot.id)
+      this.avatarRigs.forget(bot.id)
       await persistBotStore(store)
       notifyLocalBotOwnershipGone(bot.folderWorkspaceId)
       await this.deps.forgetBot?.(bot.id)

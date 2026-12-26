@@ -30,6 +30,7 @@ type AvatarUploadDeps<S extends AvatarUploadStore> = RevisionHomes & {
   requireStore: () => S
   requireBot: (store: S, botId: string) => Bot
   notifyBotsWritten: (catalogChanged: boolean) => void
+  onAvatarImageReplaced?: (bot: Bot) => Promise<void>
 }
 type Workspaces = () => readonly FolderWorkspace[]
 type HomePicture = { bot: Bot; known: boolean; ownership: 'manifest' | 'workspace' | 'unreadable' }
@@ -236,6 +237,7 @@ export class BotAvatarUploadGate<S extends AvatarUploadStore> {
           expectedAvatarRevision,
           expectedAvatarEpoch
         )
+        await this.deps.onAvatarImageReplaced?.(next)
         store.saveBot(next)
         this.deps.notifyBotsWritten(false)
         return next
