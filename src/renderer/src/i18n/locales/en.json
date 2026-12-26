@@ -29377,6 +29377,10 @@
     }
   },
   "updates": {
+    "releaseNotes": {
+      "heading": "What's new",
+      "ariaLabel": "Release notes"
+    },
     "releaseNotReady": {
       "title": "No update yet"
     },

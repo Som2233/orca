@@ -264,6 +264,9 @@ export type UISlicePersistence = {
   setUpdateStatus: (status: UpdateStatus) => void
   // Why: cache last-'available' changelog so the card keeps rich content while downloading; cleared on idle/checking to avoid staleness.
   updateChangelog: ChangelogData | null
+  // Why: cache sanitized manifest releaseNotes across available/downloading/downloaded states, scoped to version.
+  updateReleaseNotes: string | null
+  updateReleaseNotesVersion: string | null
   // Why: UpdateCard is lazy-loaded and may miss the transient checking status; hold manual-check intent until a terminal state consumes it.
   updateUserInitiatedCycle: boolean
   // Why: Settings shows its own update failures inline, so the sidebar skips runs started there.

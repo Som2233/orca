@@ -20,7 +20,8 @@ export function createUiUpdateActions(set: AppStoreSet, get: AppStoreGet): Parti
         updateStatus: previousStatus,
         retainedUpdateTarget,
         updateUserInitiatedCycle,
-        updateSettingsRun
+        updateSettingsRun,
+        updateReleaseNotesVersion
       } = get()
       const update: Partial<
         Pick<
@@ -28,6 +29,8 @@ export function createUiUpdateActions(set: AppStoreSet, get: AppStoreGet): Parti
           | 'updateStatus'
           | 'retainedUpdateTarget'
           | 'updateChangelog'
+          | 'updateReleaseNotes'
+          | 'updateReleaseNotesVersion'
           | 'updateCardCollapsed'
           | 'updateUserInitiatedCycle'
           | 'updateSettingsRun'
@@ -58,6 +61,17 @@ export function createUiUpdateActions(set: AppStoreSet, get: AppStoreGet): Parti
       if (status.state === 'available') {
         // Why: always overwrite (even with null) so a prior version's changelog can't leak into a later simple-mode update.
         update.updateChangelog = status.changelog ?? null
+        update.updateReleaseNotes = status.releaseNotes ?? null
+        update.updateReleaseNotesVersion = status.releaseNotes ? status.version : null
+      } else if (status.state === 'downloading' || status.state === 'downloaded') {
+        if (status.releaseNotes !== undefined) {
+          update.updateReleaseNotes = status.releaseNotes
+          update.updateReleaseNotesVersion = status.releaseNotes ? status.version : null
+        } else if (updateReleaseNotesVersion !== status.version) {
+          // Why: never carry an earlier version's cached release notes onto a newer version.
+          update.updateReleaseNotes = null
+          update.updateReleaseNotesVersion = null
+        }
       } else if (
         status.state === 'idle' ||
         status.state === 'checking' ||
@@ -65,6 +79,8 @@ export function createUiUpdateActions(set: AppStoreSet, get: AppStoreGet): Parti
       ) {
         // Why: reset on cycle-boundary states so stale rich content from a previous cycle can't resurface.
         update.updateChangelog = null
+        update.updateReleaseNotes = null
+        update.updateReleaseNotesVersion = null
       }
       // 'downloading'/'downloaded'/'error': leave updateChangelog untouched to keep the original 'available' content.
       const errorBecameActionable =
@@ -95,6 +111,8 @@ export function createUiUpdateActions(set: AppStoreSet, get: AppStoreGet): Parti
       set(update)
     },
     updateChangelog: null,
+    updateReleaseNotes: null,
+    updateReleaseNotesVersion: null,
     updateUserInitiatedCycle: false,
     updateSettingsRun: null,
     setUpdateStartedInSettings: (startedInSettings) =>

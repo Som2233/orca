@@ -18,6 +18,8 @@ export function UpdateCard(): React.JSX.Element | null {
   const t = useTranslate()
   const status = useAppStoreKey('updateStatus')
   const changelog: ChangelogData | null = useAppStoreKey('updateChangelog')
+  const cachedReleaseNotes = useAppStoreKey('updateReleaseNotes')
+  const cachedReleaseNotesVersion = useAppStoreKey('updateReleaseNotesVersion')
   const updateUserInitiatedCycle = useAppStoreKey('updateUserInitiatedCycle')
   const dismissedVersion = useAppStoreKey('dismissedUpdateVersion')
   const dismissUpdate = appStoreActions.dismissUpdate
@@ -242,10 +244,20 @@ export function UpdateCard(): React.JSX.Element | null {
     }
   }
 
+  const releaseNotes =
+    'releaseNotes' in status && status.releaseNotes !== undefined
+      ? status.releaseNotes
+      : 'version' in status &&
+          status.version &&
+          cachedReleaseNotesVersion !== null &&
+          cachedReleaseNotesVersion !== status.version
+        ? null
+        : cachedReleaseNotes
   const cardContent = (
     <UpdateCardStateContent
       status={status}
       changelog={changelog}
+      releaseNotes={releaseNotes}
       errorCard={errorCard}
       linuxPackageRecovery={linuxPackageRecovery}
       isLocalBuild={isLocalBuild}
