@@ -224,8 +224,7 @@ export async function openDeliverableArtifactInRightSplit(
       worktreeId,
       runtimeEnvironmentId,
       language: detectLanguage(name),
-      mode: 'edit',
-      readOnly: true
+      mode: 'edit'
     },
     { targetGroupId, placementWorkspaceId: worktreeId, preview: false, focusEditor: true }
   )

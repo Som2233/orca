@@ -27037,7 +27037,8 @@
     "editor": {
       "formatOnSave": {
         "failed": "Could not format {{file}}. Saving without formatting: {{reason}}"
-      }
+      },
+      "openMarkdownSource": "Open source"
     },
     "contextualTours": {
       "agentSessions": {

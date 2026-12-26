@@ -3,6 +3,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { NATIVE_CHAT_ARTIFACT_PREVIEW_MAX_BYTES } from '../../../shared/native-chat/artifacts/deliverable-artifact-types'
+import { resolveLocalFileRequestPath } from '../../ipc/filesystem/access/local-file-access-resolution'
+import { resolveOwnedPathTarget } from '../../ipc/shell/shell-owned-path-target'
+import type { RuntimeStore } from '../../runtime/construction/runtime-store-contract'
 import {
   readNativeChatDeliverableArtifactFile,
   trimIncompleteTrailingUtf8
@@ -152,5 +155,38 @@ describe('readNativeChatDeliverableArtifactFile', () => {
     } catch {
       // Skip symlink creation assertion on environments without symlink privileges.
     }
+  })
+
+  it('authorizes bot-session scratch deliverables outside bot home via user-file and shell reveal while keeping ungranted outside paths blocked', async () => {
+    const scratch = await makeTempScratch()
+    const botHome = join(scratch, '..', 'bot-home')
+    await mkdir(botHome, { recursive: true })
+    const reportPath = join(scratch, 'deliverables', 'report.md')
+    await writeFile(reportPath, '# Bot Deliverable', 'utf8')
+
+    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: authorization reads only these Store members.
+    const store = {
+      getRepos: () => [],
+      getProjects: () => [],
+      getProjectGroups: () => [{ id: 'g1', name: 'Bot', parentPath: botHome }],
+      getFolderWorkspaces: () => [
+        { id: 'bot-home-1', name: 'Bot', folderPath: botHome, projectGroupId: 'g1' }
+      ],
+      getSettings: () => ({ nestWorkspaces: false, workspaceDir: '' })
+    } as unknown as RuntimeStore
+
+    // Default project-root read without user-file stays blocked for outside paths.
+    await expect(resolveLocalFileRequestPath(reportPath, undefined, store)).rejects.toThrow(
+      /outside allowed directories/i
+    )
+
+    // Session-opened tab (`user-file` access) and local shell reveal both authorize the deliverable outside bot home.
+    await expect(
+      resolveLocalFileRequestPath(reportPath, { kind: 'user-file' }, store)
+    ).resolves.toBe(reportPath)
+    await expect(resolveOwnedPathTarget(reportPath, 'local', store)).resolves.toEqual({
+      ok: true,
+      path: reportPath
+    })
   })
 })

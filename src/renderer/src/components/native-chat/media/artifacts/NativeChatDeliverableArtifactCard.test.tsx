@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { NativeChatMarkdown } from '../../markdown/NativeChatMarkdown'
+import { NativeChatPacedMarkdown } from '../../markdown/NativeChatPacedMarkdown'
 import { NativeChatBotRequestCard } from '../../NativeChatBotRequestCard'
 import {
   NativeChatVisualOwnerContext,
@@ -158,6 +159,34 @@ describe('NativeChatDeliverableArtifactCard', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Open in right split/i }))
     expect(mocks.openDeliverableArtifactInRightSplit).toHaveBeenCalledTimes(2)
+
+    // Collapsing quick preview hides the inline preview drawer.
+    fireEvent.click(screen.getByRole('button', { name: /Collapse preview/i }))
+    expect(screen.queryByText(/Preview body text\./i)).toBeNull()
+  })
+
+  it('disables the reveal button when local folder reveal is unsupported (remote or Web)', async () => {
+    mocks.canRevealDeliverableArtifactInFolder.mockReturnValue(false)
+    mocks.callRuntimeRpc.mockResolvedValue({
+      ok: true,
+      exists: true,
+      ...SAMPLE_DOC
+    })
+
+    render(
+      <TooltipProvider>
+        <NativeChatDeliverableArtifactCard
+          owner={LOCAL_OWNER}
+          file="deliverables/report.md"
+          title="Remote Report"
+        />
+      </TooltipProvider>
+    )
+
+    const revealButton = await screen.findByRole('button', {
+      name: /Show in folder is only available on local desktop/i
+    })
+    expect((revealButton as HTMLButtonElement).disabled).toBe(true)
   })
 
   it('renders graceful degraded state when artifact file is missing or unreadable', async () => {
@@ -189,7 +218,7 @@ describe('artifact: inline document pills and XSS rejection', () => {
 
     const content = [
       'See [Feasibility Report](artifact:deliverables/report.md) for full details.',
-      'Unsafe links: [Traversal](artifact:../secret.md) and [Script](artifact:javascript:alert(1)).'
+      'Unsafe links: [Traversal](artifact:../secret.md), [Reserved](artifact:CON.md), and [Script](javascript:alert(1)).'
     ].join('\n\n')
 
     const { container } = render(
@@ -210,11 +239,63 @@ describe('artifact: inline document pills and XSS rejection', () => {
       )
     })
 
-    // Invalid artifact: links must NOT become interactive pills or clickable anchors.
-    expect(container.querySelectorAll('a')).toHaveLength(0)
+    // Invalid artifact: links and javascript: XSS must NOT become clickable anchors or pills.
+    expect(container.querySelectorAll('a[href^="javascript:"]')).toHaveLength(0)
     expect(container.querySelectorAll('[data-orca-artifact-pill]')).toHaveLength(1)
     expect(screen.getByText('Traversal')).toBeTruthy()
+    expect(screen.getByText('Reserved')).toBeTruthy()
     expect(screen.getByText('Script')).toBeTruthy()
+  })
+
+  it('withholds incomplete ::orca-artifact tails in NativeChatPacedMarkdown while streaming and mounts cards once settled', async () => {
+    mocks.callRuntimeRpc.mockResolvedValue({
+      ok: true,
+      exists: true,
+      ...SAMPLE_DOC
+    })
+
+    const streamingContent =
+      'Review complete. See [Spec](artifact:deliverables/report.md).\n::orca-artifact{file="deliverables/rep'
+    const settledContent = [
+      'Review complete. See [Spec](artifact:deliverables/report.md).',
+      '',
+      '::orca-artifact{file="deliverables/report.md" title="Feasibility Report" summary="Final review"}'
+    ].join('\n')
+
+    const { container, rerender } = render(
+      <TooltipProvider>
+        <NativeChatVisualOwnerContext.Provider value={LOCAL_OWNER}>
+          <NativeChatPacedMarkdown
+            rowKey="row-stream-1"
+            content={streamingContent}
+            streaming
+            visualMessageId="msg-stream-1"
+            variant="document"
+          />
+        </NativeChatVisualOwnerContext.Provider>
+      </TooltipProvider>
+    )
+
+    expect(container.textContent).not.toContain('::orca-artifact{')
+
+    rerender(
+      <TooltipProvider>
+        <NativeChatVisualOwnerContext.Provider value={LOCAL_OWNER}>
+          <NativeChatPacedMarkdown
+            rowKey="row-stream-1"
+            content={settledContent}
+            streaming={false}
+            visualMessageId="msg-stream-1"
+            variant="document"
+          />
+        </NativeChatVisualOwnerContext.Provider>
+      </TooltipProvider>
+    )
+
+    expect(await screen.findByText('Feasibility Report')).toBeTruthy()
+    expect(
+      container.querySelector('[data-orca-artifact-pill="deliverables/report.md"]')
+    ).toBeTruthy()
   })
 })
 

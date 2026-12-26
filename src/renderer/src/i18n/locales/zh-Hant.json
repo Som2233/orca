@@ -27005,7 +27005,8 @@
     "editor": {
       "formatOnSave": {
         "failed": "無法格式化 {{file}}。將不經格式化直接儲存：{{reason}}"
-      }
+      },
+      "openMarkdownSource": "開啟原始碼"
     },
     "tabGroup": {
       "splitPaneLanding": {

@@ -25883,7 +25883,8 @@
     "editor": {
       "formatOnSave": {
         "failed": "无法格式化 {{file}}。将不经格式化直接保存：{{reason}}"
-      }
+      },
+      "openMarkdownSource": "打开源码"
     },
     "tabGroup": {
       "splitPaneLanding": {

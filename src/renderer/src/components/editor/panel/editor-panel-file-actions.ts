@@ -57,5 +57,35 @@ export function editorPanelFileActions(
       }
     )
   }
-  return { handleOpenDiffTargetFile, handleOpenMarkdownPreview }
+  const handleOpenMarkdownSource = (): void => {
+    const { openFile, setEditorViewMode, setMarkdownViewMode } = useAppStore.getState()
+    const openedFileId = openFile(
+      {
+        filePath: file.filePath,
+        relativePath: file.relativePath,
+        worktreeId: file.worktreeId,
+        runtimeEnvironmentId: file.runtimeEnvironmentId,
+        externalSshTargetId: file.externalSshTargetId,
+        terminalArtifactGrantId: file.terminalArtifactGrantId,
+        language: 'markdown',
+        mode: 'edit',
+        ...(file.readOnly ? { readOnly: true } : {})
+      },
+      editorViewPlacement(useAppStore.getState(), file, viewStateId)
+    )
+    const setSource = (fileId: string) => {
+      setEditorViewMode(fileId, 'edit')
+      setMarkdownViewMode(fileId, 'source')
+    }
+    if (typeof openedFileId === 'string') {
+      setSource(openedFileId)
+    } else {
+      void openedFileId.then((id) => {
+        if (id) {
+          setSource(id)
+        }
+      })
+    }
+  }
+  return { handleOpenDiffTargetFile, handleOpenMarkdownPreview, handleOpenMarkdownSource }
 }
