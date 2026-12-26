@@ -1,6 +1,9 @@
 import { hasAppEnvironment } from '../../../shared/app-lifecycle/app-environment'
 import type { RemoteServerUpdateSupport } from '../../../shared/remote-runtime/host-catalog/remote-server-update'
-import { normalizeTagToVersion } from '../../../shared/updater/release-channel'
+import {
+  isNonCustomPrereleaseVersion,
+  normalizeTagToVersion
+} from '../../../shared/updater/release-channel'
 import { updateDelayDaysToMs } from '../../../shared/updater/update-delay'
 import type { DelayedUpdate, UpdateStatus } from '../../../shared/updater/update-status-types'
 import {
@@ -16,11 +19,7 @@ import {
   getEmergencyUpdateFloor,
   watchEmergencyUpdateFloor
 } from '../../updater/releases/updater-emergency-policy'
-import {
-  compareVersions,
-  isPrereleaseVersion,
-  isValidVersion
-} from '../../updater/releases/updater-fallback'
+import { compareVersions, isValidVersion } from '../../updater/releases/updater-fallback'
 import {
   applyEmergencyUpdateFloor,
   isTeamUpdatesDisabled,
@@ -196,7 +195,7 @@ export async function checkOrcadPinnedVersion(
     team: effectiveTeam,
     variant: 'default',
     version: appVersion,
-    includePrerelease: isPrereleaseVersion(normalized),
+    includePrerelease: isNonCustomPrereleaseVersion(normalized),
     memberChannel: null,
     ignoreDelay: false,
     getUpdateDelayDays: null

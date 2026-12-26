@@ -79,13 +79,21 @@ function compareSemverIdentifier(left, right) {
   return left < right ? -1 : left > right ? 1 : 0
 }
 
+function compareSemverCore(left, right) {
+  for (const field of ['major', 'minor', 'patch']) {
+    if (left[field] !== right[field]) {
+      return left[field] < right[field] ? -1 : 1
+    }
+  }
+  return 0
+}
+
 export function compareSemver(left, right) {
   const a = parseSemver(left)
   const b = parseSemver(right)
-  for (const field of ['major', 'minor', 'patch']) {
-    if (a[field] !== b[field]) {
-      return a[field] < b[field] ? -1 : 1
-    }
+  const coreCmp = compareSemverCore(a, b)
+  if (coreCmp !== 0) {
+    return coreCmp
   }
   if (a.prerelease.length === 0 && b.prerelease.length === 0) {
     return 0
@@ -124,9 +132,19 @@ export function readBaselinePackageVersion(packageJsonPath = DEFAULT_PACKAGE_JSO
 
 export function assertVersionGreaterThanBaseline(version, baselineVersion) {
   const validated = assertValidCustomReleaseVersion(version)
+  const target = parseSemver(validated)
+  const baseline = parseSemver(baselineVersion)
+  if (baseline.prerelease.length === 0) {
+    if (compareSemverCore(target, baseline) < 0) {
+      throw new Error(
+        `Custom release version "${validated}" must have major.minor.patch >= baseline package.json version "${baselineVersion}"`
+      )
+    }
+    return validated
+  }
   if (compareSemver(validated, baselineVersion) <= 0) {
     throw new Error(
-      `Custom release version "${validated}" must be strictly greater than baseline package.json version "${baselineVersion}" (in SemVer, X.Y.Z-custom.N < X.Y.Z)`
+      `Custom release version "${validated}" must be strictly greater than prerelease baseline package.json version "${baselineVersion}"`
     )
   }
   return validated
