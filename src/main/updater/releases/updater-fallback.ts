@@ -55,6 +55,7 @@ export function statusesEqual(left: UpdateStatus, right: UpdateStatus): boolean 
         left.version === right.version &&
         left.activeNudgeId === right.activeNudgeId &&
         left.releaseUrl === right.releaseUrl &&
+        left.releaseNotes === right.releaseNotes &&
         // Changelog objects are recreated per check; dedupe by presence rather than reference.
         Boolean(left.changelog) === Boolean(right.changelog)
       )
@@ -63,6 +64,7 @@ export function statusesEqual(left: UpdateStatus, right: UpdateStatus): boolean 
         right.state === 'downloading' &&
         left.version === right.version &&
         left.activeNudgeId === right.activeNudgeId &&
+        left.releaseNotes === right.releaseNotes &&
         left.percent === right.percent
       )
     case 'downloaded':
@@ -71,6 +73,7 @@ export function statusesEqual(left: UpdateStatus, right: UpdateStatus): boolean 
         left.version === right.version &&
         left.activeNudgeId === right.activeNudgeId &&
         left.releaseUrl === right.releaseUrl &&
+        left.releaseNotes === right.releaseNotes &&
         left.automaticInstallHeld === right.automaticInstallHeld &&
         left.teamRestart?.phase === right.teamRestart?.phase &&
         left.teamRestart?.deadlineAt === right.teamRestart?.deadlineAt &&

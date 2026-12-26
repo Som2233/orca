@@ -2,10 +2,26 @@
 
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { copyFileSync, existsSync, readFileSync, statSync } from 'node:fs'
+import { copyFileSync, existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import YAML from 'yaml'
 import { resolvePnpmCliInvocation } from '../tool-invocation/pnpm-cli-invocation.mjs'
+import {
+  buildDefaultCustomReleaseNotes,
+  formatYamlReleaseNotesField,
+  normalizeCustomReleaseNotes,
+  resolveCustomReleaseNotes,
+  upsertReleaseNotesInManifest
+} from './custom-win-release-notes.mjs'
+
+export {
+  buildDefaultCustomReleaseNotes,
+  formatYamlReleaseNotesField,
+  normalizeCustomReleaseNotes,
+  resolveCustomReleaseNotes,
+  upsertReleaseNotesInManifest
+}
 
 export const CUSTOM_RELEASE_VERSION_RE =
   /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-custom\.[1-9]\d*$/
@@ -143,88 +159,63 @@ export function assertValidTargetRef(target) {
   return target
 }
 
-function unquoteYamlScalar(rawValue) {
-  const trimmed = rawValue.trim()
-  if (
-    (trimmed.startsWith("'") && trimmed.endsWith("'") && trimmed.length >= 2) ||
-    (trimmed.startsWith('"') && trimmed.endsWith('"') && trimmed.length >= 2)
-  ) {
-    return trimmed.slice(1, -1)
-  }
-  return trimmed
-}
-
 export function parseWindowsUpdateManifest(manifestText) {
   if (typeof manifestText !== 'string' || manifestText.trim().length === 0) {
     throw new Error('Windows update manifest (latest.yml) is empty')
   }
-  const fields = {}
-  const firstFile = {}
-  let inFiles = false
-  let fileEntryCount = 0
   const normalizedText = manifestText.replace(/^\uFEFF/, '')
-  for (const rawLine of normalizedText.split(/\r?\n/)) {
-    if (!rawLine || rawLine.startsWith('#')) {
-      continue
-    }
-    if (!/^\s/.test(rawLine)) {
-      const topMatch = /^([A-Za-z0-9_-]+):\s*(.*)$/.exec(rawLine)
-      inFiles = topMatch?.[1] === 'files'
-      if (
-        topMatch &&
-        (topMatch[1] === 'version' || topMatch[1] === 'path' || topMatch[1] === 'sha512')
-      ) {
-        fields[topMatch[1]] = unquoteYamlScalar(topMatch[2])
-      }
-      continue
-    }
-    if (!inFiles) {
-      continue
-    }
-    const itemMatch = /^\s*-\s*(.*)$/.exec(rawLine)
-    if (itemMatch) {
-      fileEntryCount += 1
-      if (fileEntryCount === 1 && itemMatch[1]) {
-        const inlineField = /^([A-Za-z0-9_-]+):\s*(.*)$/.exec(itemMatch[1])
-        if (inlineField && (inlineField[1] === 'url' || inlineField[1] === 'sha512')) {
-          firstFile[inlineField[1]] = unquoteYamlScalar(inlineField[2])
-        }
-      }
-      continue
-    }
-    if (fileEntryCount === 1) {
-      const nestedField = /^\s+([A-Za-z0-9_-]+):\s*(.*)$/.exec(rawLine)
-      if (nestedField && (nestedField[1] === 'url' || nestedField[1] === 'sha512')) {
-        firstFile[nestedField[1]] = unquoteYamlScalar(nestedField[2])
-      }
-    }
+  let parsed
+  try {
+    parsed = YAML.parse(normalizedText)
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error)
+    throw new Error(`Windows update manifest (latest.yml) is invalid YAML: ${detail}`)
   }
-  if (!fields.version) {
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('Windows update manifest (latest.yml) must parse to a YAML mapping')
+  }
+
+  const version = typeof parsed.version === 'string' ? parsed.version.trim() : ''
+  const manifestPath = typeof parsed.path === 'string' ? parsed.path.trim() : ''
+  const sha512 = typeof parsed.sha512 === 'string' ? parsed.sha512.trim() : ''
+  const firstEntry =
+    Array.isArray(parsed.files) && parsed.files.length > 0 && typeof parsed.files[0] === 'object'
+      ? parsed.files[0]
+      : null
+  const firstFileUrl = firstEntry && typeof firstEntry.url === 'string' ? firstEntry.url.trim() : ''
+  const firstFileSha512 =
+    firstEntry && typeof firstEntry.sha512 === 'string' ? firstEntry.sha512.trim() : ''
+  const releaseDate = typeof parsed.releaseDate === 'string' ? parsed.releaseDate : undefined
+  const releaseNotes = typeof parsed.releaseNotes === 'string' ? parsed.releaseNotes : undefined
+
+  if (!version) {
     throw new Error('Windows update manifest (latest.yml) is missing top-level "version"')
   }
-  if (!fields.path) {
+  if (!manifestPath) {
     throw new Error('Windows update manifest (latest.yml) is missing top-level "path"')
   }
-  if (!fields.sha512) {
+  if (!sha512) {
     throw new Error('Windows update manifest (latest.yml) is missing top-level "sha512"')
   }
-  if (!firstFile.url) {
+  if (!firstFileUrl) {
     throw new Error('Windows update manifest (latest.yml) is missing "files[0].url"')
   }
-  if (firstFile.url !== fields.path) {
+  if (firstFileUrl !== manifestPath) {
     throw new Error(
-      `latest.yml files[0].url mismatch: expected "${fields.path}", found "${firstFile.url}"`
+      `latest.yml files[0].url mismatch: expected "${manifestPath}", found "${firstFileUrl}"`
     )
   }
-  if (firstFile.sha512 && firstFile.sha512 !== fields.sha512) {
+  if (firstFileSha512 && firstFileSha512 !== sha512) {
     throw new Error('latest.yml files[0].sha512 does not match top-level "sha512"')
   }
   return {
-    version: fields.version,
-    path: fields.path,
-    sha512: fields.sha512,
-    firstFileUrl: firstFile.url,
-    ...(firstFile.sha512 ? { firstFileSha512: firstFile.sha512 } : {})
+    version,
+    path: manifestPath,
+    sha512,
+    firstFileUrl,
+    ...(firstFileSha512 ? { firstFileSha512 } : {}),
+    ...(releaseDate !== undefined ? { releaseDate } : {}),
+    ...(releaseNotes !== undefined ? { releaseNotes } : {})
   }
 }
 
@@ -259,14 +250,20 @@ function assertNonEmptyFile(filePath, label) {
   return stats.size
 }
 
-export function prepareAndVerifyCustomWinAssets({ distDir = DEFAULT_DIST_DIR, expectedVersion }) {
+export function prepareAndVerifyCustomWinAssets({
+  distDir = DEFAULT_DIST_DIR,
+  expectedVersion,
+  repo = DEFAULT_CUSTOM_RELEASE_REPO,
+  notesFile,
+  notes
+}) {
   const version = assertValidCustomReleaseVersion(expectedVersion)
   const resolvedDistDir = resolve(distDir)
   const latestYmlPath = join(resolvedDistDir, 'latest.yml')
   assertNonEmptyFile(latestYmlPath, 'latest.yml')
 
-  const latestYmlText = readFileSync(latestYmlPath, 'utf8')
-  const manifest = parseWindowsUpdateManifest(latestYmlText)
+  const originalLatestYmlText = readFileSync(latestYmlPath, 'utf8')
+  const manifest = parseWindowsUpdateManifest(originalLatestYmlText)
   if (manifest.version !== version) {
     throw new Error(
       `latest.yml version mismatch: expected "${version}", found "${manifest.version}"`
@@ -274,11 +271,39 @@ export function prepareAndVerifyCustomWinAssets({ distDir = DEFAULT_DIST_DIR, ex
   }
   assertSafeInstallerFilename(manifest.path)
 
+  const resolvedNotes = resolveCustomReleaseNotes({ version, repo, notesFile, notes })
+  const updatedLatestYmlText = upsertReleaseNotesInManifest(
+    originalLatestYmlText,
+    resolvedNotes.releaseNotes
+  )
+  writeFileSync(latestYmlPath, updatedLatestYmlText, 'utf8')
+
   const stableYmlPath = join(resolvedDistDir, 'stable.yml')
   copyFileSync(latestYmlPath, stableYmlPath)
-  const stableYmlText = readFileSync(stableYmlPath, 'utf8')
-  if (stableYmlText !== latestYmlText) {
-    throw new Error('stable.yml content does not match latest.yml after copy')
+
+  const latestBytes = readFileSync(latestYmlPath)
+  const stableBytes = readFileSync(stableYmlPath)
+  if (Buffer.compare(latestBytes, stableBytes) !== 0) {
+    throw new Error('stable.yml content does not match latest.yml byte-for-byte after copy')
+  }
+
+  const verifiedLatest = parseWindowsUpdateManifest(latestBytes.toString('utf8'))
+  const verifiedStable = parseWindowsUpdateManifest(stableBytes.toString('utf8'))
+  if (
+    !verifiedLatest.releaseNotes ||
+    verifiedLatest.releaseNotes !== resolvedNotes.releaseNotes ||
+    verifiedStable.releaseNotes !== resolvedNotes.releaseNotes
+  ) {
+    throw new Error(
+      'Generated latest.yml/stable.yml failed post-generation releaseNotes verification'
+    )
+  }
+
+  const notesFilePath = join(resolvedDistDir, 'release-notes.md')
+  writeFileSync(notesFilePath, `${resolvedNotes.releaseNotes}\n`, 'utf8')
+  const verifiedNotesBody = normalizeCustomReleaseNotes(readFileSync(notesFilePath, 'utf8'))
+  if (verifiedNotesBody !== resolvedNotes.releaseNotes) {
+    throw new Error('Generated release-notes.md does not match manifest releaseNotes')
   }
 
   const blockmapName = `${manifest.path}.blockmap`
@@ -302,6 +327,9 @@ export function prepareAndVerifyCustomWinAssets({ distDir = DEFAULT_DIST_DIR, ex
     version,
     installerName: manifest.path,
     sha512: actualSha512,
+    releaseNotes: resolvedNotes.releaseNotes,
+    releaseNotesSource: resolvedNotes.source,
+    notesFilePath,
     assets
   }
 }
@@ -310,7 +338,8 @@ export function buildGhReleaseCreateArgs({
   version,
   repo = DEFAULT_CUSTOM_RELEASE_REPO,
   target,
-  assetPaths
+  assetPaths,
+  notesFilePath
 }) {
   const validatedVersion = assertValidCustomReleaseVersion(version)
   if (!REPO_SLUG_RE.test(repo)) {
@@ -318,6 +347,9 @@ export function buildGhReleaseCreateArgs({
   }
   if (!Array.isArray(assetPaths) || assetPaths.length !== 4) {
     throw new Error(`Expected exactly 4 release assets, got ${assetPaths?.length ?? 0}`)
+  }
+  if (typeof notesFilePath !== 'string' || !notesFilePath.trim()) {
+    throw new Error('Missing required notesFilePath for gh release create')
   }
   const tag = `v${validatedVersion}`
   const args = [
@@ -330,7 +362,8 @@ export function buildGhReleaseCreateArgs({
     '--title',
     `Orca ${tag}`,
     '--latest',
-    '--generate-notes'
+    '--notes-file',
+    notesFilePath
   ]
   if (target !== undefined) {
     args.push('--target', assertValidTargetRef(target))
@@ -346,6 +379,8 @@ export function parseArgs(argv) {
   let distDir = DEFAULT_DIST_DIR
   let repo = DEFAULT_CUSTOM_RELEASE_REPO
   let target
+  let notesFile
+  let notes
 
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index]
@@ -376,6 +411,10 @@ export function parseArgs(argv) {
       repo = readValue('--repo')
     } else if (arg === '--target' || arg.startsWith('--target=')) {
       target = assertValidTargetRef(readValue('--target'))
+    } else if (arg === '--notes-file' || arg.startsWith('--notes-file=')) {
+      notesFile = readValue('--notes-file')
+    } else if (arg === '--notes' || arg.startsWith('--notes=')) {
+      notes = readValue('--notes')
     } else {
       throw new Error(`Unknown argument: ${arg}`)
     }
@@ -391,7 +430,11 @@ export function parseArgs(argv) {
   if (!distDir || !distDir.trim()) {
     throw new Error('Invalid --dist-dir: must be a non-empty path')
   }
+  if (notesFile !== undefined && !notesFile.trim()) {
+    throw new Error('Invalid --notes-file: must be a non-empty path')
+  }
 
+  // Note: when both --notes-file and --notes are passed, --notes-file takes priority.
   return {
     version: validatedVersion,
     dryRun: !publish,
@@ -399,7 +442,9 @@ export function parseArgs(argv) {
     skipBuild,
     distDir,
     repo,
-    ...(target !== undefined ? { target } : {})
+    ...(target !== undefined ? { target } : {}),
+    ...(notesFile !== undefined ? { notesFile } : {}),
+    ...(notes !== undefined ? { notes } : {})
   }
 }
 
@@ -448,19 +493,26 @@ export function main(
   }
   const prepared = prepareAndVerifyCustomWinAssets({
     distDir: options.distDir,
-    expectedVersion: options.version
+    expectedVersion: options.version,
+    repo: options.repo,
+    notesFile: options.notesFile,
+    notes: options.notes
   })
   const ghArgs = buildGhReleaseCreateArgs({
     version: options.version,
     repo: options.repo,
     target: options.target,
-    assetPaths: prepared.assets.map((asset) => asset.path)
+    assetPaths: prepared.assets.map((asset) => asset.path),
+    notesFilePath: prepared.notesFilePath
   })
 
   console.log(`[custom-win-publish] Verified 4 release assets for ${prepared.tag}:`)
   for (const asset of prepared.assets) {
     console.log(`  - ${asset.name} (${asset.size} bytes)`)
   }
+  console.log(
+    `[custom-win-publish] Release notes (${prepared.releaseNotesSource}): ${prepared.notesFilePath}`
+  )
   console.log(`[custom-win-publish] gh command: gh ${ghArgs.join(' ')}`)
 
   if (options.dryRun) {

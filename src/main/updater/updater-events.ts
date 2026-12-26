@@ -1,4 +1,5 @@
 import { app } from 'electron'
+import { buildDownloadedUpdateStatus, extractReleaseNotesField } from './updater-release-notes'
 import {
   isMacInstallerReady,
   registerMacUpdaterEvents,
@@ -179,6 +180,7 @@ export function registerAutoUpdaterHandlers({
             state: 'available',
             version: info.version,
             changelog,
+            ...extractReleaseNotesField(info.releaseNotes),
             // Tell clients this host cannot self-update before offering a download.
             ...(isExternallyManagedLinuxInstall() ? { externallyManaged: true } : {})
           },
@@ -288,7 +290,7 @@ export function registerAutoUpdaterHandlers({
       sendStatus({ state: 'downloading', percent: 100, version: info.version })
       return
     }
-    sendStatus({ state: 'downloaded', version: info.version, releaseUrl: getKnownReleaseUrl() })
+    sendStatus(buildDownloadedUpdateStatus(info, getKnownReleaseUrl()))
   })
 
   autoUpdater.on('error', (err) => {
