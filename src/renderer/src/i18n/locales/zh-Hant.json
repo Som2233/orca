@@ -36617,5 +36617,93 @@
   "resetUndo": {
     "message": "{{setting}} 已重設為預設值",
     "undo": "復原"
+  },
+  "botCapabilities": {
+    "mcp": {
+      "inheritedPluginSummary": "繼承自 Agent 外掛",
+      "inheritedSummary": "繼承自 Agent 原生設定",
+      "hostListSource": "Orca 主機 MCP 清單",
+      "agentNativeSource": "Agent 原生設定"
+    },
+    "section": {
+      "itemCount_one": "{{count}} 項",
+      "itemCount_other": "{{count}} 項"
+    },
+    "filter": {
+      "all": "全部",
+      "mcp": "MCP",
+      "cli": "CLI",
+      "skills": "Skill",
+      "ariaLabel": "能力分類"
+    },
+    "toolbar": {
+      "refresh": "重新整理能力",
+      "searchPlaceholder": "篩選能力…",
+      "searchAriaLabel": "篩選能力",
+      "showBuiltins": "顯示內建基礎項 ({{count}})"
+    },
+    "sections": {
+      "mcp": "MCP 服務",
+      "cli": "本機 CLI",
+      "skills": "擴充與專屬 Skill"
+    },
+    "empty": {
+      "mcp": "此 Bot 尚未啟用 MCP 服務。",
+      "cli": "此 Bot 尚未授權本機 CLI 工具。",
+      "skills": "此 Bot 尚未啟用擴充或掛載的 Skill。"
+    },
+    "cli": {
+      "notFoundOnPath": "未在 PATH 中找到",
+      "versionNotChecked": "尚未檢測"
+    },
+    "source": {
+      "botMounted": "按需掛載",
+      "globalPassive": "全域被動注入",
+      "runtimeInherited": "底座繼承",
+      "builtin": "內建基礎"
+    },
+    "origin": {
+      "botMounted": "為此 Bot 專屬掛載，移除後僅影響目前 Bot。",
+      "globalPassive": "由全域或主機設定被動注入，在此稽核檢視中為唯讀。",
+      "runtimeInherited": "繼承自 Agent 底座的原生設定，在此處為唯讀。",
+      "builtin": "Orca 或 Agent 底座隨附的內建能力，為唯讀項目。"
+    },
+    "detail": {
+      "mcpSubtitle": "MCP 服務設定與狀態",
+      "transport": "傳輸方式",
+      "endpoint": "端點 / 指令",
+      "problemLabel": "狀態異常",
+      "command": "指令",
+      "description": "說明",
+      "resolvedPath": "解析路徑",
+      "version": "版本",
+      "location": "位置",
+      "linkedCli": "關聯的 CLI",
+      "shortSummary": "能力面板簡短介紹",
+      "shortSummaryNotice": "僅於能力面板顯示，不修改 SKILL.md 原文",
+      "shortSummaryPlaceholder": "為能力面板新增一句簡短介紹…",
+      "shortSummaryEmpty": "尚未設定簡短介紹。",
+      "originalSkillContent": "原始 SKILL.md 描述與正文",
+      "originalDescription": "原始描述",
+      "skillPreview": "SKILL.md 預覽",
+      "loading": "載入中…",
+      "emptyPreview": "暫無預覽內容。",
+      "previewTruncated": "預覽已截斷至 32 KB。",
+      "transportUnknown": "未知"
+    },
+    "actions": {
+      "removeFromBot": "從目前 Bot 移除",
+      "checkVersion": "檢測版本",
+      "saveSummary": "儲存",
+      "clearSummary": "清除"
+    },
+    "errors": {
+      "probeFailed": "檢測 CLI 版本失敗",
+      "removeFailed": "移除能力失敗",
+      "detailFailed": "載入 Skill 詳情失敗",
+      "summarySaveFailed": "儲存簡短介紹失敗",
+      "summaryClearFailed": "清除簡短介紹失敗"
+    },
+    "tab": "能力"
   }
 }

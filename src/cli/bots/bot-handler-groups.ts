@@ -60,6 +60,25 @@ export const BOT_HANDLER_GROUPS: HandlerGroup[] = [
     load: async () => (await import('./bot-tools.js')).BOT_TOOLS_HANDLERS
   },
   {
+    name: 'bot-capabilities',
+    keys: [
+      'bot cli registry list',
+      'bot cli registry add',
+      'bot cli registry rm',
+      'bot cli list',
+      'bot cli add',
+      'bot cli rm',
+      'bot skills vault list',
+      'bot skills list',
+      'bot skills add',
+      'bot skills rm',
+      'bot skills summary list',
+      'bot skills summary set',
+      'bot skills summary rm'
+    ],
+    load: async () => (await import('./bot-capabilities-cli.js')).BOT_CAPABILITIES_HANDLERS
+  },
+  {
     name: 'webhooks',
     keys: ['webhooks list', 'webhooks show', 'webhooks calls', 'webhooks check'],
     load: async () => (await import('../webhooks/webhooks.js')).WEBHOOK_HANDLERS

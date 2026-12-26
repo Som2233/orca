@@ -36638,5 +36638,93 @@
   "resetUndo": {
     "message": "{{setting}} reset to default",
     "undo": "Undo"
+  },
+  "botCapabilities": {
+    "mcp": {
+      "inheritedPluginSummary": "Inherited from agent plugin",
+      "inheritedSummary": "Inherited from agent native config",
+      "hostListSource": "Orca Host MCP list",
+      "agentNativeSource": "Agent native config"
+    },
+    "section": {
+      "itemCount_one": "{{count}} item",
+      "itemCount_other": "{{count}} items"
+    },
+    "filter": {
+      "all": "All",
+      "mcp": "MCP",
+      "cli": "CLI",
+      "skills": "Skills",
+      "ariaLabel": "Capability categories"
+    },
+    "toolbar": {
+      "refresh": "Refresh capabilities",
+      "searchPlaceholder": "Filter capabilities…",
+      "searchAriaLabel": "Filter capabilities",
+      "showBuiltins": "Show built-in basics ({{count}})"
+    },
+    "sections": {
+      "mcp": "MCP Services",
+      "cli": "Local CLI",
+      "skills": "Extended & Bot Skills"
+    },
+    "empty": {
+      "mcp": "No MCP services active for this bot.",
+      "cli": "No local CLI tools authorized for this bot.",
+      "skills": "No extended or mounted skills active for this bot."
+    },
+    "cli": {
+      "notFoundOnPath": "Not found on PATH",
+      "versionNotChecked": "Not checked yet"
+    },
+    "source": {
+      "botMounted": "Mounted",
+      "globalPassive": "Global passive",
+      "runtimeInherited": "Inherited",
+      "builtin": "Built-in"
+    },
+    "origin": {
+      "botMounted": "Mounted specifically for this bot. Removing it affects only this bot.",
+      "globalPassive": "Passively injected from global or host configuration. Read-only in this audit view.",
+      "runtimeInherited": "Inherited from the agent runtime’s native configuration. Read-only here.",
+      "builtin": "Built-in capability shipped by Orca or the agent runtime. Read-only."
+    },
+    "detail": {
+      "mcpSubtitle": "MCP service configuration and status",
+      "transport": "Transport",
+      "endpoint": "Endpoint / Command",
+      "problemLabel": "Status issue",
+      "command": "Command",
+      "description": "Description",
+      "resolvedPath": "Resolved path",
+      "version": "Version",
+      "location": "Location",
+      "linkedCli": "Referenced CLIs",
+      "shortSummary": "Panel Short Summary",
+      "shortSummaryNotice": "Shown only in Capabilities panel; does not modify SKILL.md",
+      "shortSummaryPlaceholder": "Add a concise 1-line summary for this panel…",
+      "shortSummaryEmpty": "No custom short summary set.",
+      "originalSkillContent": "Original SKILL.md Description & Body",
+      "originalDescription": "Original description",
+      "skillPreview": "SKILL.md preview",
+      "loading": "Loading…",
+      "emptyPreview": "No preview available.",
+      "previewTruncated": "Preview truncated to 32 KB.",
+      "transportUnknown": "Unknown"
+    },
+    "actions": {
+      "removeFromBot": "Remove from this bot",
+      "checkVersion": "Check version",
+      "saveSummary": "Save",
+      "clearSummary": "Clear"
+    },
+    "errors": {
+      "probeFailed": "Failed to check CLI version",
+      "removeFailed": "Failed to remove capability",
+      "detailFailed": "Failed to load skill details",
+      "summarySaveFailed": "Failed to save short summary",
+      "summaryClearFailed": "Failed to clear short summary"
+    },
+    "tab": "Capabilities"
   }
 }
