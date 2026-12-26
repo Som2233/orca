@@ -194,5 +194,10 @@ export const BOT_HANDLER_GROUPS: HandlerGroup[] = [
     name: 'telegram',
     keys: ['telegram find', 'telegram read', 'telegram post'],
     load: async () => (await import('../telegram/telegram.js')).TELEGRAM_HANDLERS
+  },
+  {
+    name: 'bot-avatar-rig',
+    keys: ['bot set-avatar-rig'],
+    load: async () => (await import('./bot-avatar-rig.js')).BOT_AVATAR_RIG_HANDLERS
   }
 ]

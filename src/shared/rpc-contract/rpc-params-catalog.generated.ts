@@ -185,6 +185,7 @@ import {
   BotSlackIconUpload,
   BotSlackIconWanted
 } from './bot-avatar-params'
+import { BotAvatarRigClear, BotAvatarRigRead, BotAvatarRigSet } from './bot-avatar-rig-params'
 import {
   BotOfferKey,
   BotRemoteOfferReceipt,
@@ -1526,6 +1527,9 @@ export const RPC_PARAMS_BY_METHOD = {
   'bots.agentChoices': BotAgentChoices,
   'bots.asks': BotAsks,
   'bots.avatar.read': BotAvatarRead,
+  'bots.avatar.rig.clear': BotAvatarRigClear,
+  'bots.avatar.rig.read': BotAvatarRigRead,
+  'bots.avatar.rig.set': BotAvatarRigSet,
   'bots.avatar.slackIcon.upload': BotSlackIconUpload,
   'bots.avatar.slackIcon.wanted': BotSlackIconWanted,
   'bots.avatar.upload': BotAvatarUpload,

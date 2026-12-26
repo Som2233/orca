@@ -2,6 +2,7 @@ import type { CommandSpec } from '../discovery/command-spec'
 import { CLI_GLOBAL_FLAGS as GLOBAL_FLAGS } from '../../shared/cli/cli-argument-boundary'
 import { BOT_REPLY_COMMAND_SPEC } from './bot-reply'
 import { BOT_CHATS_CLOSE_COMMAND_SPEC } from './bot-chats-close'
+import { BOT_SET_AVATAR_RIG_COMMAND_SPEC } from './bot-avatar-rig'
 
 const BOT_NOTES = ['A bot lives on the computer that runs the command, in ~/.orca/bots/<name>.']
 
@@ -268,5 +269,6 @@ export const BOT_COMMAND_SPECS: CommandSpec[] = [
       'Run from a bot’s chat it changes that bot; the chat shows what changed.',
       '--focus "" clears it, so the bot looks for anything waiting on its owner.'
     ]
-  }
+  },
+  BOT_SET_AVATAR_RIG_COMMAND_SPEC
 ]
