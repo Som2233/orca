@@ -21991,6 +21991,49 @@
   },
   "components": {
     "native-chat": {
+      "swarm": {
+        "slashDescriptionWithNote": "协调多个并行智能体（预览版，配额消耗较高）",
+        "slashPreviewNote": "（预览版，配额消耗较高）",
+        "slashArgumentHint": "<任务>",
+        "untitled": "智能体集群",
+        "remoteBadge": "远程面板",
+        "progressLabel": "已完成 {{done}} / {{total}}",
+        "inspectMember": "查看 {{name}}",
+        "noActiveMembers": "暂无活跃成员。",
+        "counts": {
+          "working": "工作中 {{count}}",
+          "sleeping": "休眠中 {{count}}"
+        },
+        "groups": {
+          "working": "正在工作",
+          "sleeping": "休眠 / 等待",
+          "inactiveFooter": "已停止 / 已结束 · {{count}}"
+        },
+        "role": {
+          "coordinator": "总管",
+          "monitor": "监控",
+          "narrator": "播报",
+          "worker": "成员"
+        },
+        "wake": {
+          "mentions": "等待提及唤醒",
+          "board": "等待留言板消息",
+          "sleeping": "休眠中"
+        },
+        "status": {
+          "stopped": "已停止",
+          "killed": "已终止"
+        },
+        "attention": {
+          "heading": "需要关注（{{count}}）",
+          "error": "错误",
+          "quota": "配额",
+          "approval": "待审批",
+          "stuck": "已停滞",
+          "modelError": "模型错误",
+          "stepFailed": "步骤失败"
+        }
+      },
       "install": {
         "checking": "正在检查 {{agent}} 是否已在此主机上就绪…",
         "cliInstall": "安装",

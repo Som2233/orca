@@ -2370,6 +2370,10 @@
       "viewedFile": "{{path}} 已檢視"
     },
     "native-chat": {
+      "swarm": {
+        "slashDescriptionWithNote": "協調多個並行代理程式（預覽版，配額消耗較高）",
+        "slashPreviewNote": "（預覽版，配額消耗較高）"
+      },
       "botRuns": {
         "today": "今天",
         "yesterday": "昨天",

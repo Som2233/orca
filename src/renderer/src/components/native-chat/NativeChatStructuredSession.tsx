@@ -370,7 +370,7 @@ export function NativeChatStructuredSession(props: Omit<NativeChatStructuredView
               <NativeChatStructuredComposerTrayStack
                 hideTabStrips={prompt !== null}
                 runtimeContext={imageRuntimeContext}
-                {...{ controller, pane: activeProps, transport, focusComposer }}
+                {...{ controller, pane: activeProps, paneKey, transport, focusComposer }}
                 queue={{
                   controller: submits.queuedMessages,
                   chatWorktreeId: ownerWorktreeId ?? null,

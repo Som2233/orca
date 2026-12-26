@@ -23253,6 +23253,49 @@
       "useKnownId": "Use known user ID \"{{value0}}\""
     },
     "native-chat": {
+      "swarm": {
+        "slashDescriptionWithNote": "Coordinate parallel agents (Preview & Quota Heavy)",
+        "slashPreviewNote": "(Preview & Quota Heavy)",
+        "slashArgumentHint": "<task>",
+        "untitled": "Swarm",
+        "remoteBadge": "Remote board",
+        "progressLabel": "{{done}} of {{total}}",
+        "inspectMember": "Inspect {{name}}",
+        "noActiveMembers": "No active members yet.",
+        "counts": {
+          "working": "Working {{count}}",
+          "sleeping": "Sleeping {{count}}"
+        },
+        "groups": {
+          "working": "Working",
+          "sleeping": "Sleeping / Waiting",
+          "inactiveFooter": "Stopped / finished · {{count}}"
+        },
+        "role": {
+          "coordinator": "Coordinator",
+          "monitor": "Monitor",
+          "narrator": "Narrator",
+          "worker": "Member"
+        },
+        "wake": {
+          "mentions": "Waiting for @mention",
+          "board": "Waiting for board message",
+          "sleeping": "Sleeping"
+        },
+        "status": {
+          "stopped": "Stopped",
+          "killed": "Killed"
+        },
+        "attention": {
+          "heading": "Needs attention ({{count}})",
+          "error": "Error",
+          "quota": "Quota",
+          "approval": "Approval",
+          "stuck": "Stuck",
+          "modelError": "Model error",
+          "stepFailed": "Step failed"
+        }
+      },
       "install": {
         "checking": "Checking whether {{agent}} is ready on this host…",
         "cliInstall": "Install",

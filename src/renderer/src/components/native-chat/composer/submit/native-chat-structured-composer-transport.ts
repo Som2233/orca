@@ -94,4 +94,6 @@ export type NativeChatStructuredComposerTransport = {
   /** The host has not confirmed this chat: session uploads wait for publication. */
   sessionPending?: boolean
   sessionPendingNotice?: string
+  /** Incremented when an Antigravity session submits `/swarm ...` so the Swarm strip subscribes. */
+  swarmSubmittedSeq?: number
 }

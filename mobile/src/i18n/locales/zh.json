@@ -2320,6 +2320,10 @@
       "viewedFile": "{{path}} 已查看"
     },
     "native-chat": {
+      "swarm": {
+        "slashDescriptionWithNote": "协调多个并行智能体（预览版，配额消耗较高）",
+        "slashPreviewNote": "（预览版，配额消耗较高）"
+      },
       "botRuns": {
         "today": "今天",
         "yesterday": "昨天",
