@@ -120,6 +120,8 @@ export type PersistedUIState = {
   /** The Bots section's Bot options. Absent means Manual order, nothing hidden. */
   botSidebarView?: BotSidebarView
   botSidebarFolders?: BotFolderMirror
+  /** Canonical primary bot ID (`<botId>` for local, `<hostId>/<botId>` for paired remote); null/absent means none. */
+  primaryBotId?: string | null
   /** The Bots section's host filter; null means all hosts. Separate from the projects' and Agents'. */
   botsVisibleHostIds?: VisibleWorkspaceHostIds
   /** A bot chat's manual fold in Activity and the sidebar, by `botChatFoldKey`. Absent means none. */

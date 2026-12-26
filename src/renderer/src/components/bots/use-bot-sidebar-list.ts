@@ -27,9 +27,21 @@ import {
   type BotHomeWorkerInput
 } from './use-bot-sidebar-arrangement'
 import { useBotPreviewFacts } from './BotCollapsedPreview'
+import { sharedBotHostOf } from '@/runtime/hosts/shared-bot-hosts/shared-bot-host-catalog'
 import { folderWorkspaceKey } from '../../../../shared/workspace/identity/workspace-scope'
+import { partitionPrimaryBotEntry, primaryBotEntryKey } from '#shared/bots/bot-primary'
 
 const emptyIds: ReadonlySet<string> = new Set()
+
+/** True when a folder hides non-primary saved members via filters rather than primary-bot promotion. */
+export function isFolderMembersFiltered(
+  folderKeys: readonly string[],
+  savedIds: ReadonlySet<string>,
+  primaryEntryKey: string | null
+): boolean {
+  return folderKeys.some((key) => key !== primaryEntryKey && savedIds.has(key))
+}
+
 export function useBotSidebarList(
   savedEntries: BotSidebarSelectionEntry[],
   botWorkspaceId: string | null,
@@ -73,11 +85,30 @@ export function useBotSidebarList(
     [hidesPoppedOut, layout, savedEntries, poppedOutEntryKeys]
   )
   const sortBy = useAppStoreKey('botSidebarView', (s) => s.sortBy)
+  const configuredPrimaryBotId = useAppStoreKey('primaryBotId')
+  const rawPrimaryEntryKey = primaryBotEntryKey(configuredPrimaryBotId)
+  // Ignore dirty persisted IDs that resolve to a BotGroup or an external shared bot.
+  const primaryEntryKey = useMemo(() => {
+    if (!rawPrimaryEntryKey) {
+      return null
+    }
+    const match = savedEntries.find((entry) => entry.id === rawPrimaryEntryKey)
+    if (!match || match.kind !== 'bot' || sharedBotHostOf(match.bot.hostId) !== null) {
+      return null
+    }
+    return rawPrimaryEntryKey
+  }, [rawPrimaryEntryKey, savedEntries])
   const manual = sortBy === 'manual'
   const hideSleeping = useAppStoreKey('botSidebarView', (s) => s.hideSleepingBots) && !tabScoped
   const pending = usePublishedPendingBots(hideSleeping)
   const pins = useBotPins(foldersEnabled)
   const pinKeys = askSet(pins.keys)
+  const keepVisibleKeys = useMemo(() => {
+    if (!primaryEntryKey || pinKeys.has(primaryEntryKey)) {
+      return pinKeys
+    }
+    return new Set([...pinKeys, primaryEntryKey])
+  }, [pinKeys, primaryEntryKey])
   const permissions = new Map<string, readonly (string | null)[]>()
   const asleepIds = new Set<string>()
   for (const fact of savedFacts) {
@@ -91,7 +122,7 @@ export function useBotSidebarList(
     if (asks?.length) {
       permissions.set(botRefKey(fact.bot), asks)
     }
-    if (!hideSleeping) {
+    if (!hideSleeping || key === primaryEntryKey) {
       continue
     }
     // Keep the open bot, any pinned one and any popped-out bot visible.
@@ -113,7 +144,7 @@ export function useBotSidebarList(
     asleepIds,
     sortSignals,
     poppedOutEntryKeys,
-    { ignoreFilters: tabScoped, pinned: pinKeys }
+    { ignoreFilters: tabScoped, pinned: keepVisibleKeys }
   )
   const [preview, setPreview] = useOptimistic<{
     ids: readonly string[]
@@ -130,20 +161,34 @@ export function useBotSidebarList(
     const rank = new Map(preview.ids.map((id, index) => [id, index]))
     return sorted.toSorted((a, b) => (rank.get(a.id) ?? Infinity) - (rank.get(b.id) ?? Infinity))
   }, [preview, sorted, sortBy])
+  const { primary, rest } = useMemo(
+    () => partitionPrimaryBotEntry(arranged, primaryEntryKey ? configuredPrimaryBotId : null),
+    [arranged, configuredPrimaryBotId, primaryEntryKey]
+  )
   const grouped = useMemo(
     () =>
       layout.folders.length || layout.loose.length
-        ? arrangeFolders(arranged, shownLayout, manual)
+        ? arrangeFolders(primary ? rest : arranged, shownLayout, manual)
         : null,
-    [arranged, layout, shownLayout, manual]
+    [arranged, layout, shownLayout, manual, primary, rest]
   )
-  const all = grouped?.all ?? arranged
+  const restAll = grouped?.all ?? rest
+  const restRows = grouped?.rows ?? rest
   const pinned = useMemo(
-    () => (pins.keys.length ? arrangePins(grouped?.rows ?? arranged, all, pins) : null),
-    [pins, grouped, arranged, all]
+    () => (pins.keys.length ? arrangePins(restRows, restAll, pins) : null),
+    [pins, restRows, restAll]
   )
-  const entries = pinned?.visible ?? grouped?.visible ?? arranged
-  const rows = pinned?.rows ?? grouped?.rows ?? entries
+  const nonPrimaryRows = pinned?.rows ?? restRows
+  const nonPrimaryEntries = pinned?.visible ?? grouped?.visible ?? rest
+  const all = useMemo(() => (primary ? [primary, ...restAll] : restAll), [primary, restAll])
+  const entries = useMemo(
+    () => (primary ? [primary, ...nonPrimaryEntries] : nonPrimaryEntries),
+    [primary, nonPrimaryEntries]
+  )
+  const rows = useMemo(
+    () => (primary ? [primary, ...nonPrimaryRows] : nonPrimaryRows),
+    [primary, nonPrimaryRows]
+  )
   const facts = all.flatMap((entry) => factById.get(entry.id) ?? [])
   const savedIds = useMemo(
     () => (layout.folders.length ? new Set(savedEntries.map((e) => e.id)) : emptyIds),
@@ -155,18 +200,24 @@ export function useBotSidebarList(
     showOrder,
     layout: shownLayout,
     sharedLayout,
+    primary,
+    primaryEntryKey,
+    nonPrimaryRows,
     entries,
     rows,
     grouped,
     pinned,
     shown: rows.length > 0 || pinned !== null,
     topCount: pinned?.topCount ?? 0,
-    /** The folder a row is drawn in; a separate pin is drawn in none. */
-    folderOf: (id: string) => (pinned?.own.has(id) ? undefined : grouped?.byKey.get(id)),
+    /** The folder a row is drawn in; the primary bot and separate pins are drawn in none. */
+    folderOf: (id: string) =>
+      id === primaryEntryKey || pinned?.own.has(id) ? undefined : grouped?.byKey.get(id),
     canPin: foldersEnabled && canPin(),
     manual,
     facts,
     permissions: useShallow((asks: BotAskPanes) => asks)(permissions),
-    savedIds
+    savedIds,
+    isFolderFiltered: (folderKeys: readonly string[]) =>
+      isFolderMembersFiltered(folderKeys, savedIds, primaryEntryKey)
   }
 }

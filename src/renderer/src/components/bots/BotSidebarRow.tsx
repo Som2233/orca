@@ -47,6 +47,8 @@ export type BotSidebarRowProps = {
   stopTip?: UsageLimitStopBadgeTip | null
   isUnread: boolean
   isActive: boolean
+  /** Marks the user's configured Primary Bot row for elevated card styling and larger avatar alignment. */
+  isPrimary?: boolean
   dimmed?: boolean
   /** Its host is disconnected: Rename and Mark Read/Unread are off, as the caller's items are. */
   actionsDisabled?: boolean
@@ -92,16 +94,25 @@ export function BotSidebarRowPicture({
   pictureClassName,
   pictureStyle,
   mark,
-  windowMarker = false
+  windowMarker = false,
+  primary = false
 }: {
   picture: React.ReactNode
   pictureClassName?: string
   pictureStyle?: React.CSSProperties
   mark: React.ReactNode
   windowMarker?: boolean
+  primary?: boolean
 }): React.JSX.Element {
   return (
-    <span className="relative mr-2 shrink-0">
+    <span
+      className={cn(
+        'relative shrink-0',
+        primary
+          ? 'mr-2.5 rounded-lg ring-2 ring-status-warning/50 ring-offset-1 ring-offset-worktree-sidebar'
+          : 'mr-2'
+      )}
+    >
       {/* Only the picture greys out in another window's row; its mark keeps its colour. */}
       <span
         data-window-marker-avatar={windowMarker ? '' : undefined}
@@ -128,6 +139,7 @@ export function BotSidebarRow({
   stopTip = null,
   isUnread,
   isActive,
+  isPrimary = false,
   dimmed = false,
   actionsDisabled = false,
   dragHandle = false,
@@ -179,6 +191,7 @@ export function BotSidebarRow({
       <ContextMenuTrigger asChild>
         <div
           data-worktree-card-surface="true"
+          data-primary-bot={isPrimary ? 'true' : undefined}
           data-worktree-card-active={isActive ? 'primary' : undefined}
           data-worktree-card-v2-active-paint={v2ActivePaint ? '' : undefined}
           data-worktree-card-selected={(isMultiSelected && !isActive) || undefined}
@@ -191,9 +204,10 @@ export function BotSidebarRow({
             BOT_ROW_END_CLASS_NAME.card,
             // Two lines' height, so a bot with no activity yet doesn't grow on its first.
             'min-h-12',
+            isPrimary && 'mb-1.5 py-2 pr-2 pl-2',
             isWindowMarker
               ? WINDOW_MARKER_ROW_SURFACE_CLASS_NAME
-              : !isActive && 'worktree-sidebar-card-hover',
+              : !isActive && !isPrimary && 'worktree-sidebar-card-hover',
             isActive &&
               isMultiSelected &&
               selection?.isBatchSelection &&
@@ -232,6 +246,7 @@ export function BotSidebarRow({
             pictureStyle={botAvatarBadgeCutout(badge)}
             mark={<BotAvatarStatusBadge {...badge} labelId={statusId} />}
             windowMarker={isWindowMarker}
+            primary={isPrimary && !isWindowMarker}
           />
           {/* Opens on pointer rest like Activity's cards, so sweeping across rows doesn't flash them.
               The trigger runs to the row's end, so the card always opens past the sidebar's edge as a
@@ -274,8 +289,12 @@ export function BotSidebarRow({
                   <WorktreeTitleInlineRename
                     displayName={name}
                     showUnreadEmphasis={isUnread}
-                    dimReadTitle={!isWindowMarker}
-                    className="text-[13px] leading-5"
+                    dimReadTitle={!isWindowMarker && !isPrimary}
+                    className={
+                      isPrimary
+                        ? 'text-sm leading-5 font-semibold text-foreground'
+                        : 'text-[13px] leading-5'
+                    }
                     editingClassName="flex-1"
                     editingPresentation="field"
                     inputClassName="h-5 focus-visible:ring-inset"

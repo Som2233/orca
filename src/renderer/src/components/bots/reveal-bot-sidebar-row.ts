@@ -1,5 +1,6 @@
 import { unfoldBotFolder } from './bot-folder-storage'
 import { hydrateBotPins, isBotPin } from './bot-pins'
+import { primaryBotEntryKey } from '#shared/bots/bot-primary'
 import { useAppStore } from '@/store'
 import { selectFocusedTab } from '@/lib/focused-chat-workers'
 import type { TabContentType } from '../../../../shared/workspace-layout/tab-groups/tab-types'
@@ -145,7 +146,10 @@ export function setBotSidebarSearchHasQuery(hasQuery: boolean): void {
  */
 export function canRevealBotSidebarEntry(entry: RevealableEntry, sidebarKey: string): boolean {
   const state = useAppStore.getState()
-  const hidesPaused = state.botSidebarView.hidePausedBots && !isBotPin(sidebarKey)
+  const hidesPaused =
+    state.botSidebarView.hidePausedBots &&
+    !isBotPin(sidebarKey) &&
+    primaryBotEntryKey(state.primaryBotId) !== sidebarKey
   return (
     state.sidebarOpen &&
     !botsFolded(state) &&

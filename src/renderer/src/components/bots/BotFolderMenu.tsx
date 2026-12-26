@@ -91,6 +91,8 @@ import {
 } from '@/components/ui/context-menu'
 import { cn } from '@/lib/class-names'
 import { useTranslate } from '@/i18n/use-translate'
+import { useAppStoreKey } from '@/store/use-app-store-keys'
+import { primaryBotEntryKey } from '#shared/bots/bot-primary'
 import type { BotFolder, FolderLayout } from './bot-sidebar-folders'
 
 const folderIcons = {
@@ -258,8 +260,12 @@ export function movePinByKey(event: React.KeyboardEvent, pins: PinMenu | null, i
 export function MoveToBotFolder({ keys }: { keys: readonly string[] }) {
   const pins = useContext(FolderMenuContext)?.pins
   const t = useTranslate()
+  const configuredPrimaryBotId = useAppStoreKey('primaryBotId')
+  const primaryKey = primaryBotEntryKey(configuredPrimaryBotId)
+  const movableKeys = primaryKey ? keys.filter((key) => key !== primaryKey) : keys
   const id = keys.length === 1 ? keys[0]! : ''
-  const at = pins?.listed.indexOf(id) ?? -1
+  const isPrimary = Boolean(id && id === primaryKey)
+  const at = isPrimary ? -1 : (pins?.listed.indexOf(id) ?? -1)
   const alt = getShortcutPlatform() === 'darwin' ? '⌥' : 'Alt+'
   const move = (step: number, icon: React.ReactNode, label: string, arrow: string) => (
     <ContextMenuItem disabled={!pins?.listed[at + step]} onSelect={() => pins?.shift(id, step)}>
@@ -270,10 +276,10 @@ export function MoveToBotFolder({ keys }: { keys: readonly string[] }) {
   )
   return (
     <>
-      {id && <PinItem id={id} Item={ContextMenuItem} />}
+      {id && !isPrimary && <PinItem id={id} Item={ContextMenuItem} />}
       {at !== -1 && move(-1, <ArrowUp />, t('bots.folders.up', 'Move up'), '↑')}
       {at !== -1 && move(1, <ArrowDown />, t('bots.folders.down', 'Move down'), '↓')}
-      <FolderSubmenu keys={keys} />
+      {movableKeys.length > 0 && <FolderSubmenu keys={movableKeys} />}
     </>
   )
 }

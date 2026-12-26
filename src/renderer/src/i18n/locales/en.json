@@ -30117,6 +30117,7 @@
   },
   "keybindings": {
     "title": {
+      "botPrimaryOpenHome": "Open primary bot home chat",
       "worktreePalette": "Search everything",
       "worktreeNavigateUp": "Previous worktree",
       "worktreeNavigateDown": "Next worktree",
@@ -31447,7 +31448,14 @@
       "hostFull": "Connection limit reached",
       "connecting": "Connecting…",
       "runsOn": "Runs on {{host}}",
-      "permissionNeeded": "Permission needed"
+      "permissionNeeded": "Permission needed",
+      "primaryBadge": "Primary bot",
+      "setPrimary": "Set as Primary Bot",
+      "unsetPrimary": "Unset Primary Bot"
+    },
+    "primary": {
+      "notFound": "Primary bot is not available.",
+      "hostOffline": "Primary bot host is offline."
     },
     "new": {
       "agentClaude": "Claude Code",

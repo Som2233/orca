@@ -3212,6 +3212,11 @@
       "discoveryFailed": "无法加载 {{host}} 上的服务器。",
       "readFailed": "无法加载 {{host}} 上的 bots。",
       "invites": "邀请",
+      "listedElsewhere": "单独列出：{{names}}",
+      "pinPlace": "已置顶，第 {{position}} 个，共 {{count}} 个",
+      "pinnedOne": "已置顶 {{name}}",
+      "pinsNotSaved": "无法保存置顶项目",
+      "unpinnedOne": "已取消置顶 {{name}}",
       "cantReachMany": "无法连接到 {{count}} 台电脑。它们恢复连接后会显示其 bots",
       "allBots": "所有 bots"
     },

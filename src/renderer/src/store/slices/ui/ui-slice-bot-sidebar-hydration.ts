@@ -2,6 +2,7 @@ import type { PersistedUIState } from '../../../../../shared/orca-profiles/persi
 import { normalizeSidebarBotsHeight } from '../../../../../shared/sidebar-bots-height'
 import { normalizeSidebarThreadsPosition } from '../../../../../shared/sidebar-section-order'
 import { normalizeBotSidebarView } from '../../../../../shared/bots/bot-sidebar-view'
+import { normalizePrimaryBotId } from '#shared/bots/bot-primary'
 import { normalizeBotChatFolds } from '../../../../../shared/bots/bot-chat-tree'
 import { normalizeBotGroupItemsEverywhere } from '../../../../../shared/bots/bot-group-items-scope-choice'
 import type { BotItemActivityMark } from '../../../../../shared/bots/bot-item-activity-marks'
@@ -20,6 +21,7 @@ export function hydrateBotSidebarState(
   UISlice,
   | 'hideBotCreatedWorkspaces'
   | 'botSidebarView'
+  | 'primaryBotId'
   | 'botChatFolds'
   | 'botGroupItemsEverywhere'
   | 'botItemActivityMarks'
@@ -31,6 +33,7 @@ export function hydrateBotSidebarState(
   return {
     hideBotCreatedWorkspaces: ui.hideBotCreatedWorkspaces !== false,
     botSidebarView: normalizeBotSidebarView(ui.botSidebarView),
+    primaryBotId: normalizePrimaryBotId(ui.primaryBotId),
     botChatFolds: normalizeBotChatFolds(ui.botChatFolds),
     botGroupItemsEverywhere: normalizeBotGroupItemsEverywhere(ui.botGroupItemsEverywhere),
     botItemActivityMarks: hydrateBotItemActivityMarks(ui.botItemActivityMarks, localMarks),

@@ -5,6 +5,7 @@ import {
   swapSidebarSections
 } from '../../../../../shared/sidebar-section-order'
 import { DEFAULT_BOT_SIDEBAR_VIEW } from '../../../../../shared/bots/bot-sidebar-view'
+import { normalizePrimaryBotId } from '#shared/bots/bot-primary'
 import { normalizeVisibleExecutionHostIds } from '../../../../../shared/execution-host/execution-host'
 import { botChatFoldKey, withBotChatFold } from '../../../../../shared/bots/bot-chat-tree'
 import { withBotGroupItemsScope } from '../../../../../shared/bots/bot-group-items-scope-choice'
@@ -26,6 +27,20 @@ export function createUiBotPreferenceActions(set: AppStoreSet, get: AppStoreGet)
       const botSidebarView = { ...get().botSidebarView, ...patch }
       set({ botSidebarView })
       window.api.ui.set({ botSidebarView }).catch(console.error)
+    },
+    primaryBotId: null,
+    setPrimaryBotId: (primaryBotId) => {
+      const normalized = normalizePrimaryBotId(primaryBotId)
+      set({ primaryBotId: normalized })
+      window.api.ui.set({ primaryBotId: normalized }).catch(console.error)
+    },
+    clearPrimaryBotIdIfMatches: (primaryBotId) => {
+      const normalized = normalizePrimaryBotId(primaryBotId)
+      if (!normalized || normalizePrimaryBotId(get().primaryBotId) !== normalized) {
+        return
+      }
+      set({ primaryBotId: null })
+      window.api.ui.set({ primaryBotId: null }).catch(console.error)
     },
     botsVisibleHostIds: null,
     setBotsVisibleHostIds: (ids) => {
