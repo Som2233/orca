@@ -101,3 +101,15 @@ it('keeps a received kill switch when its save failed and the next entry is unre
   expect(latestRolloutConfig()).toEqual({ 'journal-stored-output-writes': { state: 'off' } })
   resetRolloutConfigForTests()
 })
+
+it('treats strict -custom.<n> versions as stable instead of dogfooding prerelease defaults', () => {
+  const resolve = (config: ReturnType<typeof flags>, appVersion: string) =>
+    resolveRolloutFlag('mac-menu-bar-helper', { config, appVersion, installId: 'install' })
+  expect(resolve(null, '1.4.323')).toBe(false)
+  expect(resolve(null, '1.4.323-custom.1')).toBe(false)
+  expect(resolve(null, '1.4.323-rc.1')).toBe(true)
+  expect(resolve(null, '1.4.323-alpha.1')).toBe(true)
+  expect(resolve(null, '1.4.323-custom.01')).toBe(true)
+  expect(resolve(flags({ state: 'off' }), '1.4.323-rc.1')).toBe(false)
+  expect(resolve(flags({ state: 'on' }), '1.4.323-custom.1')).toBe(true)
+})

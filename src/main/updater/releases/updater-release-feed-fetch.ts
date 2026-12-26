@@ -1,13 +1,15 @@
 import { getMainHttpClient } from '../../network/http-client'
-import { normalizeTagToVersion } from '../../../shared/updater/release-channel'
+import {
+  MAIN_RELEASES_ATOM_FEED_URL,
+  MAIN_RELEASE_TAG_HREF_RE,
+  normalizeTagToVersion
+} from '../../../shared/updater/release-channel'
 import { compareVersions, isValidVersion } from './updater-fallback'
 import { raceWithAbort, type DatedReleaseTag } from './updater-release-delay'
 import { FETCH_TIMEOUT_MS } from './updater-release-readiness'
 
-const ATOM_FEED_URL = 'https://github.com/stablyai/orca/releases.atom'
 // Atom includes stable and prerelease tags without channel filtering.
 const ENTRY_RE = /<entry>([\s\S]*?)<\/entry>/g
-const TAG_HREF_RE = /href="https:\/\/github\.com\/stablyai\/orca\/releases\/tag\/([^"]+)"/
 const ENTRY_UPDATED_RE = /<updated>([^<]+)<\/updated>/
 // Why: the feed is ~3 MB uncompressed and GitHub can take seconds to render it, so a total 5 s
 // deadline failed slow links mid-body (#55015). Only a body stall fails fast; retries and the
@@ -61,7 +63,7 @@ async function fetchReleaseFeedOnce(deadline: AbortSignal): Promise<DatedRelease
   }
   try {
     // Headers wait on the total deadline only; the stall timer starts with the body.
-    const res = await getMainHttpClient().fetch(ATOM_FEED_URL, {
+    const res = await getMainHttpClient().fetch(MAIN_RELEASES_ATOM_FEED_URL, {
       signal: AbortSignal.any([stalled.signal, deadline])
     })
     if (!res.ok || !res.body) {
@@ -91,7 +93,7 @@ async function fetchReleaseFeedOnce(deadline: AbortSignal): Promise<DatedRelease
 function parseReleaseFeed(body: string): DatedReleaseTag[] {
   const tags: DatedReleaseTag[] = []
   for (const entry of body.matchAll(ENTRY_RE)) {
-    const tag = entry[1].match(TAG_HREF_RE)?.[1]
+    const tag = entry[1].match(MAIN_RELEASE_TAG_HREF_RE)?.[1]
     if (!tag) {
       continue
     }

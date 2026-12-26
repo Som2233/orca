@@ -8,8 +8,9 @@ import { rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { z } from 'zod'
 import { lazyZodSchema } from '../../../shared/schema/lazy-zod-schema'
+import { isNonCustomPrereleaseVersion } from '../../../shared/updater/release-channel'
 import { getCanonicalUserDataPath } from '../../persistence/loading-store/user-data-path'
-import { compareVersions, isPrereleaseVersion, isValidVersion } from '../releases/updater-fallback'
+import { compareVersions, isValidVersion } from '../releases/updater-fallback'
 import {
   openLocalRegularFile,
   readLocalFileBounded
@@ -39,7 +40,7 @@ export function bakedRolloutFlag(name: RolloutFlagName, appVersion: string): boo
   if (BAKED_OFF.has(name)) {
     return false
   }
-  return BAKED_ON.has(name) || isPrereleaseVersion(appVersion)
+  return BAKED_ON.has(name) || isNonCustomPrereleaseVersion(appVersion)
 }
 
 let installIdForCohorts: string | null = null

@@ -169,13 +169,33 @@ const isMacAdhoc = process.env.ORCA_MAC_ADHOC === '1'
 const isWinHourly = process.env.ORCA_WIN_HOURLY === '1'
 const isWinAdhoc = process.env.ORCA_WIN_ADHOC === '1'
 const isWinDevChannel = isWinHourly || isWinAdhoc
+const isCustomRelease = process.env.ORCA_CUSTOM_RELEASE === '1'
+if (isCustomRelease && isWinDevChannel) {
+  throw new Error(
+    'ORCA_CUSTOM_RELEASE=1 cannot be combined with ORCA_WIN_HOURLY=1 or ORCA_WIN_ADHOC=1'
+  )
+}
+const CUSTOM_RELEASE_VERSION_RE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-custom\.[1-9]\d*$/
+const rawCustomBuildVersion = process.env.ORCA_CUSTOM_BUILD_VERSION?.trim()
+if (isCustomRelease && !rawCustomBuildVersion) {
+  throw new Error(
+    'ORCA_CUSTOM_RELEASE=1 requires ORCA_CUSTOM_BUILD_VERSION (<major>.<minor>.<patch>-custom.<n>)'
+  )
+}
+if (rawCustomBuildVersion && !CUSTOM_RELEASE_VERSION_RE.test(rawCustomBuildVersion)) {
+  throw new Error(
+    `Invalid ORCA_CUSTOM_BUILD_VERSION "${rawCustomBuildVersion}"; expected <major>.<minor>.<patch>-custom.<n> without leading zeros`
+  )
+}
+const customBuildVersion = isCustomRelease ? rawCustomBuildVersion : undefined
+const isUnsignedWinBuild = isWinDevChannel || isCustomRelease
 const isLinuxHourly = process.env.ORCA_LINUX_HOURLY === '1'
 const isLinuxAdhoc = process.env.ORCA_LINUX_ADHOC === '1'
 const isLinuxDevChannel = isLinuxHourly || isLinuxAdhoc
 const isMacRelease = process.env.ORCA_MAC_RELEASE === '1' || isMacHourly || isMacAdhoc
 const isLinuxArm64Release = process.env.ORCA_LINUX_ARM64_RELEASE === '1'
 const localBuildVersion =
-  isMacRelease || isWinDevChannel || isLinuxDevChannel
+  isMacRelease || isWinDevChannel || isLinuxDevChannel || isCustomRelease
     ? undefined
     : process.env.ORCA_LOCAL_BUILD_VERSION
 const isHourlyChannel = isMacHourly || isWinHourly || isLinuxHourly
@@ -190,7 +210,7 @@ const rootPackageVersion = JSON.parse(
 ).version
 const isWindowsBuild = isWindowsElectronBuilderTarget()
 const extraMetadata = buildElectronBuilderExtraMetadata({
-  versionOverride: devChannelBuildVersion ?? localBuildVersion,
+  versionOverride: customBuildVersion ?? devChannelBuildVersion ?? localBuildVersion,
   packageVersion: rootPackageVersion,
   isWindowsBuild,
   windowsSigningProvider: process.env.ORCA_WINDOWS_SIGNING_PROVIDER
@@ -960,9 +980,9 @@ module.exports = {
     // Sign hook signs nothing: it relays transient NSIS uninstaller files to CI SignPath; unset relay env leaves local/dev builds inert.
     signtoolOptions: {
       sign: signWindowsUninstallerViaSignPath,
-      ...(isWinDevChannel ? {} : { publisherName: WINDOWS_RELEASE_PUBLISHER_NAMES })
+      ...(isUnsignedWinBuild ? {} : { publisherName: WINDOWS_RELEASE_PUBLISHER_NAMES })
     },
-    ...(isWinDevChannel ? { verifyUpdateCodeSignature: false } : {}),
+    ...(isUnsignedWinBuild ? { verifyUpdateCodeSignature: false } : {}),
     extraResources: [
       ...commonExtraResources,
       { from: 'out/relay', to: 'relay' },
@@ -1240,14 +1260,22 @@ module.exports = {
   // Dual-arch builds need target node-pty rebuilds or Intel Macs get arm64 binaries and posix_spawnp failure.
   // beforeBuild performs targeted rebuild then returns false to skip optional cpu-features.
   npmRebuild: true,
-  publish: {
-    provider: 'github',
-    owner: 'stablyai',
-    repo: devChannelRepo ?? 'orca',
-    // Keep main-repo releases draft until release-cut verifies all assets; early --publish always would expose missing Windows installers.
-    releaseType: devChannelRepo ? 'prerelease' : 'draft',
-    ...getWindowsUpdateChannelPublishOptions()
-  }
+  publish: isCustomRelease
+    ? {
+        provider: 'github',
+        owner: 'Som2233',
+        repo: 'orca',
+        releaseType: 'release',
+        ...getWindowsUpdateChannelPublishOptions()
+      }
+    : {
+        provider: 'github',
+        owner: 'stablyai',
+        repo: devChannelRepo ?? 'orca',
+        // Keep main-repo releases draft until release-cut verifies all assets; early --publish always would expose missing Windows installers.
+        releaseType: devChannelRepo ? 'prerelease' : 'draft',
+        ...getWindowsUpdateChannelPublishOptions()
+      }
 }
 
 // Stamp the effective channel version where node-mode CLI code can read it.

@@ -1,9 +1,10 @@
-import {
-  isPrereleaseAppVersion,
-  isValidAppVersion
-} from '../../../shared/app-lifecycle/identity/app-version'
+import { isValidAppVersion } from '../../../shared/app-lifecycle/identity/app-version'
 import { readFetchResponseBytesWithinLimit } from '../../../shared/network/fetch-response-body'
-import { MAIN_RELEASE_REPO, normalizeTagToVersion } from '../../../shared/updater/release-channel'
+import {
+  isNonCustomPrereleaseVersion,
+  MAIN_RELEASE_REPO,
+  normalizeTagToVersion
+} from '../../../shared/updater/release-channel'
 
 export const ORCAD_UPDATE_RELEASE_BASE_URL_TEST_ENV = 'ORCA_TEST_ORCAD_UPDATE_RELEASE_BASE_URL'
 
@@ -257,7 +258,7 @@ export async function resolveOrcadReleaseTarget(options: {
     if (!latest) {
       return { available: false, reason: 'not-published' }
     }
-    if (isPrereleaseAppVersion(latest.version)) {
+    if (isNonCustomPrereleaseVersion(latest.version)) {
       return { available: false, reason: 'non-stable-latest' }
     }
     tag = latest.tag
