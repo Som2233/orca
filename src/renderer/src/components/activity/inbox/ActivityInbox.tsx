@@ -1,5 +1,4 @@
 // Unreads shows unread news and to-dos, plus the row you opened until you open another.
-import { useLatestHandler } from '@/lib/use-latest-handler'
 import { recomputeOn } from '@/lib/recompute-on'
 import React, {
   useCallback,
@@ -25,7 +24,7 @@ import { useTranslate } from '@/i18n/use-translate'
 import { readBots, subscribeToBotChanges } from '@/lib/bot-catalog-snapshot'
 import { botRefKey } from '@/lib/bot-hosts'
 import { readBotItemsSeenVersion, subscribeBotItemsSeen } from '@/lib/bot-items-seen'
-import { VIRTUALIZED_LIST_MIN_ROWS, VirtualizedList } from '@/components/ui/virtualized-list'
+import { VirtualizedList } from '@/components/ui/virtualized-list'
 import { getFocusedAgentPaneKeyForWorktree } from '@/components/sidebar/workspace-card/activity/focused-agent-row-highlight'
 import type { ThreadReadFilter } from '../../../../../shared/agent-status/presentation/agents-view-thread-filters'
 import { useAllAgentPaneThreads } from '../threads/use-agent-pane-threads'
@@ -61,8 +60,6 @@ import { useBotItemsByBot } from './use-bot-items-by-bot'
 import { orderActivityInboxEntries } from './activity-inbox-order'
 import { appStoreActions } from '@/store/actions'
 
-type OpenItem = { key: string; worktreeId: string | null; windowed: boolean }
-
 const NO_BOTS: readonly Bot[] = []
 // Title, two body lines and the context line; rows measure themselves once mounted.
 const ROW_HEIGHT_ESTIMATE_PX = 96
@@ -92,20 +89,11 @@ export default function ActivityInbox({
   const seenVersion = useSyncExternalStore(subscribeBotItemsSeen, readBotItemsSeenVersion)
   const itemMarks = useAppStoreKey('botItemActivityMarks')
   const [opened, setOpened] = useState<ActivityInboxEntry | null>(null)
-  const [popoverItem, setPopoverItem] = useState<OpenItem | null>(null)
   const openedKey = opened?.key ?? null
-  const activeWorktreeId = useAppStoreKey('activeWorktreeId')
-  // Clear popover state when navigating to a different workspace so switching back never reopens a stale popover.
-  if (popoverItem && popoverItem.worktreeId !== activeWorktreeId) {
-    setPopoverItem(null)
-  }
   // Bots were switched off: a kept question must not open again.
   if (!botsEnabled && opened?.kind === 'item') {
     setOpened(null)
-    setPopoverItem(null)
   }
-  const popoverItemKey =
-    popoverItem && popoverItem.worktreeId === activeWorktreeId ? popoverItem.key : null
   const focusedPaneKey = useAppStore((s) =>
     s.activeView === 'terminal' && s.activeWorktreeId
       ? getFocusedAgentPaneKeyForWorktree(s, s.activeWorktreeId)
@@ -211,12 +199,6 @@ export default function ActivityInbox({
     [orderedEntries, unreadsOnly, openedKey, statusFilter, searchQuery]
   )
 
-  // Crossing back to natural flow remounts the open reply and rereads it from the host.
-  const windowed = shownEntries.length >= VIRTUALIZED_LIST_MIN_ROWS
-  if (unreadsOnly && popoverItem && !popoverItem.windowed && windowed) {
-    setPopoverItem((current) => current && { ...current, windowed })
-  }
-
   const [selection] = useState(createActivityInboxSelection)
   const pickableEntries = useMemo(
     () => shownEntries.filter(isActivityInboxEntryNews),
@@ -261,8 +243,7 @@ export default function ActivityInbox({
     selection,
     unreadsOnly,
     openedKey,
-    setOpened,
-    setPopoverItem
+    setOpened
   })
 
   // A bot item or access request you opened stays selected until you open another row, wherever focus goes
@@ -304,23 +285,9 @@ export default function ActivityInbox({
       )
     : null
 
-  const handlePopoverOpenChange = useLatestHandler(
-    (key: string, open: boolean, restoreFocus = false) => {
-      if (open) {
-        setPopoverItem({ key, worktreeId: useAppStore.getState().activeWorktreeId, windowed })
-        return
-      }
-      if (restoreFocus && unreadsOnly) {
-        keyboard.restoreAfterDismiss(key)
-      }
-      setPopoverItem((current) => (current?.key === key ? null : current))
-    }
-  )
-  const closePopover = useCallback(() => setPopoverItem(null), [])
   const firstRowKey = shownEntries[0]?.key ?? null
   // Under Unreads only the reply an item left under reads the bot's list for it; after that the inbox's own list tells.
-  const keptPastReply =
-    unreadsOnly && opened?.kind === 'item' && (popoverItemKey !== openedKey || opened.gone === true)
+  const keptPastReply = unreadsOnly && opened?.kind === 'item'
   const renderRow = useCallback(
     (entry: ActivityInboxEntry) => (
       <ActivityInboxEntryRow
@@ -328,26 +295,14 @@ export default function ActivityInbox({
         entry={entry}
         isFirst={entry.key === firstRowKey}
         selected={entry.key === selectedKey}
-        popoverOpen={entry.key === popoverItemKey}
         keptLeft={
           entry.kind === 'item' && entry.gone && keptPastReply ? keptItemLeft(entry) : undefined
         }
-        onPopoverOpenChange={handlePopoverOpenChange}
-        onClosePopover={closePopover}
         onOpened={keyboard.onOpened}
         onOpenThread={threadActions.selectThread}
       />
     ),
-    [
-      firstRowKey,
-      selectedKey,
-      popoverItemKey,
-      keptPastReply,
-      handlePopoverOpenChange,
-      closePopover,
-      keyboard.onOpened,
-      threadActions.selectThread
-    ]
+    [firstRowKey, selectedKey, keptPastReply, keyboard.onOpened, threadActions.selectThread]
   )
 
   const bulk = useCallback(
@@ -418,12 +373,11 @@ export default function ActivityInbox({
             >
               <VirtualizedList
                 rows={shownEntries}
-                minimumRows={unreadsOnly && popoverItem?.windowed ? 1 : undefined}
                 getRowKey={getActivityInboxRowKey}
                 renderRow={renderRow}
                 scrollElement={scrollElement}
                 estimateRowHeightPx={ROW_HEIGHT_ESTIMATE_PX}
-                activeRowKey={popoverItemKey ?? keyboard.focusedKey ?? undefined}
+                activeRowKey={keyboard.focusedKey ?? undefined}
                 revealActiveRowOnKeyChangeOnly
               />
             </div>

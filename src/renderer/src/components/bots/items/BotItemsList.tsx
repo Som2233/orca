@@ -29,6 +29,7 @@ import { botNeedsYouCount } from '../../../../../shared/bots/bot-now'
 import { NEEDS_YOU_CAP } from '../../../../../shared/bots/needs-you-fold'
 import { shownRowCount } from '../../../../../shared/list-overflow'
 import { BotItemRow, type BotItemRowAction } from './BotItemRow'
+import { renderBotDecisionPromptRow } from './BotSidebarDecisionPromptRow'
 import { useBotItemStatusNotes } from './BotItemStatusNoteDialog'
 import { BotItemSelectionPill } from './BotItemSelectionPill'
 import { botItemGroupName } from '../../../../../shared/bots/bot-item-status-name'
@@ -349,6 +350,8 @@ function BotItemGroup({
       enterTarget={enterTargetUid === item.uid}
     />
   )
+  const needsYouRow = (item: BotItem, tabbable?: boolean): React.JSX.Element =>
+    renderBotDecisionPromptRow(owner, item, now, enterTargetUid, tabbable)
   const fresh = closed ? items.filter((item) => isBotItemUnseen(item, owner.seenOf(item))) : []
   return (
     <section ref={section} className="flex flex-col gap-0.5">
@@ -397,7 +400,7 @@ function BotItemGroup({
             bot={owner.needBot}
             asks={activeAsks}
             items={items}
-            renderItem={row}
+            renderItem={needsYouRow}
             revealUid={focusUid}
             offline={offline}
             expansion={{ open: needsYouExpanded, onOpenChange: setNeedsYouExpanded }}
@@ -411,7 +414,7 @@ function BotItemGroup({
             placed={owner.placed ?? null}
             viewport={viewport}
             label={botItemGroupName(id, t)}
-            renderRow={row}
+            renderRow={needsYou ? needsYouRow : row}
             backUid={backItem?.uid ?? null}
             onBackFocused={backFocused}
             disabled={offline}

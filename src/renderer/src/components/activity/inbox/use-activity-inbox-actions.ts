@@ -37,7 +37,7 @@ type Inputs = {
   unreadsOnly: boolean
   openedKey: string | null
   setOpened: (entry: ActivityInboxEntry | null) => void
-  setPopoverItem: (item: null) => void
+  setPopoverItem?: (item: null) => void
 }
 
 const agentThreads = (entries: readonly ActivityInboxEntry[]): AgentPaneThread[] =>
@@ -86,7 +86,7 @@ export function useActivityInboxActions(inputs: Inputs) {
     // The opened row would otherwise come back as a kept, gone row, and new activity would reopen its reply.
     if (cleared.some((entry) => entry.key === openedKey)) {
       setOpened(null)
-      setPopoverItem(null)
+      setPopoverItem?.(null)
     }
     return true
   }, [])
@@ -100,7 +100,7 @@ export function useActivityInboxActions(inputs: Inputs) {
       const { setOpened, setPopoverItem, threadActions, unreadsOnly } = ref.current
       setOpened(entry)
       if (entry.kind !== 'item') {
-        setPopoverItem(null)
+        setPopoverItem?.(null)
       }
       if (entry.kind === 'agent') {
         threadActions.markThreadsRead([entry.thread])

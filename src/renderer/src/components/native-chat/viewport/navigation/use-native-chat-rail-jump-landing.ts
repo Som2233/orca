@@ -1,20 +1,43 @@
 // Pin before layout; scrollMessageToTop releases the bottom pin so streaming cannot undo the jump; release once to avoid repeated scrolling or blocking diff reveals.
 
 import { useEffectEvent, useLayoutEffect, useMemo, useRef } from 'react'
-import { nativeChatSlotIndexOf } from '../../conversation/slots/native-chat-transcript-slot-selection'
+import {
+  triggerDecisionCardPulse,
+  type BotDecisionCardTarget
+} from '@/lib/agent-session/open/bot-link-item-target'
+import {
+  nativeChatSlotIndexOf,
+  nativeChatSlotKeyAt
+} from '../../conversation/slots/native-chat-transcript-slot-selection'
 import type { NativeChatTranscriptSlot } from '../../conversation/slots/native-chat-transcript-slots'
 import { botUpdateMemberIds } from '../../conversation/slots/native-chat-bot-chat-folds'
+
+/** A waiting message's drawn row: those rows sit after the window, unindexed. */
+export function nativeChatWaitingRowOf(
+  container: HTMLElement | null,
+  waitingSlots: readonly NativeChatTranscriptSlot[],
+  messageId: string
+): HTMLElement | null {
+  const index = waitingSlots.findIndex(
+    (_, at) => nativeChatSlotKeyAt(waitingSlots, at) === messageId
+  )
+  return index === -1
+    ? null
+    : (container?.querySelector<HTMLElement>(`[data-native-chat-waiting-index="${index}"]`) ?? null)
+}
 
 export type NativeChatRailJump = {
   messageId: string
   requestId: number
   offset?: number
   highlight?: true
+  decisionCard?: BotDecisionCardTarget & { sessionId?: string | null }
   signal: AbortSignal
 }
 
 const MAX_LANDING_FRAMES = 12
 const FOLDED_RAIL_TOP_CLEARANCE_PX = 4
+const DECISION_CARD_TOP_CLEARANCE_PX = 16
 
 // Releasing the virtualizer pin can remount a distant row before the first paint.
 function highlightRailMessage(root: HTMLElement, selector: string): () => void {
@@ -103,6 +126,7 @@ export function useNativeChatRailJumpLanding({
   isVisible,
   scrollMessageToTop,
   onActivate,
+  onDecisionCardLanded,
   onScroll,
   release
 }: {
@@ -112,6 +136,7 @@ export function useNativeChatRailJumpLanding({
   isVisible: boolean
   scrollMessageToTop: (element: HTMLElement, edge?: 'start', inset?: number) => void
   onActivate: (id: string) => void
+  onDecisionCardLanded?: (card: BotDecisionCardTarget) => void
   onScroll?: () => void
   release: (request: null) => void
 }): void {
@@ -136,6 +161,12 @@ export function useNativeChatRailJumpLanding({
     servicedRef.current = jump.requestId
     if (landed) {
       onActivate(jump.messageId)
+      if (jump.decisionCard) {
+        if (jump.decisionCard.sessionId) {
+          triggerDecisionCardPulse(jump.decisionCard.sessionId, jump.decisionCard)
+        }
+        onDecisionCardLanded?.(jump.decisionCard)
+      }
     }
     if (!jump.signal.aborted) {
       release(null)
@@ -178,8 +209,26 @@ export function useNativeChatRailJumpLanding({
       complete(railJump, target !== null)
     }
     let cancelFoldLanding: (() => void) | undefined
-    const align = (target: HTMLElement): void =>
-      alignRow(target, memberId ? -FOLDED_RAIL_TOP_CLEARANCE_PX : railJump.offset)
+    const align = (target: HTMLElement): void => {
+      if (memberId) {
+        alignRow(target, -FOLDED_RAIL_TOP_CLEARANCE_PX)
+        return
+      }
+      if (railJump.decisionCard) {
+        const targetHeight = target.getBoundingClientRect().height
+        const viewportHeight = root.clientHeight
+        const inset =
+          targetHeight > viewportHeight * 0.75
+            ? -DECISION_CARD_TOP_CLEARANCE_PX
+            : -Math.max(
+                DECISION_CARD_TOP_CLEARANCE_PX,
+                Math.round((viewportHeight - targetHeight) / 2)
+              )
+        alignRow(target, inset)
+        return
+      }
+      alignRow(target, railJump.offset)
+    }
     const land = (): boolean => {
       const target = targetOf()
       if (!target) {

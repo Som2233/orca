@@ -3,12 +3,28 @@
 import { botRefKey, type BotRef } from '@/lib/bot-hosts'
 import { onBotsChanged } from '@/lib/bots-changed-window-event'
 import { showBotItem } from '@/components/bots/items/use-bot-items'
-import type { BotItem } from '#shared/bots/bot-items'
+import type { BotItem, BotItemEvent } from '#shared/bots/bot-items'
+import { mergeBotItemEvents } from '#shared/bots/bot-item-merge'
 import { botItemsNoticeParts } from '#shared/bots/bot-items-notice-parts'
 import { createListenerSet } from '#shared/collections/listener-set'
 
+export type BotItemLiveSnapshot = {
+  item: BotItem | null
+  events: readonly BotItemEvent[]
+  earlierCursor: string | null
+}
+
+const EMPTY_LIVE_SNAPSHOT: BotItemLiveSnapshot = {
+  item: null,
+  events: [],
+  earlierCursor: null
+}
+
 type LiveItem = {
   item: BotItem | null
+  events: BotItemEvent[]
+  earlierCursor: string | null
+  snapshot: BotItemLiveSnapshot
   listeners: Set<() => void>
   // Only one read runs at a time, so the newest always lands last; a notice during it reads once more.
   running: boolean
@@ -41,6 +57,10 @@ export function getLiveItem(key: string): BotItem | null {
   return liveItems.get(key)?.item ?? null
 }
 
+export function getLiveSnapshot(key: string): BotItemLiveSnapshot {
+  return liveItems.get(key)?.snapshot ?? EMPTY_LIVE_SNAPSHOT
+}
+
 export function hasResolvedAsk(askKey: string): boolean {
   return resolvedAskKeys.has(askKey)
 }
@@ -58,6 +78,9 @@ export const subscribeLiveReadCache = cacheListeners.subscribe
 function ensureLiveItem(key: string): LiveItem {
   const entry = liveItems.get(key) ?? {
     item: null,
+    events: [],
+    earlierCursor: null,
+    snapshot: EMPTY_LIVE_SNAPSHOT,
     listeners: new Set<() => void>(),
     running: false,
     again: false,
@@ -107,7 +130,10 @@ function sameForRows(shown: BotItem | null, read: BotItem): boolean {
     shown !== null &&
     shown.lastEventId === read.lastEventId &&
     shown.status === read.status &&
-    shown.waitingAsk === read.waitingAsk
+    shown.waitingAsk === read.waitingAsk &&
+    shown.question?.eventId === read.question?.eventId &&
+    shown.title === read.title &&
+    shown.closeNote === read.closeNote
   )
 }
 
@@ -119,14 +145,26 @@ async function readLiveItem(entry: LiveItem, bot: BotRef, uid: string): Promise<
   entry.running = true
   entry.current = true
   try {
-    // After a first read, only the events since its newest: the row needs the item, not its Activity.
+    // First read fetches newest events; subsequent reads incrementally fetch events after lastEventId.
     const after = entry.item?.lastEventId
     const page = await showBotItem(bot, uid, after ? { after } : { newest: true })
     if (isWatchedLegacyItem(bot, uid)) {
       readLegacyKeys.add(liveItemKey(bot, uid))
     }
-    if (!sameForRows(entry.item, page.item)) {
+    const nextEvents =
+      page.events.length > 0 ? mergeBotItemEvents(entry.events, page.events) : entry.events
+    const eventsChanged = nextEvents.length !== entry.events.length
+    const nextEarlierCursor = after ? entry.earlierCursor : (page.earlierCursor ?? null)
+    const cursorChanged = nextEarlierCursor !== entry.earlierCursor
+    if (!sameForRows(entry.item, page.item) || eventsChanged || cursorChanged) {
       entry.item = page.item
+      entry.events = nextEvents
+      entry.earlierCursor = nextEarlierCursor
+      entry.snapshot = {
+        item: entry.item,
+        events: entry.events,
+        earlierCursor: entry.earlierCursor
+      }
       for (const listener of entry.listeners) {
         listener()
       }
@@ -145,6 +183,11 @@ async function readLiveItem(entry: LiveItem, bot: BotRef, uid: string): Promise<
     return
   }
   dropOldIdle()
+}
+
+export function refreshLiveItem(bot: BotRef, uid: string): void {
+  const entry = ensureLiveItem(liveItemKey(bot, uid))
+  void readLiveItem(entry, bot, uid)
 }
 
 function listenForBotNotices(bot: BotRef, liveBot: LiveBot): () => void {

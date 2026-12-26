@@ -28,6 +28,7 @@ import { PairedAskNeedRow } from './BotPairedAskNeedRow'
 import { permissionNeedText, SessionNeedRow, type ReportApproval } from './BotSessionNeedRow'
 import { connectorNeed } from './connectors/bot-connector-need'
 import { BotGroupFacePicturesContext, BotItemFaceFolded } from './items/bot-group-face-pictures'
+import { BotSidebarDecisionPromptRow } from './items/BotSidebarDecisionPromptRow'
 import { botItemGroupName } from '../../../../shared/bots/bot-item-status-name'
 
 /** Orca's asks as the group lists them, beside the items. */
@@ -323,9 +324,11 @@ export function BotNeedsYouSection({
                 <NeedRowPlace.Provider value={stoppedPlace}>
                   <StoppedForSignInRow row={row.stopped} />
                 </NeedRowPlace.Provider>
-              ) : (
-                renderItem?.(row.item)
-              )
+              ) : renderItem ? (
+                renderItem(row.item)
+              ) : typeof bot !== 'function' ? (
+                <BotSidebarDecisionPromptRow bot={bot} item={row.item} />
+              ) : null
             return (
               <div
                 key={row.key}

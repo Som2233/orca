@@ -12,13 +12,23 @@ import {
 } from '#shared/native-chat/transcript/bot-chat/native-chat-bot-chat-rows'
 import {
   getLiveItem,
+  getLiveSnapshot,
   hasResolvedAsk,
   liveItemKey,
   setAskResolved,
   subscribeLiveItem,
   subscribeLiveReadCache,
-  watchLegacyItems
+  watchLegacyItems,
+  type BotItemLiveSnapshot
 } from './bot-item-live-cache'
+
+export type { BotItemLiveSnapshot }
+
+const EMPTY_SNAPSHOT: BotItemLiveSnapshot = {
+  item: null,
+  events: [],
+  earlierCursor: null
+}
 
 const subscribeToNothing = (): (() => void) => () => {}
 
@@ -33,6 +43,22 @@ export function useBotItemLiveRead(bot: BotRef | null, uid: string): BotItem | n
   )
   const snapshot = useCallback(
     () => (hostId && id ? getLiveItem(liveItemKey({ hostId, id }, uid)) : null),
+    [hostId, id, uid]
+  )
+  return useSyncExternalStore(subscribe, snapshot)
+}
+
+/** Item plus merged Activity events from the shared live read cache. */
+export function useBotItemLiveSnapshot(bot: BotRef | null, uid: string): BotItemLiveSnapshot {
+  const hostId = bot?.hostId ?? null
+  const id = bot?.id ?? null
+  const subscribe = useCallback(
+    (listener: () => void) =>
+      hostId && id ? subscribeLiveItem({ hostId, id }, uid, listener) : subscribeToNothing(),
+    [hostId, id, uid]
+  )
+  const snapshot = useCallback(
+    () => (hostId && id ? getLiveSnapshot(liveItemKey({ hostId, id }, uid)) : EMPTY_SNAPSHOT),
     [hostId, id, uid]
   )
   return useSyncExternalStore(subscribe, snapshot)

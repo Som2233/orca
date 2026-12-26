@@ -25646,10 +25646,6 @@
         "sendAgain": "再次傳送",
         "notHeld": "無法再次傳送"
       },
-      "needsYou": {
-        "tag": "需要你",
-        "answered": "已回答"
-      },
       "botFold": {
         "count": "{{count}} 則更新",
         "memoryUpdated": "記憶已更新",
@@ -25718,6 +25714,44 @@
       },
       "groupMember": {
         "sendInRoom": "請在群組聊天中傳送訊息。"
+      },
+      "decisionCard": {
+        "badgePending": "待拍板",
+        "badgeAnswered": "已拍板",
+        "badgeSuperseded": "問題已更新",
+        "badgeCanceled": "已取消",
+        "badgeDone": "已結案",
+        "badgeResolved": "無需再拍板",
+        "sourceAutomation": "來自自動化",
+        "sourceAutomationNamed": "來自自動化：{{title}}",
+        "sourceClosedChat": "原對話已關閉",
+        "expandBody": "展開全文",
+        "collapseBody": "收起內文",
+        "openReader": "放大精讀",
+        "openReaderTooltip": "開啟寬螢幕精讀與拍板檢視",
+        "stepProgress": "問題 {{current}} / {{total}}",
+        "customPlaceholder": "輸入自訂補充說明，或直接填寫拍板意見…",
+        "submitDecision": "確認拍板",
+        "submittingDecision": "正在送出…",
+        "submitConflict": "此決策問題剛剛已更新或關閉，已為你重新整理至最新狀態。",
+        "selectedSummary": "已選：{{answer}}",
+        "customAnswerSummary": "已回覆：{{answer}}",
+        "multiAnsweredSummary": "已拍板 {{count}} 個問題",
+        "multiAnsweredWithSkipSummary": "已拍板 {{count}} 題，略過 {{skipped}} 題",
+        "supersededHint": "機器人已就此項目提出新問題。",
+        "jumpToLatestQuestion": "跳至最新問題",
+        "viewOriginalPlan": "檢視原方案",
+        "hideOriginalPlan": "收起原方案",
+        "readerClose": "關閉精讀檢視",
+        "readerArchivedNotice": "已封存的拍板紀錄（唯讀回溯）"
+      },
+      "decisionDock": {
+        "singleLabel": "待拍板：{{summary}}",
+        "multiLabel": "待拍板 ({{current}}/{{total}})：{{summary}}",
+        "scrollToCardUp": "捲回卡片 ↑",
+        "scrollToCardDown": "捲回卡片 ↓",
+        "previousCard": "上一張待拍板卡片",
+        "nextCard": "下一張待拍板卡片"
       }
     },
     "tab": {
@@ -32943,6 +32977,11 @@
         "compacting": "正在壓縮聊天…",
         "starting": "正在啟動…",
         "attention": "在聊天中等你回覆"
+      },
+      "decision": {
+        "sidebarJumpHint": "跳轉對話",
+        "viewInChatBanner": "請在對話脈絡中閱讀完整方案並直接拍板。",
+        "jumpToChatAction": "跳轉對話去拍板"
       }
     },
     "search": {
@@ -36096,7 +36135,9 @@
     "searchPlaceholder": "篩選活動…",
     "clearSearch": "清除搜尋",
     "filterByStatusActive": "篩選：{{status}}",
-    "rowCount_one": "{{count}} 項"
+    "rowCount_one": "{{count}} 項",
+    "jumpToDecisionChat": "跳轉對話",
+    "jumpToDecisionChatHint": "跳轉至對話中的內嵌決策卡"
   },
   "queueBatch": {
     "changed": "佇列已變更。請查看最新訊息後再試一次。",

@@ -24428,10 +24428,6 @@
         "sendAgain": "重新发送",
         "notHeld": "无法重新发送"
       },
-      "needsYou": {
-        "tag": "需要你",
-        "answered": "已回答"
-      },
       "botFold": {
         "count": "{{count}} 条更新",
         "memoryUpdated": "已更新记忆",
@@ -24484,6 +24480,44 @@
         "phaseTitle": "阶段 {{index}}",
         "phasePosition": "阶段 {{position}}/{{phases}}",
         "notListed": "另有 {{count}} 个未列出"
+      },
+      "decisionCard": {
+        "badgePending": "待拍板",
+        "badgeAnswered": "已拍板",
+        "badgeSuperseded": "问题已更新",
+        "badgeCanceled": "已取消",
+        "badgeDone": "已结项",
+        "badgeResolved": "无需再拍板",
+        "sourceAutomation": "来自自动化",
+        "sourceAutomationNamed": "来自自动化：{{title}}",
+        "sourceClosedChat": "原会话已关闭",
+        "expandBody": "展开全文",
+        "collapseBody": "收起正文",
+        "openReader": "放大精读",
+        "openReaderTooltip": "打开宽屏精读与拍板视图",
+        "stepProgress": "问题 {{current}} / {{total}}",
+        "customPlaceholder": "输入自定义补充说明，或直接填写拍板意见…",
+        "submitDecision": "确认拍板",
+        "submittingDecision": "正在提交…",
+        "submitConflict": "该决策问题刚刚已更新或关闭，已为你刷新至最新状态。",
+        "selectedSummary": "已选：{{answer}}",
+        "customAnswerSummary": "已回复：{{answer}}",
+        "multiAnsweredSummary": "已拍板 {{count}} 个问题",
+        "multiAnsweredWithSkipSummary": "已拍板 {{count}} 题，跳过 {{skipped}} 题",
+        "supersededHint": "Bot 已就该事项发起新问题。",
+        "jumpToLatestQuestion": "跳至最新问题",
+        "viewOriginalPlan": "查看原方案",
+        "hideOriginalPlan": "收起原方案",
+        "readerClose": "关闭精读视图",
+        "readerArchivedNotice": "已归档的拍板记录（只读回溯）"
+      },
+      "decisionDock": {
+        "singleLabel": "待拍板：{{summary}}",
+        "multiLabel": "待拍板 ({{current}}/{{total}})：{{summary}}",
+        "scrollToCardUp": "滚回卡片 ↑",
+        "scrollToCardDown": "滚回卡片 ↓",
+        "previousCard": "上一张待拍板卡片",
+        "nextCard": "下一张待拍板卡片"
       }
     },
     "tab": {
@@ -32816,6 +32850,11 @@
         "compacting": "正在压缩聊天…",
         "starting": "正在启动…",
         "attention": "在聊天中等你回复"
+      },
+      "decision": {
+        "sidebarJumpHint": "跳转会话",
+        "viewInChatBanner": "请在对话上下文中阅读完整方案并直接拍板。",
+        "jumpToChatAction": "跳转会话去拍板"
       }
     },
     "usageLimit": {
@@ -36111,7 +36150,9 @@
     "unreads": "未读",
     "rowUnread": "未读",
     "rowRead": "已读",
-    "rowCount_one": "{{count}} 项"
+    "rowCount_one": "{{count}} 项",
+    "jumpToDecisionChat": "跳转会话",
+    "jumpToDecisionChatHint": "跳转到会话中的内联决策卡"
   },
   "statusBar": {
     "attention": {
