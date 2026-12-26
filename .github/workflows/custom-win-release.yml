@@ -1,0 +1,184 @@
+name: Custom Windows Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Custom SemVer release version without leading v (e.g. 1.4.315-custom.1)
+        required: true
+        type: string
+      ref:
+        description: Branch, tag, or commit SHA to build
+        required: false
+        type: string
+        default: custom
+      dry_run:
+        description: Build and verify all 4 release assets without creating a GitHub Release
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: custom-win-release-${{ inputs.version }}
+  cancel-in-progress: false
+
+jobs:
+  release-win:
+    runs-on: windows-2022
+    permissions:
+      contents: write
+    timeout-minutes: 90
+    env:
+      ORCA_BACKGROUND_LAUNCH: '1'
+      JOBS: max
+      NODE_OPTIONS: --max-old-space-size=4096
+      ORCA_CUSTOM_RELEASE: '1'
+      ORCA_CUSTOM_BUILD_VERSION: ${{ inputs.version }}
+
+    steps:
+      - name: Validate custom release version and preflight tag
+        shell: bash
+        env:
+          CUSTOM_VERSION: ${{ inputs.version }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$CUSTOM_VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-custom\.[1-9][0-9]*$ ]]; then
+            echo "::error::Invalid version '$CUSTOM_VERSION'; expected <major>.<minor>.<patch>-custom.<n> without leading zeros."
+            exit 1
+          fi
+          TAG="v$CUSTOM_VERSION"
+          if [[ "$DRY_RUN" != "true" ]]; then
+            if gh release view "$TAG" --repo "$REPO" --json tagName >/dev/null 2>&1; then
+              echo "::error::Release $TAG already exists in $REPO; bump the -custom.<n> counter."
+              exit 1
+            fi
+            if gh api "repos/$REPO/git/ref/tags/$TAG" >/dev/null 2>&1; then
+              echo "::error::Tag $TAG already exists in $REPO; bump the -custom.<n> counter."
+              exit 1
+            fi
+          fi
+          echo "Validated custom release target: $TAG (dry_run=$DRY_RUN)"
+
+      - name: Enable parallel checkout
+        shell: bash
+        run: |
+          git config --global checkout.workers 0
+          echo 'TrackFileAccess=false' >> "$GITHUB_ENV"
+
+      - name: Checkout target ref
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - name: Record checked-out commit SHA
+        id: checkout
+        shell: bash
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Setup pnpm
+        uses: pnpm/setup@v2
+        with:
+          install: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: package.json
+          package-manager-cache: false
+
+      - name: Verify custom version exceeds baseline package.json
+        shell: bash
+        env:
+          CUSTOM_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          node --input-type=module -e "
+            import { assertVersionGreaterThanBaseline, readBaselinePackageVersion } from './config/scripts/release/custom-win-publish.mjs';
+            const baseline = readBaselinePackageVersion('package.json');
+            const target = assertVersionGreaterThanBaseline(process.env.CUSTOM_VERSION, baseline);
+            console.log('Baseline version check passed:', target, '>', baseline);
+          "
+
+      - name: Ensure Rust toolchain for Windows native helpers
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v cargo >/dev/null 2>&1; then
+            rustup toolchain install stable --profile minimal
+            rustup default stable
+          fi
+          cargo --version
+
+      - name: Resolve electron-builder download versions
+        id: eb-versions
+        shell: bash
+        run: node -p "const d = require('./package.json').devDependencies; 'versions=electron' + d.electron + '-builder' + d['electron-builder']" >> "$GITHUB_OUTPUT"
+
+      - name: Cache electron-builder downloads
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~\AppData\Local\electron\Cache
+            ~\AppData\Local\electron-builder\Cache
+          key: electron-builder-win-${{ steps.eb-versions.outputs.versions }}
+          restore-keys: |
+            electron-builder-win-
+
+      - name: Prune stale Electron downloads
+        shell: bash
+        run: if [ -f config/scripts/electron-installation/prune-electron-download-cache.mjs ]; then node config/scripts/electron-installation/prune-electron-download-cache.mjs; fi
+
+      - name: Install dependencies
+        uses: nick-fields/retry@v4
+        with:
+          timeout_minutes: 15
+          max_attempts: 3
+          retry_wait_seconds: 30
+          command: pnpm install --frozen-lockfile
+
+      - name: Install mobile dependencies
+        uses: ./.github/actions/install-mobile-dependencies
+
+      - name: Build desktop release assets
+        shell: bash
+        run: pnpm build:release
+
+      - name: Package Windows NSIS installer
+        uses: nick-fields/retry@v4
+        with:
+          timeout_minutes: 30
+          max_attempts: 2
+          retry_wait_seconds: 30
+          command: node config/scripts/native-build/node-addons/ensure-native-runtime.mjs --runtime=electron; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; pnpm exec electron-builder --config config/electron-builder.config.cjs --win --publish never
+        env:
+          ORCA_BUILD_COMMIT: ${{ steps.checkout.outputs.sha }}
+          ORCA_REUSE_PREPARED_NATIVE_RUNTIME: '1'
+
+      - name: Verify release assets and publish custom release
+        shell: bash
+        env:
+          CUSTOM_VERSION: ${{ inputs.version }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          TARGET_SHA: ${{ steps.checkout.outputs.sha }}
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mode_flag="--publish"
+          if [[ "$DRY_RUN" == "true" ]]; then
+            mode_flag="--dry-run"
+          fi
+          node config/scripts/release/custom-win-publish.mjs \
+            --version "$CUSTOM_VERSION" \
+            --skip-build \
+            --dist-dir dist \
+            --repo "$REPO" \
+            --target "$TARGET_SHA" \
+            "$mode_flag"
