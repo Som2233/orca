@@ -2034,6 +2034,10 @@
       "viewedFile": "{{path}} viewed"
     },
     "native-chat": {
+      "swarm": {
+        "slashDescriptionWithNote": "Coordinate parallel agents (Preview & Quota Heavy)",
+        "slashPreviewNote": "(Preview & Quota Heavy)"
+      },
       "botFold": {
         "count": "{{count}} updates",
         "memoryUpdated": "Memory updated",

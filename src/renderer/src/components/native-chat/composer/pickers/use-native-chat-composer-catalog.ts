@@ -1,10 +1,12 @@
 import { useMemo } from 'react'
 import type { AgentType } from '../../../../../../shared/agent-status/contracts/agent-status-types'
 import { getVerifiedNativeChatCommands } from '../../../../../../shared/native-chat/input/commands/native-chat-agent-profiles'
-import type {
-  NativeChatSessionSkill,
-  SlashCommandSuggestion
+import {
+  ANTIGRAVITY_SWARM_ARGUMENT_HINT,
+  type NativeChatSessionSkill,
+  type SlashCommandSuggestion
 } from '../../../../../../shared/native-chat/input/commands/native-chat-slash-commands'
+import { useTranslate } from '@/i18n/use-translate'
 import { nativeChatSessionSkills } from '../../../../../../shared/native-chat/input/commands/native-chat-skill-visibility'
 import { structuredSessionSlashCommands } from '../../../../../../shared/agent-session/view/structured-agent-session-slash-menu'
 import { withNativeChatResumeCommand } from '@/components/native-chat/composer/pickers/use-native-chat-resume-command'
@@ -33,11 +35,13 @@ export function useNativeChatComposerCatalog(
   const fork = structuredTransport?.fork !== undefined
   const sideChat = structuredTransport?.sideChat !== undefined
   const sideChatNotReady = structuredTransport?.sideChat?.notReadyReason ?? null
+  const t = useTranslate()
+  const swarmArgumentHint = t('components.native-chat.swarm.slashArgumentHint', '<task>')
   const agentCommands = useMemo(() => {
     if (!structured) {
       return getVerifiedNativeChatCommands(agent)
     }
-    const commands = withNativeChatResumeCommand(
+    const baseCommands = withNativeChatResumeCommand(
       structuredSessionSlashCommands(agent, conversationCommands, reported, {
         compactInstructions,
         interactionModeSupported,
@@ -47,7 +51,16 @@ export function useNativeChatComposerCatalog(
       accountUsage,
       fork
     )
-    return sideChat ? withNativeChatSideChatRows(commands, sideChatNotReady) : commands
+    const localized =
+      menuAgent === 'antigravity'
+        ? baseCommands.map((cmd) =>
+            cmd.name.toLowerCase() === 'swarm' &&
+            cmd.argumentHint === ANTIGRAVITY_SWARM_ARGUMENT_HINT
+              ? { ...cmd, argumentHint: swarmArgumentHint }
+              : cmd
+          )
+        : baseCommands
+    return sideChat ? withNativeChatSideChatRows(localized, sideChatNotReady) : localized
   }, [
     accountUsage,
     agent,
@@ -60,7 +73,8 @@ export function useNativeChatComposerCatalog(
     reported,
     structured,
     interactionModeSupported,
-    mcpPanel
+    mcpPanel,
+    swarmArgumentHint
   ])
   const sessionSkills = useMemo(
     () => nativeChatSessionSkills(menuAgent, reported),
