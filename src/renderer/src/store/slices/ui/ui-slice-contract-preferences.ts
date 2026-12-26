@@ -70,6 +70,10 @@ export type UISlicePreferences = {
   setHideBotCreatedWorkspaces: (v: boolean) => void
   botSidebarView: BotSidebarView
   setBotSidebarView: (patch: Partial<BotSidebarView>) => void
+  /** Canonical primary bot ID (`<botId>` for local, `<hostId>/<botId>` for remote); null when unset. */
+  primaryBotId: string | null
+  setPrimaryBotId: (primaryBotId: string | null) => void
+  clearPrimaryBotIdIfMatches: (primaryBotId: string) => void
   /** The Bots section's host filter, this client's own; null lists every host's bots. */
   botsVisibleHostIds: VisibleWorkspaceHostIds
   setBotsVisibleHostIds: (ids: VisibleWorkspaceHostIds) => void

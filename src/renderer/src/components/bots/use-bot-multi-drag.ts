@@ -168,7 +168,9 @@ export function useBotMultiDrag(args: {
     const element = document.elementFromPoint(x, y)
     const rows = list.querySelector('[data-bot-rows]')
     let target: BotDropTarget | null = null
-    if (element?.closest('[data-sidebar-section-header="bots"],[data-bot-no-folder]')) {
+    if (element?.closest('[data-bot-primary-section]')) {
+      target = null
+    } else if (element?.closest('[data-sidebar-section-header="bots"],[data-bot-no-folder]')) {
       target = { folder: null }
     } else if (rows && list.contains(element)) {
       const top = y - rows.getBoundingClientRect().top

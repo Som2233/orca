@@ -1,5 +1,6 @@
 // Post-delete cleanup for orchestration rows and orphaned child worker processes of a deleted bot.
 import { isOrcaSessionId } from '../../../../shared/agent-session/identity/orca-session-address'
+import { normalizePrimaryBotId } from '#shared/bots/bot-primary'
 import type { Bot } from '../../../../shared/bot-types'
 import { forEachWithConcurrency } from '../../../../shared/concurrency/map-with-concurrency'
 import type { BotDeleteParams } from '../../../../shared/rpc-contract/bots-params'
@@ -142,6 +143,12 @@ export async function deleteBotHandler(
     await forgetDeletedBotTools(runtime, bot)
   }
   const deleted = await runtime.bots.delete(params)
+  if (
+    deleted.deleted &&
+    normalizePrimaryBotId(runtime.getUIState().primaryBotId) === params.botId
+  ) {
+    runtime.updateUIState({ primaryBotId: null })
+  }
   const cleanup = googleSetupRuns()
     .forget(params.botId)
     .catch((error) => {

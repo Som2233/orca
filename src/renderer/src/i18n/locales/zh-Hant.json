@@ -29757,6 +29757,7 @@
   },
   "keybindings": {
     "title": {
+      "botPrimaryOpenHome": "開啟主機器人主對話",
       "worktreePalette": "全域搜尋",
       "worktreeNavigateUp": "上一個工作樹",
       "worktreeNavigateDown": "下一個工作樹",
@@ -32591,7 +32592,14 @@
       "waitingForUntil": "正在等待 {{label}} · 直到 {{time}}",
       "connecting": "正在連線…",
       "share": "分享…",
-      "permissionNeeded": "需要權限"
+      "permissionNeeded": "需要權限",
+      "primaryBadge": "主機器人",
+      "setPrimary": "設為主機器人",
+      "unsetPrimary": "取消主機器人"
+    },
+    "primary": {
+      "notFound": "主機器人目前無法使用。",
+      "hostOffline": "主機器人所在主機已離線。"
     },
     "items": {
       "view": {
@@ -35355,6 +35363,7 @@
       "new": "新增資料夾",
       "rename": "重新命名資料夾",
       "icon": "變更圖示",
+      "hiddenByHost": "主機篩選條件隱藏了 {{name}}。",
       "add": "加入 bots 或群組聊天",
       "delete": "刪除資料夾",
       "keep": "要刪除「{{name}}」嗎？bots 和群組聊天會移回最上層，所有對話都會保留。",
@@ -35387,6 +35396,7 @@
       "many": "{{count}} 個需要你",
       "items_other": "{{count}} 項",
       "items_one": "{{count}} 項",
+      "size_one": "{{count}} 個 bot",
       "size_other": "{{count}} 個 bot",
       "options": "{{name}} 的選項",
       "newChat": "新增群組聊天",

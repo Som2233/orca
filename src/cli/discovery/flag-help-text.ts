@@ -80,6 +80,8 @@ export const FLAG_HELP_TEXT: Record<string, string> = {
     "--parent-environment <environment> Environment holding --parent-worktree: local, or a saved environment id or name (default: the worktree's own)",
   path: '--path <path>          Path argument for the command',
   pr: '--pr <number|null>     Linked GitHub pull request number; null clears on set',
+  primary: '--primary              Set the target bot as the primary bot',
+  'clear-primary': '--clear-primary        Clear the primary bot setting',
   prompt: '--prompt <text>        Prompt text for agent-backed commands',
   query: '--query <text>        Search text for matching refs',
   ref: '--ref <ref>            Base ref to persist for the repo',

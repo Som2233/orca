@@ -36,30 +36,34 @@ export function useBotSidebarReorder(
   selection?: Pick<FolderListDrag, 'selectedEntries' | 'clearSelection'>,
   /** In saved order, also what other windows hold, so a drop keeps their places. */
   everyEntry = entries,
-  pins = NO_KEYS
+  pins = NO_KEYS,
+  primaryEntryKey: string | null = null
 ) {
-  // A pin holds no place among the loose rows, whose order is saved on their hosts.
+  // Primary and pinned rows hold no place among the loose rows, whose order is saved on their hosts.
   const botIdsByBucket = useMemo(() => {
-    if (!pins.length) {
+    if (!pins.length && !primaryEntryKey) {
       return new Map([[ROOT_PROJECT_GROUP_HEADER_BUCKET, entries.map(({ id }) => id)]])
     }
     const own = new Set(pins)
     const loose: string[] = []
     for (const { id } of entries) {
-      if (!own.has(id)) {
+      if (id !== primaryEntryKey && !own.has(id)) {
         loose.push(id)
       }
     }
     return new Map([[ROOT_PROJECT_GROUP_HEADER_BUCKET, loose]])
-  }, [entries, pins])
+  }, [entries, pins, primaryEntryKey])
   const folders = groupedDrag?.layout.folders
   const folderDrag = canReorder ? groupedDrag : undefined
   const listedEntries = groupedDrag?.visibleEntries
   const dragItemById = useMemo(() => {
     const folderIds = folders?.map(({ id }) => `folder:${id}`) ?? []
-    const ids = [...entries.map(({ id }) => id), ...folderIds]
+    const ids = [
+      ...entries.filter(({ id }) => id !== primaryEntryKey).map(({ id }) => id),
+      ...folderIds
+    ]
     return new Map(ids.map((id) => [id, { parentGroupId: null }]))
-  }, [entries, folders])
+  }, [entries, folders, primaryEntryKey])
   const draggedIdRef = useRef<string | null>(null)
   const restingHeightRef = useRef(0)
   const startRef = useRef<DragStart>({ y: 0, scrollTop: 0, scrolled: 0 })
@@ -207,7 +211,8 @@ export function useBotSidebarReorder(
                   keys,
                   canReorder,
                   manual,
-                  pins
+                  pins,
+                  primaryEntryKey
                 )
               }
               return true
@@ -239,13 +244,19 @@ export function useBotSidebarReorder(
   })
   const pinDrag = draggingId !== null && pins.includes(draggingId)
   const marks = folderDrag ? !multiId : pinDrag
-  useBotFolderDrag(listRef, marks ? liveId : null, drag.sessionRef, canReorder)
+  useBotFolderDrag(listRef, marks ? liveId : null, drag.sessionRef, canReorder, primaryEntryKey)
   function onHandlePointerDown(event: React.PointerEvent<HTMLElement>, id: string) {
+    if (id === primaryEntryKey) {
+      return
+    }
     const selected = selection?.selectedEntries ?? folderDrag?.selectedEntries
     const clearSelection = selection?.clearSelection ?? folderDrag?.clearSelection
-    const keys = selected?.some((entry) => entry.id === id)
-      ? selected.map((entry) => entry.id)
-      : [id]
+    const keys = (
+      selected?.some((entry) => entry.id === id) ? selected.map((entry) => entry.id) : [id]
+    ).filter((key) => key !== primaryEntryKey)
+    if (keys.length === 0) {
+      return
+    }
     const draggedCount = folderDrag || window.api?.ownership?.dropTarget ? keys.length : 1
     const session = drag.onHandlePointerDown(event, id, draggedCount, !folderDrag)
     if (session) {
