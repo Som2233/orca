@@ -1,3 +1,4 @@
+import { errorMessage } from '#shared/errors/error-message'
 import {
   BotCapabilitiesSkillsDetailParams,
   BotCapabilitiesSkillsListParams,
@@ -70,7 +71,7 @@ export const BOT_CAPABILITIES_SKILL_METHODS = [
           providerRootOverrides
         })
       } catch (error) {
-        throw new InvalidArgumentError(error instanceof Error ? error.message : String(error))
+        throw new InvalidArgumentError(errorMessage(error))
       }
     }
   }),
@@ -93,7 +94,7 @@ export const BOT_CAPABILITIES_SKILL_METHODS = [
         }
         return mounted
       } catch (error) {
-        throw new InvalidArgumentError(error instanceof Error ? error.message : String(error))
+        throw new InvalidArgumentError(errorMessage(error))
       }
     }
   }),
@@ -111,7 +112,7 @@ export const BOT_CAPABILITIES_SKILL_METHODS = [
           agent: bot.agent
         })
       } catch (error) {
-        throw new InvalidArgumentError(error instanceof Error ? error.message : String(error))
+        throw new InvalidArgumentError(errorMessage(error))
       }
     }
   }),
@@ -130,7 +131,7 @@ export const BOT_CAPABILITIES_SKILL_METHODS = [
       try {
         return await setSkillSummary(params.key, params.summary)
       } catch (error) {
-        throw new InvalidArgumentError(error instanceof Error ? error.message : String(error))
+        throw new InvalidArgumentError(errorMessage(error))
       }
     }
   }),
@@ -143,7 +144,7 @@ export const BOT_CAPABILITIES_SKILL_METHODS = [
       try {
         return await removeSkillSummary(params.key)
       } catch (error) {
-        throw new InvalidArgumentError(error instanceof Error ? error.message : String(error))
+        throw new InvalidArgumentError(errorMessage(error))
       }
     }
   })

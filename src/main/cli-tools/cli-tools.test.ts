@@ -158,7 +158,7 @@ describe('CLI registry, bot allowlist, context injection, and 2-phase probing', 
     const execFile = vi.fn(async (spec: { program: string; args: readonly string[] }) => {
       inFlight += 1
       maxInFlight = Math.max(maxInFlight, inFlight)
-      await new Promise((resolve) => setTimeout(resolve, 15))
+      await new Promise((resolve) => setTimeout(resolve, 0))
       inFlight -= 1
       if (spec.program.includes('jq')) {
         return { code: null, stdout: '', stderr: '', timedOut: true }

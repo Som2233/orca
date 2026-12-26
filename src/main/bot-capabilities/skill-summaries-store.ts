@@ -10,6 +10,7 @@ import {
   sanitizeSkillSummaryText
 } from '#shared/bot-capabilities/bot-capabilities-sanitizers'
 import { isDefinitiveAbsence } from '#shared/errors/definitive-filesystem-absence'
+import { errorMessage } from '#shared/errors/error-message'
 import { durableWriteTempPath, writeFileDurable } from '../filesystem/durable-file-write'
 import { getProfileUserDataPath } from '../orca-profiles/profile-storage-paths'
 
@@ -49,9 +50,7 @@ function parseSummariesPayload(
   } catch (error) {
     return {
       ok: false,
-      error: new Error(
-        `Skill summaries store contains invalid JSON: ${error instanceof Error ? error.message : String(error)}`
-      )
+      error: new Error(`Skill summaries store contains invalid JSON: ${errorMessage(error)}`)
     }
   }
   if (!isRecord(parsed) || !isRecord(parsed.summaries)) {

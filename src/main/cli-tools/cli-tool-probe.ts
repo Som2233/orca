@@ -10,6 +10,7 @@ import {
   isValidCliVersionArgs,
   sanitizeCliVersionOutput
 } from '#shared/bot-capabilities/bot-capabilities-sanitizers'
+import { errorMessage } from '#shared/errors/error-message'
 import { collapseHomePath } from '#shared/skills/bundled/bundled-skill-locations'
 import {
   findCommandsOnLocalPath,
@@ -263,7 +264,7 @@ export async function probeCliVersionsPhase2(
       versionCache.set(entry.command, result)
       return result
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error)
+      const message = errorMessage(error)
       const failed: BotCapabilitiesCliProbeResult = {
         command: entry.command,
         present: true,

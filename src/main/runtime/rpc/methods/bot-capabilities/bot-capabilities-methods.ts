@@ -1,3 +1,4 @@
+import { errorMessage } from '#shared/errors/error-message'
 import type {
   BotCapabilitiesCliListResult,
   BotCapabilitiesCliProbeResult,
@@ -81,7 +82,7 @@ export const BOT_CAPABILITIES_METHODS = [
         invalidateCliProbeCache(entry.command)
         return { entry }
       } catch (error) {
-        throw new InvalidArgumentError(error instanceof Error ? error.message : String(error))
+        throw new InvalidArgumentError(errorMessage(error))
       }
     }
   }),
@@ -95,7 +96,7 @@ export const BOT_CAPABILITIES_METHODS = [
         invalidateCliProbeCache(result.command)
         return result
       } catch (error) {
-        throw new InvalidArgumentError(error instanceof Error ? error.message : String(error))
+        throw new InvalidArgumentError(errorMessage(error))
       }
     }
   }),
@@ -120,7 +121,7 @@ export const BOT_CAPABILITIES_METHODS = [
         invalidateCliProbeCache(result.command)
         return result
       } catch (error) {
-        throw new InvalidArgumentError(error instanceof Error ? error.message : String(error))
+        throw new InvalidArgumentError(errorMessage(error))
       }
     }
   }),
@@ -136,7 +137,7 @@ export const BOT_CAPABILITIES_METHODS = [
         invalidateCliProbeCache(result.command)
         return result
       } catch (error) {
-        throw new InvalidArgumentError(error instanceof Error ? error.message : String(error))
+        throw new InvalidArgumentError(errorMessage(error))
       }
     }
   }),
