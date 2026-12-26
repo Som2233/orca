@@ -176,7 +176,7 @@ export function formatBotPrimaryStatusLine(
   return outcome.primaryChanged ? 'Cleared the primary bot.' : `${botName} is not the primary bot.`
 }
 
-export function stripHostBotFields(bot: HostBot): Bot {
+export function stripHostBotFields(bot: Bot & Partial<HostBot>): Bot {
   const {
     webhooks: _webhooks,
     threadReplies: _threadReplies,

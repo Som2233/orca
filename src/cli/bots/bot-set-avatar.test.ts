@@ -228,7 +228,8 @@ it('uploads square PNG avatars alone or with setupEdit, pre-flight validates bef
       ok: false,
       error: {
         code: 'invalid_argument',
-        message: 'Pass --agent, --model, --effort, --avatar, or a combination.'
+        message:
+          'Nothing to update. Pass at least one of --name, --avatar, --agent, --model, --effort, --primary, or --clear-primary.'
       }
     })
     for (const args of [['--avatar'], ['--avatar', ''], ['--avatar', '   ']]) {

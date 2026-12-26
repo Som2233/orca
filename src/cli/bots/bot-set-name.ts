@@ -4,7 +4,7 @@ import type { RuntimeRpcSuccess } from '../../shared/remote-runtime/rpc/runtime-
 import { getOptionalStringFlagAllowingEmpty } from '../arguments/flags'
 import type { HandlerContext } from '../dispatch/dispatch'
 import { RuntimeClientError, RuntimeRpcFailureError } from '../runtime/connection/types'
-import { callBots, type BotsListResult, type HostBot } from './bot'
+import { callBots, type BotsListResult } from './bot'
 
 const DISALLOWED_BOT_NAME_CHARS = /[\p{Cc}\u2028\u2029]/u
 
@@ -56,8 +56,8 @@ export async function resolveBotForSet(
   selector: string
 ): Promise<{
   listResponse: RuntimeRpcSuccess<BotsListResult>
-  bot: HostBot
-  bots: readonly HostBot[]
+  bot: Bot
+  bots: readonly Bot[]
 }> {
   const trimmed = selector.trim()
   if (trimmed.length === 0) {

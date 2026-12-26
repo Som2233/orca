@@ -220,7 +220,10 @@ describe('orca bot set --primary / --clear-primary', () => {
       // Clear with unknown --bot throws instead of silently succeeding
       expect(await runJson('--bot', 'MissingBot', '--clear-primary')).toMatchObject({
         ok: false,
-        error: { code: 'invalid_argument', message: 'No bot named MissingBot' }
+        error: {
+          code: 'bot_not_found',
+          message: `Bot "MissingBot" not found. Run 'orca bot list' to see available bots.`
+        }
       })
 
       // Clear with matching --bot clears primary
