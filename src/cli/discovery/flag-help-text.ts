@@ -34,6 +34,7 @@ export const FLAG_HELP_TEXT: Record<string, string> = {
   'retry-launch':
     '--retry-launch <operationId> Re-issue a lost agent launch with the operation ID from its error',
   focus: '--focus                Reveal the created terminal session in Orca',
+  group: '--group <group>        Bot group id or exact name; also accepted positionally',
   headless:
     '--headless             On a server or SSH host, open the tab in its own headless browser',
   'from-element-index': '--from-element-index <n> Source element index from get-app-state',
@@ -60,7 +61,7 @@ export const FLAG_HELP_TEXT: Record<string, string> = {
   skill: '--skill <name>         Bundled skill to act on; repeat for several',
   'max-elements': '--max-elements <n>    Show at most n elements of the accessibility tree',
   member:
-    '--member <id-or-name>  Git repository member to include in a Multi-Repo Project workspace; repeat for several',
+    '--member <id-or-name>  Member id or name (git repository for a Multi-Repo Project workspace, or bot for a bot group); repeat for several',
   mode: '--mode <mode>          Mode such as edit, diff, or both',
   model: '--model <id>          Provider model id for a new agent launch',
   effort: '--effort <level>      Reasoning effort for the selected model',
