@@ -11,6 +11,12 @@ import { printResult } from '../output/command-result-output'
 import { RuntimeClientError } from '../runtime/connection/types'
 import { callBots } from './bot'
 import {
+  buildBotAvatarUploadParams,
+  getAvatarFlag,
+  mapBotAvatarUploadError,
+  readBotAvatarPng
+} from './bot-avatar-file'
+import {
   assertBotNameAvailableInList,
   buildBotSetNoopEnvelope,
   buildBotSetResultEnvelope,
@@ -53,44 +59,69 @@ function parseBotSetSetupEdit(flags: Map<string, string | boolean>): BotSetupEdi
 }
 
 export const BOT_SET_HANDLERS: Record<string, CommandHandler> = {
-  'bot set': async ({ flags, client, json }) => {
+  'bot set': async ({ flags, client, cwd, json }) => {
     const name = parseBotSetNameFlag(flags)
     const setupEdit = parseBotSetSetupEdit(flags)
-    if (name === undefined && setupEdit === undefined) {
-      invalid('Nothing to update. Pass at least one of --name, --agent, --model, or --effort.')
+    const avatarPath = getAvatarFlag(flags)
+    if (name === undefined && setupEdit === undefined && avatarPath === undefined) {
+      invalid(
+        'Nothing to update. Pass at least one of --name, --avatar, --agent, --model, or --effort.'
+      )
     }
     const selector = getRequiredStringFlag(flags, 'bot')
+    const avatarPng = avatarPath !== undefined ? await readBotAvatarPng(avatarPath, cwd) : undefined
     const { listResponse, bot, bots } = await resolveBotForSet(client, selector)
     const renameRequested = name !== undefined && name !== bot.name
     if (renameRequested) {
       assertBotNameAvailableInList(bots, name, bot.id)
     }
-    if (!renameRequested && setupEdit === undefined) {
+    if (!renameRequested && setupEdit === undefined && avatarPng === undefined) {
       printResult(buildBotSetNoopEnvelope(listResponse, bot), json, (value) =>
-        formatBotSetOutput(value, { hasNameFlag: true, hasSetupFlags: false })
+        formatBotSetOutput(value, { hasNameFlag: true, hasSetupFlags: false, hasAvatarFlag: false })
       )
       return
     }
-    const botToken = !client.isRemote ? readInjectedBotToken() : undefined
-    const updates: BotUpdateParams['updates'] = {
-      ...(renameRequested ? { name } : {}),
-      ...(setupEdit ? { setupEdit } : {})
+    let updateResult: Awaited<ReturnType<typeof callBots<{ bot: Bot }>>> | undefined
+    if (renameRequested || setupEdit !== undefined) {
+      const botToken = !client.isRemote ? readInjectedBotToken() : undefined
+      const updates: BotUpdateParams['updates'] = {
+        ...(renameRequested ? { name } : {}),
+        ...(setupEdit ? { setupEdit } : {})
+      }
+      try {
+        updateResult = await callBots<{ bot: Bot }>(client, 'bots.update', {
+          botId: bot.id,
+          ...(botToken ? { botToken } : {}),
+          updates
+        })
+      } catch (error) {
+        throw mapBotSetUpdateError(error, { selector, name })
+      }
     }
-    let result: Awaited<ReturnType<typeof callBots<{ bot: Bot }>>>
-    try {
-      result = await callBots<{ bot: Bot }>(client, 'bots.update', {
-        botId: bot.id,
-        ...(botToken ? { botToken } : {}),
-        updates
-      })
-    } catch (error) {
-      throw mapBotSetUpdateError(error, { selector, name })
+    let avatarResult: Awaited<ReturnType<typeof callBots<{ bot: Bot }>>> | undefined
+    if (avatarPng !== undefined) {
+      try {
+        avatarResult = await callBots<{ bot: Bot }>(
+          client,
+          'bots.avatar.upload',
+          buildBotAvatarUploadParams(updateResult?.result.bot ?? bot, avatarPng)
+        )
+      } catch (error) {
+        throw mapBotAvatarUploadError(error)
+      }
     }
-    printResult(buildBotSetResultEnvelope(result, bot, result.result.bot), json, (value) =>
-      formatBotSetOutput(value, {
-        hasNameFlag: name !== undefined,
-        hasSetupFlags: setupEdit !== undefined
-      })
+    const finalResponse = (avatarResult ?? updateResult)!
+    printResult(
+      buildBotSetResultEnvelope(finalResponse, bot, finalResponse.result.bot, {
+        avatarUpdated: avatarResult !== undefined
+      }),
+      json,
+      (value) =>
+        formatBotSetOutput(value, {
+          hasNameFlag: name !== undefined,
+          hasSetupFlags: setupEdit !== undefined,
+          hasAvatarFlag: avatarResult !== undefined
+        })
     )
   }
 }

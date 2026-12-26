@@ -158,10 +158,15 @@ export function mapBotSetUpdateError(
 export function buildBotSetResultEnvelope<TResult extends { bot: Bot }>(
   response: RuntimeRpcSuccess<TResult>,
   previousBot: Bot,
-  updatedBot: Bot
+  updatedBot: Bot,
+  options?: { avatarUpdated?: boolean }
 ): RuntimeRpcSuccess<TResult & BotSetCommandResult> {
   const changed =
-    updatedBot.name !== previousBot.name || !sameBotAgentSetup(previousBot, updatedBot)
+    Boolean(options?.avatarUpdated) ||
+    updatedBot.name !== previousBot.name ||
+    !sameBotAgentSetup(previousBot, updatedBot) ||
+    updatedBot.avatar !== previousBot.avatar ||
+    updatedBot.avatarRevision !== previousBot.avatarRevision
   return {
     ...response,
     result: {
@@ -201,14 +206,22 @@ function formatBotSetupSummary(updated: Bot): string {
 
 export function formatBotSetOutput(
   result: BotSetCommandResult,
-  options: { hasNameFlag: boolean; hasSetupFlags: boolean }
+  options: { hasNameFlag: boolean; hasSetupFlags: boolean; hasAvatarFlag?: boolean }
 ): string {
-  if (!options.hasNameFlag) {
-    return formatBotSetupSummary(result.bot)
+  const lines: string[] = []
+  if (options.hasNameFlag) {
+    const nameLine =
+      result.name !== result.previousName
+        ? `Updated bot "${result.previousName}" to "${result.name}".`
+        : `Bot "${result.name}" is already named "${result.name}".`
+    lines.push(
+      options.hasSetupFlags ? `${nameLine} ${formatBotSetupSummary(result.bot)}` : nameLine
+    )
+  } else if (options.hasSetupFlags) {
+    lines.push(formatBotSetupSummary(result.bot))
   }
-  const nameLine =
-    result.name !== result.previousName
-      ? `Updated bot "${result.previousName}" to "${result.name}".`
-      : `Bot "${result.name}" is already named "${result.name}".`
-  return options.hasSetupFlags ? `${nameLine} ${formatBotSetupSummary(result.bot)}` : nameLine
+  if (options.hasAvatarFlag) {
+    lines.push(`Set ${result.bot.name}'s picture.`)
+  }
+  return lines.join('\n')
 }
