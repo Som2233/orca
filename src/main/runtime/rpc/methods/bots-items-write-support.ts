@@ -94,6 +94,20 @@ export async function writeResult(
       outcome.eventId,
       item!.links
     )
+    if (
+      record.status === 'needs_you' &&
+      record.chatId === writer.actor.chatId &&
+      item!.chat.kind === 'automation' &&
+      writer.bot.chatSessionId &&
+      writer.bot.chatSessionId !== writer.sessionId &&
+      writer.bot.chatSessionId !== writer.actor.chatId &&
+      (typeof runtime.botItems.chatRootOf === 'function'
+        ? runtime.botItems.chatRootOf(writer.bot.chatSessionId)
+        : writer.bot.chatSessionId) !== writer.actor.chatId &&
+      writer.source.kind === 'automation'
+    ) {
+      await noteBotItemWrite(store, writer.bot.chatSessionId, record, outcome.eventId, item!.links)
+    }
     // An answer or a newer ask can land before the notice goes out, and nothing would withdraw it then.
     const later = askingMove(write) ? await store.events(record.uid, outcome.eventId, 16) : []
     if (!later.some((event) => event.kind === 'status')) {

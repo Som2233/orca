@@ -25306,10 +25306,6 @@
         "sendAgain": "Renvoyer",
         "notHeld": "Impossible de le renvoyer"
       },
-      "needsYou": {
-        "tag": "Vous attend",
-        "answered": "Répondue"
-      },
       "botFold": {
         "count": "{{count}} mises à jour",
         "memoryUpdated": "Mémoire mise à jour",
