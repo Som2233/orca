@@ -1,6 +1,6 @@
 // Validate and safely copy deliverable artifacts attached to `orchestration.reply`.
 
-import { chmod } from 'node:fs/promises'
+import { chmod, unlink } from 'node:fs/promises'
 import { parseOrcaSessionAddress } from '../../../../../../shared/agent-session/identity/orca-session-address'
 import {
   NATIVE_CHAT_ARTIFACT_SUMMARY_MAX_LENGTH,
@@ -46,6 +46,7 @@ export async function stageReplyArtifacts(params: {
   recipientSessionId: string | null
   stateDirectory: string
   sourceBotName?: string | null
+  maxCopyBytes?: number
 }): Promise<DeliverableArtifactMetadata[]> {
   if (params.artifacts.length === 0) {
     return []
@@ -81,12 +82,22 @@ export async function stageReplyArtifacts(params: {
       const isMarkdown = extension === '.md' || extension === '.markdown'
       let sizeBytes = 0
       let markdownPrefix = ''
+      let copySucceeded = false
       try {
-        const copied = await copyFileBounded(sourceHandle, dest.handle, isMarkdown)
+        const copied = await copyFileBounded(
+          sourceHandle,
+          dest.handle,
+          isMarkdown,
+          params.maxCopyBytes
+        )
         sizeBytes = copied.sizeBytes
         markdownPrefix = copied.markdownPrefix
+        copySucceeded = true
       } finally {
         await dest.handle.close()
+        if (!copySucceeded) {
+          await unlink(dest.filePath).catch(() => {})
+        }
       }
       await chmod(dest.filePath, 0o444).catch(() => {})
       const inferred = isMarkdown ? extractMarkdownArtifactMetadata(markdownPrefix) : {}
@@ -139,4 +150,25 @@ export async function stageReplyArtifactsForRecipient(params: {
     stateDirectory: getProfileUserDataPath(),
     sourceBotName
   })
+}
+
+/** Fail explicitly when `--artifact` is passed to a reply route that does not support staging. */
+export function rejectUnsupportedReplyArtifacts(
+  artifacts: readonly ReplyArtifactInput[] | undefined,
+  route: 'helper' | 'run' | 'peer' | 'remote'
+): void {
+  if (!artifacts || artifacts.length === 0) {
+    return
+  }
+  const routeLabel =
+    route === 'peer'
+      ? 'cross-server peer mail'
+      : route === 'remote'
+        ? 'remote run'
+        : `${route} question`
+  throw new OrchestrationError(
+    'invalid_argument',
+    `--artifact attachments are not supported on ${routeLabel} replies. No reply was sent.`,
+    { effectsApplied: false }
+  )
 }

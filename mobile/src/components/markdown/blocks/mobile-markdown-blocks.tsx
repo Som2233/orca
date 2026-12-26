@@ -152,6 +152,33 @@ function renderList(node: List, key: number, ctx: MarkdownBlockContext, depth: n
   )
 }
 
+function renderDeliverableArtifactBlock(
+  artifactIndex: number,
+  ctx: MarkdownBlockContext
+): ReactNode {
+  const artifact = ctx.artifacts[artifactIndex]
+  if (!artifact) {
+    return null
+  }
+  const { styles, t } = ctx
+  const label = artifact.title ?? deliverableArtifactBasename(artifact.file)
+  const subtitle =
+    artifact.summary ??
+    t('components.markdownBlocks.deliverableOpenOnDesktop', 'Open on desktop to view deliverable')
+  return (
+    <View key={`artifact:${artifactIndex}:${artifact.file}`} style={styles.imageFrame}>
+      <NativeText style={[styles.paragraph, styles.bold, ctx.tone.text]} numberOfLines={1}>
+        {artifact.source
+          ? `${label} · ${t('components.markdownBlocks.deliverableFromSource', 'From {{source}}', { source: artifact.source })}`
+          : label}
+      </NativeText>
+      <NativeText style={styles.imageCaption} numberOfLines={2}>
+        {subtitle}
+      </NativeText>
+    </View>
+  )
+}
+
 function renderBlock(
   node: RootContent,
   key: number,
@@ -186,34 +213,12 @@ function renderBlock(
         node.children.length === 1 && only?.type === 'text'
           ? mobileMarkdownArtifactPlaceholderIndex(only.value, ctx.artifacts.length)
           : null
+      if (artifactIndex !== null) {
+        return renderDeliverableArtifactBlock(artifactIndex, ctx)
+      }
       const card = cardIndex === null ? undefined : ctx.cards[cardIndex]
       if (card) {
         return <MobileMarkdownBotCard key={`card:${cardIndex}`} card={card} text={text} />
-      }
-      if (artifactIndex !== null) {
-        const artifact = ctx.artifacts[artifactIndex]
-        if (!artifact) {
-          return null
-        }
-        const label = artifact.title ?? deliverableArtifactBasename(artifact.file)
-        const subtitle =
-          artifact.summary ??
-          t(
-            'components.markdownBlocks.deliverableOpenOnDesktop',
-            'Open on desktop to view deliverable'
-          )
-        return (
-          <View key={`artifact:${artifactIndex}:${artifact.file}`} style={styles.imageFrame}>
-            <NativeText style={[styles.paragraph, styles.bold, ctx.tone.text]} numberOfLines={1}>
-              {artifact.source
-                ? `${label} · ${t('components.markdownBlocks.deliverableFromSource', 'From {{source}}', { source: artifact.source })}`
-                : label}
-            </NativeText>
-            <NativeText style={styles.imageCaption} numberOfLines={2}>
-              {subtitle}
-            </NativeText>
-          </View>
-        )
       }
       if (visual !== null) {
         const directive = ctx.directives[visual]

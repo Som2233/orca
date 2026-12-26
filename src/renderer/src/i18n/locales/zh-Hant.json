@@ -25704,7 +25704,9 @@
         "previewTruncated": "預覽已於 512 KB 處截斷。請在右側分割窗格中開啟以閱讀完整文件。",
         "copyFullText": "複製全文",
         "openInRightSplit": "在右側分割窗格開啟",
-        "previewUnavailable": "內嵌預覽無法使用。"
+        "previewUnavailable": "內嵌預覽無法使用。",
+        "copiedPreview": "已複製預覽片段到剪貼簿",
+        "copyPreview": "複製預覽"
       }
     },
     "tab": {

@@ -46,6 +46,10 @@ describe('deliverable artifact path validation', () => {
       'deliverables/LPT9.yaml',
       'deliverables/PRN.report.md',
       'deliverables/aux.csv',
+      'CON .md',
+      'deliverables/NUL  .txt',
+      'deliverables/AUX .foo.md',
+      'deliverables/CLOCK$.md',
       'deliverables/report.md.',
       'deliverables/report.md ',
       'deliverables/.hidden.md',
@@ -111,6 +115,23 @@ describe('::orca-artifact directive parsing, streaming tail, and plain-text stri
 
     const tooLongSource = `::orca-artifact{file="deliverables/report.md" source="${'c'.repeat(61)}"}`
     expect(parseNativeChatDeliverableArtifactDirectiveLine(tooLongSource)).toBeNull()
+
+    // Reject Unicode Bidi spoofing control chars in metadata attributes.
+    expect(
+      parseNativeChatDeliverableArtifactDirectiveLine(
+        '::orca-artifact{file="deliverables/report.md" title="Safe \u202eSpoof"}'
+      )
+    ).toBeNull()
+    expect(
+      parseNativeChatDeliverableArtifactDirectiveLine(
+        '::orca-artifact{file="deliverables/report.md" summary="Check \u2066override"}'
+      )
+    ).toBeNull()
+    expect(
+      parseNativeChatDeliverableArtifactDirectiveLine(
+        '::orca-artifact{file="deliverables/report.md" source="Bot\u200fName"}'
+      )
+    ).toBeNull()
   })
 
   it('holds incomplete ::orca-artifact tails while streaming to prevent syntax flicker', () => {
@@ -145,6 +166,20 @@ describe('::orca-artifact directive parsing, streaming tail, and plain-text stri
         '```text',
         '::orca-artifact{file="deliverables/example.md" title="Kept in code"}',
         '```'
+      ].join('\n')
+    )
+  })
+
+  it('strips inline artifact: protocol to plain labels while preserving inline code spans, invalid artifact links, and web URLs', () => {
+    const input = [
+      'Read [Feasibility Report](artifact:deliverables/report.md) and [Docs](https://example.com/docs).',
+      'Literal code `[Keep Me](artifact:deliverables/report.md)` stays verbatim, and invalid [Bad](artifact:../secret.md) stays untouched.'
+    ].join('\n')
+
+    expect(withoutNativeChatVisualDirectiveLines(input)).toBe(
+      [
+        'Read Feasibility Report and [Docs](https://example.com/docs).',
+        'Literal code `[Keep Me](artifact:deliverables/report.md)` stays verbatim, and invalid [Bad](artifact:../secret.md) stays untouched.'
       ].join('\n')
     )
   })

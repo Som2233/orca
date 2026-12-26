@@ -18,18 +18,24 @@ import {
   type NativeChatDeliverableArtifactDirective
 } from './deliverable-artifact-types'
 
-const ALLOWED_EXTENSION_SET = new Set<string>(DELIVERABLE_ARTIFACT_ALLOWED_EXTENSIONS)
+const ALLOWED_EXTENSION_MAP = new Map<string, DeliverableArtifactExtension>(
+  DELIVERABLE_ARTIFACT_ALLOWED_EXTENSIONS.map((ext) => [ext, ext])
+)
 const TEXT_PREVIEW_EXTENSION_SET = new Set<string>(DELIVERABLE_ARTIFACT_TEXT_PREVIEW_EXTENSIONS)
 
-// Windows reserves these device stems regardless of extension or casing.
+// Matches src/main/filesystem/windows-entry-name.ts: reserved device names survive extensions and trailing spaces before dots.
 const WINDOWS_DEVICE_BASE_NAME =
-  /^(?:con|prn|aux|nul|com[0-9\u00B9\u00B2\u00B3]|lpt[0-9\u00B9\u00B2\u00B3]|conin\$|conout\$)$/i
+  /^(?:con|prn|aux|nul|conin\$|conout\$|clock\$|com[0-9\u00B9\u00B2\u00B3]|lpt[0-9\u00B9\u00B2\u00B3]) *(?:[.:]|$)/i
+
+// Unicode Bidi control characters that can spoof displayed titles, summaries, or source labels.
+const BIDI_CONTROL_PATTERN = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/
 
 // Unicode letters/marks/digits plus safe filename punctuation; excludes separators, controls, format chars, and shell-reserved symbols.
 const SAFE_BASENAME_PATTERN = /^[\p{L}\p{N}_][\p{L}\p{M}\p{N} ._-]*$/u
 const ATTRIBUTE_PATTERN = /^([a-z]+)="([^"]*)"/
 const LINE_SPACE = /^[ \t]*/
 const ENCODED_FORBIDDEN_SEGMENT = /%(?:00|2f|5c)/i
+const INLINE_ARTIFACT_LINK_PATTERN = /\[([^\]]+)\]\((artifact:[^)\s]+)\)/gi
 
 function hasControlOrBackslash(value: string): boolean {
   for (let index = 0; index < value.length; index += 1) {
@@ -39,6 +45,10 @@ function hasControlOrBackslash(value: string): boolean {
     }
   }
   return false
+}
+
+function hasUnsafeAttributeChars(value: string): boolean {
+  return hasControlOrBackslash(value) || BIDI_CONTROL_PATTERN.test(value)
 }
 
 export function deliverableArtifactExtension(
@@ -51,7 +61,7 @@ export function deliverableArtifactExtension(
     return null
   }
   const ext = name.slice(dotIndex).toLowerCase()
-  return ALLOWED_EXTENSION_SET.has(ext) ? (ext as DeliverableArtifactExtension) : null
+  return ALLOWED_EXTENSION_MAP.get(ext) ?? null
 }
 
 export function isTextPreviewableDeliverableArtifact(filePath: string): boolean {
@@ -112,10 +122,13 @@ function isSafeDeliverableBasename(name: string): boolean {
   if (!ext) {
     return false
   }
+  if (WINDOWS_DEVICE_BASE_NAME.test(name)) {
+    return false
+  }
   const firstDot = name.indexOf('.')
   const lastDot = name.lastIndexOf('.')
-  const firstStem = firstDot === -1 ? name : name.slice(0, firstDot)
-  const fullStem = lastDot === -1 ? name : name.slice(0, lastDot)
+  const firstStem = (firstDot === -1 ? name : name.slice(0, firstDot)).trimEnd()
+  const fullStem = (lastDot === -1 ? name : name.slice(0, lastDot)).trimEnd()
   return !WINDOWS_DEVICE_BASE_NAME.test(firstStem) && !WINDOWS_DEVICE_BASE_NAME.test(fullStem)
 }
 
@@ -200,7 +213,7 @@ function parseAttributes(body: string): Map<string, string> | null {
       return null
     }
     const [whole, key, value] = match
-    if (attributes.has(key) || hasControlOrBackslash(value)) {
+    if (attributes.has(key) || hasUnsafeAttributeChars(value)) {
       return null
     }
     attributes.set(key, value)
@@ -253,4 +266,47 @@ export function parseNativeChatDeliverableArtifactDirectiveLine(
     summary: summary.length > 0 ? summary : null,
     source: source.length > 0 ? source : null
   }
+}
+
+/** Replace valid `[label](artifact:<file>)` links with plain `label` while leaving inline backtick code spans untouched. */
+export function stripInlineArtifactLinksOutsideCodeSpans(line: string): string {
+  if (!line.toLowerCase().includes(NATIVE_CHAT_ARTIFACT_HREF_PREFIX)) {
+    return line
+  }
+  const replaceLinks = (segment: string): string =>
+    segment.replace(INLINE_ARTIFACT_LINK_PATTERN, (whole, label: string, href: string) =>
+      parseDeliverableArtifactHref(href) ? label : whole
+    )
+  let result = ''
+  let index = 0
+  let plainStart = 0
+  while (index < line.length) {
+    if (line[index] !== '`') {
+      index += 1
+      continue
+    }
+    let ticks = 1
+    while (line[index + ticks] === '`') {
+      ticks += 1
+    }
+    const opener = '`'.repeat(ticks)
+    let close = line.indexOf(opener, index + ticks)
+    while (close !== -1) {
+      const before = close > 0 ? line[close - 1] : ''
+      const after = close + ticks < line.length ? line[close + ticks] : ''
+      if (before !== '`' && after !== '`') {
+        break
+      }
+      close = line.indexOf(opener, close + 1)
+    }
+    if (close === -1) {
+      index += ticks
+      continue
+    }
+    result += replaceLinks(line.slice(plainStart, index))
+    result += line.slice(index, close + ticks)
+    index = close + ticks
+    plainStart = index
+  }
+  return result + replaceLinks(line.slice(plainStart))
 }

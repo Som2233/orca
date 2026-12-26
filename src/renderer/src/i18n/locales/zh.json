@@ -24470,7 +24470,9 @@
         "previewTruncated": "预览已在 512 KB 处截断。请在右侧分屏中打开以阅读完整文档。",
         "copyFullText": "复制全文",
         "openInRightSplit": "在右侧分屏打开",
-        "previewUnavailable": "内联预览不可用。"
+        "previewUnavailable": "内联预览不可用。",
+        "copiedPreview": "已复制预览片段到剪贴板",
+        "copyPreview": "复制预览"
       }
     },
     "tab": {

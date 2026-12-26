@@ -4,6 +4,10 @@ import { formatBytesOneDecimal } from '../../text/format-bytes'
 import type { DeliverableArtifactMetadata } from './deliverable-artifact-types'
 import { isSafeDeliverableArtifactPath } from './native-chat-deliverable-artifact-directive'
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null
+}
+
 /** Parse validated deliverable artifact records from a stored reply message payload. */
 export function readPayloadDeliverableArtifacts(
   payload: string | null | undefined
@@ -13,42 +17,41 @@ export function readPayloadDeliverableArtifacts(
   }
   try {
     const parsed: unknown = JSON.parse(payload)
-    if (typeof parsed !== 'object' || parsed === null || !('artifacts' in parsed)) {
+    if (!isRecord(parsed) || !('artifacts' in parsed)) {
       return []
     }
-    const raw = (parsed as { artifacts?: unknown }).artifacts
+    const raw = parsed.artifacts
     if (!Array.isArray(raw)) {
       return []
     }
     const results: DeliverableArtifactMetadata[] = []
     for (const entry of raw) {
-      if (typeof entry !== 'object' || entry === null) {
+      if (!isRecord(entry)) {
         continue
       }
-      const record = entry as Record<string, unknown>
       if (
-        typeof record.file !== 'string' ||
-        !isSafeDeliverableArtifactPath(record.file) ||
-        typeof record.name !== 'string' ||
-        record.name.length === 0 ||
-        typeof record.sizeBytes !== 'number' ||
-        !Number.isFinite(record.sizeBytes) ||
-        record.sizeBytes < 0
+        typeof entry.file !== 'string' ||
+        !isSafeDeliverableArtifactPath(entry.file) ||
+        typeof entry.name !== 'string' ||
+        entry.name.length === 0 ||
+        typeof entry.sizeBytes !== 'number' ||
+        !Number.isFinite(entry.sizeBytes) ||
+        entry.sizeBytes < 0
       ) {
         continue
       }
       results.push({
-        file: record.file,
-        name: record.name,
-        ...(typeof record.title === 'string' && record.title.trim().length > 0
-          ? { title: record.title.trim() }
+        file: entry.file,
+        name: entry.name,
+        ...(typeof entry.title === 'string' && entry.title.trim().length > 0
+          ? { title: entry.title.trim() }
           : {}),
-        ...(typeof record.summary === 'string' && record.summary.trim().length > 0
-          ? { summary: record.summary.trim() }
+        ...(typeof entry.summary === 'string' && entry.summary.trim().length > 0
+          ? { summary: entry.summary.trim() }
           : {}),
-        sizeBytes: record.sizeBytes,
-        ...(typeof record.sourceBotName === 'string' && record.sourceBotName.trim().length > 0
-          ? { sourceBotName: record.sourceBotName.trim() }
+        sizeBytes: entry.sizeBytes,
+        ...(typeof entry.sourceBotName === 'string' && entry.sourceBotName.trim().length > 0
+          ? { sourceBotName: entry.sourceBotName.trim() }
           : {})
       })
     }

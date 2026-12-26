@@ -217,6 +217,9 @@ export async function openDeliverableArtifactInRightSplit(
     return
   }
   const targetGroupId = resolveOrCreateRightSplitGroupId(state, worktreeId, sourceGroupId)
+  // Keep CSV/SVG editable-mode so EditorPanel retains CsvViewer/SvgViewer (rawReadOnly forces plaintext);
+  // keep text/JSON/YAML/bitmap images read-only so 0o444 copied deliverables never open writable or widen document-folder access.
+  const preserveRichViewer = artifact.extension === '.csv' || artifact.extension === '.svg'
   await state.openFile(
     {
       filePath: resolvedPath,
@@ -224,7 +227,8 @@ export async function openDeliverableArtifactInRightSplit(
       worktreeId,
       runtimeEnvironmentId,
       language: detectLanguage(name),
-      mode: 'edit'
+      mode: 'edit',
+      ...(preserveRichViewer ? {} : { readOnly: true })
     },
     { targetGroupId, placementWorkspaceId: worktreeId, preview: false, focusEditor: true }
   )

@@ -11,6 +11,7 @@ import {
 import { isWindowsReservedDeviceName } from '../../../../../filesystem/windows-entry-name'
 import { isENOENT } from '../../../../../filesystem/local-file-io/filesystem-path-containment'
 import { nativeChatScratchFolderFor } from '../../../../../native-chat/conversation-files/native-chat-scratch-folder'
+import { trimIncompleteTrailingUtf8 } from '../../../../../native-chat/conversation-files/native-chat-deliverable-artifact-preview'
 import { OrchestrationError } from '../../../../orchestration/orchestration-error'
 import { hasControlCharacter } from './reply-artifact-metadata'
 
@@ -183,7 +184,8 @@ export async function openUniqueDestinationFile(
 export async function copyFileBounded(
   source: FileHandle,
   destination: FileHandle,
-  captureMarkdownPrefix: boolean
+  captureMarkdownPrefix: boolean,
+  maxBytes: number = MAX_REPLY_ARTIFACT_BYTES
 ): Promise<{ sizeBytes: number; markdownPrefix: string }> {
   const chunk = Buffer.allocUnsafe(COPY_CHUNK_BYTES)
   const prefixChunks: Buffer[] = []
@@ -195,7 +197,7 @@ export async function copyFileBounded(
       break
     }
     totalBytes += bytesRead
-    if (totalBytes > MAX_REPLY_ARTIFACT_BYTES) {
+    if (totalBytes > maxBytes) {
       throw new OrchestrationError(
         'invalid_argument',
         'Deliverable artifact exceeds the 50 MiB limit.'
@@ -217,8 +219,14 @@ export async function copyFileBounded(
       prefixBytes += take
     }
   }
+  const rawPrefix = prefixChunks.length > 0 ? Buffer.concat(prefixChunks) : null
+  const markdownPrefix = rawPrefix
+    ? (totalBytes > rawPrefix.length ? trimIncompleteTrailingUtf8(rawPrefix) : rawPrefix).toString(
+        'utf-8'
+      )
+    : ''
   return {
     sizeBytes: totalBytes,
-    markdownPrefix: prefixChunks.length > 0 ? Buffer.concat(prefixChunks).toString('utf-8') : ''
+    markdownPrefix
   }
 }

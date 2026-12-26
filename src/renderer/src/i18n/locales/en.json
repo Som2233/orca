@@ -25736,7 +25736,9 @@
         "previewTruncated": "Preview truncated at 512 KB. Open in right split to read the full document.",
         "copyFullText": "Copy full text",
         "openInRightSplit": "Open in right split",
-        "previewUnavailable": "Inline preview unavailable."
+        "previewUnavailable": "Inline preview unavailable.",
+        "copiedPreview": "Preview excerpt copied to clipboard",
+        "copyPreview": "Copy preview"
       }
     },
     "tab": {

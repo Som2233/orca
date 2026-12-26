@@ -6,7 +6,7 @@ import type { OrcaRuntimeService } from '../../../../orca-runtime'
 import { resolveBareOrchestrationRecipient } from './recipient-routing'
 import { isOrcaSessionId } from '../../../../../../shared/agent-session/identity/orca-session-address'
 import { ORCA_SESSION_ADDRESS_PREFIX } from '../../../../../../shared/agent-session/identity/orca-session-address-prefix'
-import { stageReplyArtifactsForRecipient } from './reply-artifacts'
+import { rejectUnsupportedReplyArtifacts, stageReplyArtifactsForRecipient } from './reply-artifacts'
 import { answerSenderRelayReport } from '../../../../orchestration/mailbox/senders/answer-sender-relay-report'
 import { defineOrchestrationMethod } from '../access/orchestration-method-access'
 import { deliverQuestionAnswer } from '../../../../orchestration/mailbox/questions/question-answer-delivery'
@@ -91,6 +91,7 @@ export const ORCHESTRATION_REPLY_METHOD = defineOrchestrationMethod({
       return withDeliveryHoldWarning(recorded.receipt, runtime, db, target, taken || duplicate)
     }
     if (access.kind === 'helper') {
+      rejectUnsupportedReplyArtifacts(params.artifacts, 'helper')
       const { question, answerer } = access
       const answered = db.answerQuestion({
         messageId: question.message_id,
@@ -111,6 +112,7 @@ export const ORCHESTRATION_REPLY_METHOD = defineOrchestrationMethod({
       return answerWithHold(receipt, question, answered.duplicate)
     }
     if (access.kind === 'run') {
+      rejectUnsupportedReplyArtifacts(params.artifacts, 'run')
       const { question, run } = access
       const answered = db.answerQuestion({
         messageId: question.message_id,
@@ -157,6 +159,7 @@ export const ORCHESTRATION_REPLY_METHOD = defineOrchestrationMethod({
 
     const peerRoute = db.getPeerMailMessage(original.id)
     if (peerRoute) {
+      rejectUnsupportedReplyArtifacts(params.artifacts, 'peer')
       return await replyOverPeerMail({
         runtime,
         original,
@@ -175,6 +178,7 @@ export const ORCHESTRATION_REPLY_METHOD = defineOrchestrationMethod({
       )
     }
     if (db.getRun(original.run_id)?.home_database === 'remote') {
+      rejectUnsupportedReplyArtifacts(params.artifacts, 'remote')
       return await replyToRemoteRunHome({ runtime, db, original, params, signal })
     }
     // Await first, so the refusals and routing below read state as it is after the wait.

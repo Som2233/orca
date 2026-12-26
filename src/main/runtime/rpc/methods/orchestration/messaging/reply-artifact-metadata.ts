@@ -8,8 +8,9 @@ import { deliverableArtifactExtension } from '../../../../../../shared/native-ch
 import { OrchestrationError } from '../../../../orchestration/orchestration-error'
 
 const WINDOWS_DEVICE_STEM =
-  /^(?:con|prn|aux|nul|com[0-9\u00B9\u00B2\u00B3]|lpt[0-9\u00B9\u00B2\u00B3]|conin\$|conout\$)$/i
+  /^(?:con|prn|aux|nul|conin\$|conout\$|clock\$|com[0-9\u00B9\u00B2\u00B3]|lpt[0-9\u00B9\u00B2\u00B3]) *(?:[.:]|$)/i
 const MAX_SANITIZED_STEM_CHARS = 96
+const LEADING_SAFE_CHAR = /^[\p{L}\p{N}_]/u
 
 export function hasControlCharacter(value: string): boolean {
   for (let index = 0; index < value.length; index += 1) {
@@ -110,10 +111,17 @@ export function sanitizeDeliverableFileName(rawName: string): { stem: string; ex
     .replace(/\.{2,}/g, '.')
     .replace(/\s+/g, ' ')
     .replace(/^[. -]+|[. -]+$/g, '')
+    .replace(/^\p{M}+/gu, '')
+    .replace(/^[. -]+|[. -]+$/g, '')
+  const rawFirstSegment = (rawStem.split('.')[0] ?? '').trimEnd()
+  const firstSegment = (stem.split('.')[0] ?? '').trimEnd()
   if (
     !stem ||
-    WINDOWS_DEVICE_STEM.test(stem.split('.')[0] ?? '') ||
-    WINDOWS_DEVICE_STEM.test(stem)
+    !LEADING_SAFE_CHAR.test(stem) ||
+    WINDOWS_DEVICE_STEM.test(rawFirstSegment) ||
+    WINDOWS_DEVICE_STEM.test(rawStem.trimEnd()) ||
+    WINDOWS_DEVICE_STEM.test(firstSegment) ||
+    WINDOWS_DEVICE_STEM.test(stem.trimEnd())
   ) {
     stem = stem ? `artifact-${stem}` : 'artifact'
   }

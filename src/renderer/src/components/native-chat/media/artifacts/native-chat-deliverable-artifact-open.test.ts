@@ -2,14 +2,86 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { editorTabFileAccess } from '@/lib/files/access/local-file-access'
 import { workspaceOrScratchFileAddress } from '@/runtime/files/runtime-file-routing'
+import type { WorktreeRuntimeOwnerState } from '@/lib/workspace/ownership/worktree-runtime-owner-state'
 import type { NativeChatVisualOwner } from '../visuals/native-chat-visual-owner'
 import {
   openDeliverableArtifactInRightSplit,
   revealDeliverableArtifactInFolder
 } from './native-chat-deliverable-artifact-open'
 
+type MockOpenFile = {
+  id: string
+  mode: string
+  filePath: string
+  worktreeId: string
+  runtimeEnvironmentId: string | null
+}
+
+type MockTab = { id: string; groupId: string; entityId: string }
+type MockBrowserPage = { id: string; url: string; docLocation?: unknown }
+
+type MockStoreState = {
+  openFiles: MockOpenFile[]
+  unifiedTabsByWorktree: Record<string, MockTab[]>
+  activeGroupIdByWorktree: Record<string, string>
+  groupsByWorktree: Record<string, { id: string }[]>
+  layoutByWorktree: Record<string, unknown>
+  browserTabsByWorktree: Record<string, { id: string }[]>
+  browserPagesByWorkspace: Record<string, MockBrowserPage[]>
+  openMarkdownPreview: ReturnType<typeof vi.fn>
+  openFile: ReturnType<typeof vi.fn>
+  createEmptySplitGroup: ReturnType<typeof vi.fn>
+  focusGroup: ReturnType<typeof vi.fn>
+  activateTab: ReturnType<typeof vi.fn>
+  setActiveFile: ReturnType<typeof vi.fn>
+}
+
+const BOT_WORKTREE_ID = 'folder:bot-home-1'
+const SCRATCH_DELIVERABLE_MD =
+  '/state/chat-scratch/0123456789abcdef0123456789abcdef/deliverables/report.md'
+const SCRATCH_DELIVERABLE_HTML =
+  '/state/chat-scratch/0123456789abcdef0123456789abcdef/deliverables/summary.html'
+const SCRATCH_DELIVERABLE_CSV =
+  '/state/chat-scratch/0123456789abcdef0123456789abcdef/deliverables/metrics.csv'
+const SCRATCH_DELIVERABLE_JSON =
+  '/state/chat-scratch/0123456789abcdef0123456789abcdef/deliverables/config.json'
+const SCRATCH_DELIVERABLE_PDF =
+  '/state/chat-scratch/0123456789abcdef0123456789abcdef/deliverables/deck.pdf'
+
+const LOCAL_BOT_OWNER: NativeChatVisualOwner = {
+  target: { kind: 'local' },
+  sessionId: 'session-bot-1',
+  worktreeId: BOT_WORKTREE_ID,
+  tabId: 'tab-chat-1'
+}
+
+function makeStoreState(): MockStoreState {
+  const openFiles: MockOpenFile[] = []
+  const unifiedTabsByWorktree: Record<string, MockTab[]> = {
+    [BOT_WORKTREE_ID]: [{ id: 'tab-chat-1', groupId: 'group-left', entityId: 'chat-1' }]
+  }
+  const browserTabsByWorktree: Record<string, { id: string }[]> = {}
+  const browserPagesByWorkspace: Record<string, MockBrowserPage[]> = {}
+  return {
+    openFiles,
+    unifiedTabsByWorktree,
+    activeGroupIdByWorktree: { [BOT_WORKTREE_ID]: 'group-left' },
+    groupsByWorktree: { [BOT_WORKTREE_ID]: [{ id: 'group-left' }] },
+    layoutByWorktree: {},
+    browserTabsByWorktree,
+    browserPagesByWorkspace,
+    openMarkdownPreview: vi.fn(),
+    openFile: vi.fn(async (..._args: unknown[]) => 'file-edit-1'),
+    createEmptySplitGroup: vi.fn(() => 'group-right'),
+    focusGroup: vi.fn(),
+    activateTab: vi.fn(),
+    setActiveFile: vi.fn()
+  }
+}
+
+let currentState: MockStoreState = makeStoreState()
+
 const mocks = vi.hoisted(() => ({
-  state: {} as Record<string, unknown>,
   isWebClientLocation: vi.fn(() => false),
   isRevealOrEditorOpenBlocked: vi.fn(() => false),
   revealInFileManager: vi.fn(async (..._args: unknown[]) => {}),
@@ -21,7 +93,7 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock('@/store/index', () => ({
-  useAppStore: { getState: () => mocks.state }
+  useAppStore: { getState: () => currentState }
 }))
 
 vi.mock('@/app-shell/platform/web-client-location', () => ({
@@ -56,62 +128,15 @@ vi.mock('sonner', () => ({
   }
 }))
 
-const BOT_WORKTREE_ID = 'folder:bot-home-1'
-const SCRATCH_DELIVERABLE_MD =
-  '/state/chat-scratch/0123456789abcdef0123456789abcdef/deliverables/report.md'
-const SCRATCH_DELIVERABLE_HTML =
-  '/state/chat-scratch/0123456789abcdef0123456789abcdef/deliverables/summary.html'
-const SCRATCH_DELIVERABLE_CSV =
-  '/state/chat-scratch/0123456789abcdef0123456789abcdef/deliverables/metrics.csv'
-const SCRATCH_DELIVERABLE_PDF =
-  '/state/chat-scratch/0123456789abcdef0123456789abcdef/deliverables/deck.pdf'
-
-const LOCAL_BOT_OWNER: NativeChatVisualOwner = {
-  target: { kind: 'local' },
-  sessionId: 'session-bot-1',
-  worktreeId: BOT_WORKTREE_ID,
-  tabId: 'tab-chat-1'
-}
-
-function makeStoreState() {
-  const openMarkdownPreview = vi.fn()
-  const openFile = vi.fn(async (..._args: unknown[]) => 'file-edit-1')
-  const createEmptySplitGroup = vi.fn(() => 'group-right')
-  const focusGroup = vi.fn()
-  const activateTab = vi.fn()
-  const setActiveFile = vi.fn()
-  return {
-    openFiles: [] as Record<string, unknown>[],
-    unifiedTabsByWorktree: {
-      [BOT_WORKTREE_ID]: [{ id: 'tab-chat-1', groupId: 'group-left', entityId: 'chat-1' }]
-    } as Record<string, { id: string; groupId: string; entityId: string }[]>,
-    activeGroupIdByWorktree: { [BOT_WORKTREE_ID]: 'group-left' },
-    groupsByWorktree: { [BOT_WORKTREE_ID]: [{ id: 'group-left' }] },
-    layoutByWorktree: {},
-    browserTabsByWorktree: {} as Record<string, { id: string }[]>,
-    browserPagesByWorkspace: {} as Record<
-      string,
-      { id: string; url: string; docLocation?: unknown }[]
-    >,
-    openMarkdownPreview,
-    openFile,
-    createEmptySplitGroup,
-    focusGroup,
-    activateTab,
-    setActiveFile
-  }
-}
-
 beforeEach(() => {
   vi.clearAllMocks()
   mocks.isWebClientLocation.mockReturnValue(false)
   mocks.isRevealOrEditorOpenBlocked.mockReturnValue(false)
-  mocks.state = makeStoreState()
+  currentState = makeStoreState()
 })
 
 describe('openDeliverableArtifactInRightSplit & bot-session scratch routing', () => {
   it('opens markdown deliverables in right-split preview and deduplicates already-open tabs', async () => {
-    const state = mocks.state as ReturnType<typeof makeStoreState>
     await openDeliverableArtifactInRightSplit(LOCAL_BOT_OWNER, {
       file: 'deliverables/report.md',
       name: 'report.md',
@@ -120,15 +145,13 @@ describe('openDeliverableArtifactInRightSplit & bot-session scratch routing', ()
       mimeKind: 'markdown'
     })
 
-    expect(state.createEmptySplitGroup).toHaveBeenCalledWith(
+    expect(currentState.createEmptySplitGroup).toHaveBeenCalledWith(
       BOT_WORKTREE_ID,
       'group-left',
       'right',
-      {
-        activate: false
-      }
+      { activate: false }
     )
-    expect(state.openMarkdownPreview).toHaveBeenCalledWith(
+    expect(currentState.openMarkdownPreview).toHaveBeenCalledWith(
       expect.objectContaining({
         filePath: SCRATCH_DELIVERABLE_MD,
         relativePath: SCRATCH_DELIVERABLE_MD,
@@ -139,15 +162,14 @@ describe('openDeliverableArtifactInRightSplit & bot-session scratch routing', ()
       { targetGroupId: 'group-right', placementWorkspaceId: BOT_WORKTREE_ID }
     )
 
-    // Simulate the tab now being open; a second click must focus it instead of opening a duplicate.
-    state.openFiles.push({
+    currentState.openFiles.push({
       id: 'md-preview-1',
       mode: 'markdown-preview',
       filePath: SCRATCH_DELIVERABLE_MD,
       worktreeId: BOT_WORKTREE_ID,
       runtimeEnvironmentId: null
     })
-    state.unifiedTabsByWorktree[BOT_WORKTREE_ID]!.push({
+    currentState.unifiedTabsByWorktree[BOT_WORKTREE_ID]!.push({
       id: 'tab-preview-1',
       groupId: 'group-right',
       entityId: 'md-preview-1'
@@ -161,14 +183,13 @@ describe('openDeliverableArtifactInRightSplit & bot-session scratch routing', ()
       mimeKind: 'markdown'
     })
 
-    expect(state.openMarkdownPreview).toHaveBeenCalledTimes(1)
-    expect(state.focusGroup).toHaveBeenCalledWith(BOT_WORKTREE_ID, 'group-right')
-    expect(state.activateTab).toHaveBeenCalledWith('tab-preview-1')
-    expect(state.setActiveFile).toHaveBeenCalledWith('md-preview-1')
+    expect(currentState.openMarkdownPreview).toHaveBeenCalledTimes(1)
+    expect(currentState.focusGroup).toHaveBeenCalledWith(BOT_WORKTREE_ID, 'group-right')
+    expect(currentState.activateTab).toHaveBeenCalledWith('tab-preview-1')
+    expect(currentState.setActiveFile).toHaveBeenCalledWith('md-preview-1')
   })
 
   it('opens HTML deliverables in right split and deduplicates existing browser tabs', async () => {
-    const state = mocks.state as ReturnType<typeof makeStoreState>
     await openDeliverableArtifactInRightSplit(LOCAL_BOT_OWNER, {
       file: 'deliverables/summary.html',
       name: 'summary.html',
@@ -183,8 +204,8 @@ describe('openDeliverableArtifactInRightSplit & bot-session scratch routing', ()
       sourceGroupId: 'group-left'
     })
 
-    state.browserTabsByWorktree[BOT_WORKTREE_ID] = [{ id: 'browser-ws-1' }]
-    state.browserPagesByWorkspace['browser-ws-1'] = [
+    currentState.browserTabsByWorktree[BOT_WORKTREE_ID] = [{ id: 'browser-ws-1' }]
+    currentState.browserPagesByWorkspace['browser-ws-1'] = [
       {
         id: 'page-1',
         url: 'about:blank',
@@ -211,8 +232,7 @@ describe('openDeliverableArtifactInRightSplit & bot-session scratch routing', ()
     })
   })
 
-  it('opens CSV/text deliverables in right split without forcing raw-only readOnly mode and deduplicates', async () => {
-    const state = mocks.state as ReturnType<typeof makeStoreState>
+  it('opens CSV without readOnly (preserving CsvViewer), opens JSON with readOnly: true, and deduplicates', async () => {
     await openDeliverableArtifactInRightSplit(LOCAL_BOT_OWNER, {
       file: 'deliverables/metrics.csv',
       name: 'metrics.csv',
@@ -220,7 +240,7 @@ describe('openDeliverableArtifactInRightSplit & bot-session scratch routing', ()
       extension: '.csv',
       mimeKind: 'csv'
     })
-    expect(state.openFile).toHaveBeenCalledWith(
+    expect(currentState.openFile).toHaveBeenCalledWith(
       expect.objectContaining({
         filePath: SCRATCH_DELIVERABLE_CSV,
         relativePath: SCRATCH_DELIVERABLE_CSV,
@@ -229,16 +249,34 @@ describe('openDeliverableArtifactInRightSplit & bot-session scratch routing', ()
       }),
       expect.objectContaining({ targetGroupId: 'group-right', preview: false })
     )
-    expect(state.openFile.mock.calls[0]![0]).not.toHaveProperty('readOnly')
+    expect(currentState.openFile.mock.calls[0]?.[0]).not.toHaveProperty('readOnly')
 
-    state.openFiles.push({
+    await openDeliverableArtifactInRightSplit(LOCAL_BOT_OWNER, {
+      file: 'deliverables/config.json',
+      name: 'config.json',
+      resolvedPath: SCRATCH_DELIVERABLE_JSON,
+      extension: '.json',
+      mimeKind: 'json'
+    })
+    expect(currentState.openFile).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        filePath: SCRATCH_DELIVERABLE_JSON,
+        relativePath: SCRATCH_DELIVERABLE_JSON,
+        worktreeId: BOT_WORKTREE_ID,
+        mode: 'edit',
+        readOnly: true
+      }),
+      expect.objectContaining({ targetGroupId: 'group-right', preview: false })
+    )
+
+    currentState.openFiles.push({
       id: 'file-edit-1',
       mode: 'edit',
       filePath: SCRATCH_DELIVERABLE_CSV,
       worktreeId: BOT_WORKTREE_ID,
       runtimeEnvironmentId: null
     })
-    state.unifiedTabsByWorktree[BOT_WORKTREE_ID]!.push({
+    currentState.unifiedTabsByWorktree[BOT_WORKTREE_ID]!.push({
       id: 'tab-csv-1',
       groupId: 'group-right',
       entityId: 'file-edit-1'
@@ -251,8 +289,8 @@ describe('openDeliverableArtifactInRightSplit & bot-session scratch routing', ()
       extension: '.csv',
       mimeKind: 'csv'
     })
-    expect(state.openFile).toHaveBeenCalledTimes(1)
-    expect(state.activateTab).toHaveBeenCalledWith('tab-csv-1')
+    expect(currentState.openFile).toHaveBeenCalledTimes(2)
+    expect(currentState.activateTab).toHaveBeenCalledWith('tab-csv-1')
   })
 
   it('opens PDF deliverables in default app on desktop and shows desktop-only notice on Web', async () => {
@@ -284,37 +322,33 @@ describe('openDeliverableArtifactInRightSplit & bot-session scratch routing', ()
   })
 
   it('routes bot-session scratch paths via user-file (local) and chatScratchFileAddress (remote), and handles reveal fallback', async () => {
-    const localAccess = editorTabFileAccess(
-      {
-        folderWorkspaces: [
-          {
-            id: 'bot-home-1',
-            name: 'Bot Home',
-            folderPath: '/bot-home',
-            projectGroupId: 'group-local',
-            createdAt: 0
-          }
-        ],
-        projectGroups: [
-          {
-            id: 'group-local',
-            name: 'Local',
-            parentPath: '/bot-home',
-            executionHostId: 'local'
-          }
-        ],
-        repos: [],
-        worktreesByRepo: {},
-        settings: {}
-      } as unknown as Parameters<typeof editorTabFileAccess>[0],
-      {
-        filePath: SCRATCH_DELIVERABLE_MD,
-        relativePath: SCRATCH_DELIVERABLE_MD,
-        worktreeId: BOT_WORKTREE_ID,
-        runtimeEnvironmentId: null,
-        readOnly: true
-      }
-    )
+    const ownerState: WorktreeRuntimeOwnerState = {
+      folderWorkspaces: [
+        {
+          id: 'bot-home-1',
+          folderPath: '/bot-home',
+          projectGroupId: 'group-local',
+          connectionId: undefined,
+          executionHostId: 'local'
+        }
+      ],
+      projectGroups: [
+        {
+          id: 'group-local',
+          connectionId: undefined,
+          executionHostId: 'local'
+        }
+      ],
+      repos: [],
+      worktreesByRepo: {}
+    }
+    const localAccess = editorTabFileAccess(ownerState, {
+      filePath: SCRATCH_DELIVERABLE_MD,
+      relativePath: SCRATCH_DELIVERABLE_MD,
+      worktreeId: BOT_WORKTREE_ID,
+      runtimeEnvironmentId: null,
+      readOnly: true
+    })
     expect(localAccess).toEqual({ kind: 'user-file' })
 
     expect(

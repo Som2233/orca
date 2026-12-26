@@ -1,4 +1,4 @@
-import { useEffect, useState, type KeyboardEvent, type MouseEvent } from 'react'
+import { useEffect, useState, type MouseEvent } from 'react'
 import { ChevronDown, ChevronUp, Copy, FolderOpen, PanelRightOpen } from 'lucide-react'
 import { toast } from 'sonner'
 import CommentMarkdown from '@/components/comment-markdown/CommentMarkdown'
@@ -176,13 +176,6 @@ export function NativeChatDeliverableArtifactCard({
     void openDeliverableArtifactInRightSplit(owner, artifact)
   }
 
-  const handleCardKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
-    if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault()
-      handleOpenRightSplit()
-    }
-  }
-
   const handleRevealClick = (event: MouseEvent<HTMLButtonElement>): void => {
     event.stopPropagation()
     if (!canReveal) {
@@ -214,19 +207,21 @@ export function NativeChatDeliverableArtifactCard({
       .finally(() => setLoadingPreview(false))
   }
 
-  const handleCopyFullText = (event: MouseEvent<HTMLButtonElement>): void => {
+  const handleCopyText = (event: MouseEvent<HTMLButtonElement>): void => {
     event.stopPropagation()
     const text = artifact.previewText
     if (text === undefined) {
       return
     }
+    const successMessage = artifact.truncated
+      ? t(
+          'components.native-chat.deliverableArtifact.copiedPreview',
+          'Preview excerpt copied to clipboard'
+        )
+      : t('components.native-chat.deliverableArtifact.copied', 'Copied text to clipboard')
     void navigator.clipboard
       .writeText(text)
-      .then(() =>
-        toast.success(
-          t('components.native-chat.deliverableArtifact.copied', 'Copied text to clipboard')
-        )
-      )
+      .then(() => toast.success(successMessage))
       .catch(() =>
         toast.error(
           t('components.native-chat.deliverableArtifact.copyFailed', 'Could not copy text')
@@ -242,38 +237,35 @@ export function NativeChatDeliverableArtifactCard({
         compact ? 'my-1.5' : 'my-2.5 last:mb-0'
       )}
     >
-      <div
-        role="button"
-        tabIndex={0}
-        aria-label={t(
-          'components.native-chat.deliverableArtifact.openCardAria',
-          'Open {{title}} in right split pane',
-          { title: displayTitle }
-        )}
-        onClick={handleOpenRightSplit}
-        onKeyDown={handleCardKeyDown}
-        className="flex cursor-pointer items-center gap-2.5 px-3 py-2 text-left transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-      >
-        <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted/50">
-          <FileTypeIcon filePath={file} className="size-4 shrink-0" />
-        </span>
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5">
-            <span className="truncate text-xs font-medium text-foreground">{displayTitle}</span>
-            {source ? (
-              <span className="shrink-0 rounded bg-muted/80 px-1.5 py-px text-3xs font-medium text-muted-foreground">
-                {t('components.native-chat.deliverableArtifact.fromSource', 'From {{source}}', {
-                  source
-                })}
-              </span>
-            ) : null}
-          </div>
-          <p className="truncate text-2xs text-muted-foreground">{subtitle}</p>
-        </div>
-        <div
-          className="flex shrink-0 items-center gap-0.5"
-          onClick={(event) => event.stopPropagation()}
+      <div className="flex items-center gap-1 pr-2">
+        <button
+          type="button"
+          aria-label={t(
+            'components.native-chat.deliverableArtifact.openCardAria',
+            'Open {{title}} in right split pane',
+            { title: displayTitle }
+          )}
+          onClick={handleOpenRightSplit}
+          className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 px-3 py-2 text-left transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
         >
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted/50">
+            <FileTypeIcon filePath={file} className="size-4 shrink-0" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="flex items-center gap-1.5">
+              <span className="truncate text-xs font-medium text-foreground">{displayTitle}</span>
+              {source ? (
+                <span className="shrink-0 rounded bg-muted/80 px-1.5 py-px text-3xs font-medium text-muted-foreground">
+                  {t('components.native-chat.deliverableArtifact.fromSource', 'From {{source}}', {
+                    source
+                  })}
+                </span>
+              ) : null}
+            </span>
+            <span className="block truncate text-2xs text-muted-foreground">{subtitle}</span>
+          </span>
+        </button>
+        <div className="flex shrink-0 items-center gap-0.5">
           <Tooltip>
             <TooltipTrigger asChild>
               <span>
@@ -354,9 +346,14 @@ export function NativeChatDeliverableArtifactCard({
                 </p>
               ) : null}
               <div className="mt-2.5 flex items-center justify-end gap-1.5 border-t border-border/50 pt-2">
-                <Button type="button" variant="ghost" size="xs" onClick={handleCopyFullText}>
+                <Button type="button" variant="ghost" size="xs" onClick={handleCopyText}>
                   <Copy className="mr-1 size-3" />
-                  {t('components.native-chat.deliverableArtifact.copyFullText', 'Copy full text')}
+                  {artifact.truncated
+                    ? t('components.native-chat.deliverableArtifact.copyPreview', 'Copy preview')
+                    : t(
+                        'components.native-chat.deliverableArtifact.copyFullText',
+                        'Copy full text'
+                      )}
                 </Button>
                 <Button
                   type="button"

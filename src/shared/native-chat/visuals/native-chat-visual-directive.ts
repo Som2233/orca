@@ -5,9 +5,13 @@
 import { WEBHOOK_HOOK_ID_PATTERN } from '../../connector-webhook-id-pattern'
 import {
   NATIVE_CHAT_ARTIFACT_DIRECTIVE_MARKER,
-  NATIVE_CHAT_ARTIFACT_DIRECTIVE_MAX_LINE_LENGTH
+  NATIVE_CHAT_ARTIFACT_DIRECTIVE_MAX_LINE_LENGTH,
+  NATIVE_CHAT_ARTIFACT_HREF_PREFIX
 } from '../artifacts/deliverable-artifact-types'
-import { parseNativeChatDeliverableArtifactDirectiveLine } from '../artifacts/native-chat-deliverable-artifact-directive'
+import {
+  parseNativeChatDeliverableArtifactDirectiveLine,
+  stripInlineArtifactLinksOutsideCodeSpans
+} from '../artifacts/native-chat-deliverable-artifact-directive'
 
 export const NATIVE_CHAT_VISUAL_DIRECTIVE_MARKER = '::orca-visual{'
 // ::orca-webhook{hook="wh_…"}: the webhook card. Only the hook id is in the line; the card reads the rest from the host.
@@ -233,9 +237,11 @@ export function withLegacyNativeChatIdeasAsList(text: string): string {
     .join('\n')
 }
 
-/** Remove visual and webhook directives for plain-text previews/copy/notifications. Preserve fenced code and surrounding indentation/spacing. */
+/** Remove visual, webhook, and deliverable directives (plus inline artifact: protocol) for plain-text previews/copy/notifications. Preserve fenced/inline code and surrounding indentation/spacing. */
 export function withoutNativeChatVisualDirectiveLines(text: string): string {
-  if (!DIRECTIVE_MARKERS.some((marker) => text.includes(marker))) {
+  const hasDirective = DIRECTIVE_MARKERS.some((marker) => text.includes(marker))
+  const hasArtifactLink = text.toLowerCase().includes(NATIVE_CHAT_ARTIFACT_HREF_PREFIX)
+  if (!hasDirective && !hasArtifactLink) {
     return text
   }
   let fence: string | null = null
@@ -256,20 +262,22 @@ export function withoutNativeChatVisualDirectiveLines(text: string): string {
       kept.push(line)
       continue
     }
-    if (isNativeChatDirectiveLine(line)) {
+    if (hasDirective && isNativeChatDirectiveLine(line)) {
       // Drop one blank neighbour too, so the gap closes; every other line keeps its spacing.
       const previous = kept.at(-1)
       skipBlank = previous === undefined || previous.replace(/\r$/, '').trim().length === 0
       continue
     }
-    kept.push(line)
+    kept.push(hasArtifactLink ? stripInlineArtifactLinksOutsideCodeSpans(line) : line)
   }
   // Only blank lines the removal left at the very start or end go; indentation is kept.
-  return kept
-    .join('\n')
-    .replace(/^(?:[ \t]*\r?\n)+/, '')
-    .replace(/(?:\r?\n[ \t]*)+$/, '')
-    .replace(/\r$/, '')
+  const joined = kept.join('\n')
+  return hasDirective
+    ? joined
+        .replace(/^(?:[ \t]*\r?\n)+/, '')
+        .replace(/(?:\r?\n[ \t]*)+$/, '')
+        .replace(/\r$/, '')
+    : joined
 }
 
 /** Collect visual filenames referenced outside fenced code blocks in message text. */

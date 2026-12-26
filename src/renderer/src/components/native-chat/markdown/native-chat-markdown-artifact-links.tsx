@@ -6,7 +6,7 @@ import type { Components, ExtraProps } from 'react-markdown'
 import { toast } from 'sonner'
 import type { CommentMarkdownExtension } from '@/components/comment-markdown/CommentMarkdown'
 import { FileTypeIcon } from '@/components/icons/FileTypeIcon'
-import { translate } from '@/i18n/i18n'
+import { useTranslate } from '@/i18n/use-translate'
 import {
   isDeliverableArtifactHref,
   isSafeDeliverableArtifactPath,
@@ -56,6 +56,7 @@ export function createNativeChatArtifactLinkExtension(
     file: string
     children: React.ReactNode
   }): React.JSX.Element {
+    const t = useTranslate()
     const owner = useNativeChatVisualOwner()
     if (!owner) {
       return <span>{children}</span>
@@ -67,10 +68,7 @@ export function createNativeChatArtifactLinkExtension(
       ).then((outcome) => {
         if (!outcome.ok) {
           toast.error(
-            translate(
-              'components.native-chat.deliverableArtifact.unavailable',
-              'Artifact file unavailable'
-            )
+            t('components.native-chat.deliverableArtifact.unavailable', 'Artifact file unavailable')
           )
           return
         }

@@ -122,7 +122,7 @@ function tokenizeVisualLine(this: TokenizeContext, effects: Effects, ok: State, 
       return nok(code)
     }
     if (code !== VIRTUAL_SPACE) {
-      line += code === HORIZONTAL_TAB ? '\t' : String.fromCharCode(code)
+      line += code === HORIZONTAL_TAB ? '\t' : String.fromCodePoint(code)
     }
     effects.consume(code)
     return inside

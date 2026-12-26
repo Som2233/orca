@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -9,6 +9,8 @@ import {
   extractMarkdownArtifactMetadata,
   formatReplyArtifactManifest,
   readPayloadDeliverableArtifacts,
+  rejectUnsupportedReplyArtifacts,
+  sanitizeDeliverableFileName,
   stageReplyArtifacts
 } from './reply-artifacts'
 
@@ -176,5 +178,96 @@ describe('reply artifact staging, deduplication, metadata extraction, and wakeup
     } catch {
       // Skip symlink creation assertion on environments without symlink privileges.
     }
+  })
+
+  it('sanitizes combining marks, Windows reserved names with trailing spaces, and CLOCK$', async () => {
+    expect(sanitizeDeliverableFileName('\u0301accent.md')).toEqual({
+      stem: 'accent',
+      extension: '.md'
+    })
+    expect(sanitizeDeliverableFileName('\u0301.md')).toEqual({
+      stem: 'artifact',
+      extension: '.md'
+    })
+    expect(sanitizeDeliverableFileName('CON .md')).toEqual({
+      stem: 'artifact-CON',
+      extension: '.md'
+    })
+    expect(sanitizeDeliverableFileName('CLOCK$.md')).toEqual({
+      stem: 'artifact-CLOCK',
+      extension: '.md'
+    })
+    expect(sanitizeDeliverableFileName('AUX .foo.md')).toEqual({
+      stem: 'artifact-AUX .foo',
+      extension: '.md'
+    })
+
+    const root = await makeTempDir()
+    const stateDir = join(root, 'state')
+    const accentSource = join(root, '\u0301accent.md')
+    await writeFile(accentSource, '# Accent Doc\n\nBody text.', 'utf8')
+    const staged = await stageReplyArtifacts({
+      artifacts: [{ path: accentSource }],
+      recipientSessionId: 'session-accent-1',
+      stateDirectory: stateDir
+    })
+    expect(staged[0]?.file).toBe('deliverables/accent.md')
+  })
+
+  it('trims multibyte UTF-8 cleanly on the 16 KiB markdown metadata prefix boundary and rejects unsupported routes', async () => {
+    const root = await makeTempDir()
+    const stateDir = join(root, 'state')
+    const longMd = join(root, 'multibyte.md')
+    const header = Buffer.from('# Multibyte Title\n\n', 'utf8')
+    const pad = Buffer.alloc(16 * 1024 - header.length - 1, 'x')
+    const boundary = Buffer.from('中tail', 'utf8')
+    await writeFile(longMd, Buffer.concat([header, pad, boundary]))
+
+    const staged = await stageReplyArtifacts({
+      artifacts: [{ path: longMd }],
+      recipientSessionId: 'session-utf8-1',
+      stateDirectory: stateDir
+    })
+    expect(staged[0]?.title).toBe('Multibyte Title')
+    expect(staged[0]?.summary?.includes('\uFFFD')).toBe(false)
+
+    const sampleArtifacts = [{ path: longMd }]
+    for (const route of ['helper', 'run', 'peer', 'remote'] as const) {
+      expect(() => rejectUnsupportedReplyArtifacts(sampleArtifacts, route)).toThrow(
+        /--artifact attachments are not supported/i
+      )
+    }
+    expect(() => rejectUnsupportedReplyArtifacts(undefined, 'peer')).not.toThrow()
+    expect(() => rejectUnsupportedReplyArtifacts([], 'remote')).not.toThrow()
+
+    // Ensure deliverables directory contains only the completed valid copy.
+    const deliverablesDir = join(
+      nativeChatScratchFolderFor(stateDir, 'session-utf8-1'),
+      'deliverables'
+    )
+    expect(await readdir(deliverablesDir)).toEqual(['multibyte.md'])
+  })
+
+  it('removes partial destination files when mid-copy oversize fails', async () => {
+    const root = await makeTempDir()
+    const stateDir = join(root, 'state')
+    const oversizedMidCopy = join(root, 'partial-cleanup.txt')
+    // Larger than one 64 KiB copy chunk so the first chunk is written before the second fails.
+    await writeFile(oversizedMidCopy, Buffer.alloc(96 * 1024, 'a'))
+
+    await expect(
+      stageReplyArtifacts({
+        artifacts: [{ path: oversizedMidCopy }],
+        recipientSessionId: 'session-partial-1',
+        stateDirectory: stateDir,
+        maxCopyBytes: 64 * 1024
+      })
+    ).rejects.toThrow(/exceeds the 50 MiB limit/i)
+
+    const deliverablesDir = join(
+      nativeChatScratchFolderFor(stateDir, 'session-partial-1'),
+      'deliverables'
+    )
+    expect(await readdir(deliverablesDir)).toEqual([])
   })
 })

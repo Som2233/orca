@@ -133,29 +133,39 @@ describe('NativeChatDeliverableArtifactCard', () => {
     expect(screen.getByText('From Analyst Bot')).toBeTruthy()
     expect(screen.getByText('Coupling and cost overview')).toBeTruthy()
 
-    // Reveal button must NOT bubble to card body open.
-    fireEvent.click(screen.getByRole('button', { name: /Show in folder/i }))
+    // Reveal button must NOT bubble to card body open (click or keyboard Enter/Space).
+    const revealBtn = screen.getByRole('button', { name: /Show in folder/i })
+    fireEvent.click(revealBtn)
+    fireEvent.keyDown(revealBtn, { key: 'Enter' })
+    fireEvent.keyDown(revealBtn, { key: ' ' })
     expect(mocks.revealDeliverableArtifactInFolder).toHaveBeenCalledWith(
       LOCAL_OWNER,
       SAMPLE_DOC.resolvedPath
     )
     expect(mocks.openDeliverableArtifactInRightSplit).not.toHaveBeenCalled()
 
+    // Keyboard activation on preview toggle button must NOT open right split.
+    const previewBtn = screen.getByRole('button', { name: /Quick preview/i })
+    fireEvent.keyDown(previewBtn, { key: 'Enter' })
+    fireEvent.keyDown(previewBtn, { key: ' ' })
+    expect(mocks.openDeliverableArtifactInRightSplit).not.toHaveBeenCalled()
+
     // Clicking card body opens in right split pane.
     fireEvent.click(cardButton)
     expect(mocks.openDeliverableArtifactInRightSplit).toHaveBeenCalledTimes(1)
 
-    // Expanding quick preview loads markdown preview, truncation notice, and copy/open actions.
-    fireEvent.click(screen.getByRole('button', { name: /Quick preview/i }))
+    // Expanding quick preview loads truncated markdown preview, truncation notice, and "Copy preview" action.
+    fireEvent.click(previewBtn)
     await waitFor(() => {
       expect(screen.getByText(/Preview body text\./i)).toBeTruthy()
     })
     expect(screen.getByText(/Preview truncated at 512 KB/i)).toBeTruthy()
 
-    fireEvent.click(screen.getByRole('button', { name: /Copy full text/i }))
+    fireEvent.click(screen.getByRole('button', { name: /Copy preview/i }))
     await waitFor(() => {
       expect(mocks.writeText).toHaveBeenCalledWith('# Report Title\n\nPreview body text.')
     })
+    expect(mocks.toastSuccess).toHaveBeenCalledWith('Preview excerpt copied to clipboard')
 
     fireEvent.click(screen.getByRole('button', { name: /Open in right split/i }))
     expect(mocks.openDeliverableArtifactInRightSplit).toHaveBeenCalledTimes(2)
@@ -163,6 +173,42 @@ describe('NativeChatDeliverableArtifactCard', () => {
     // Collapsing quick preview hides the inline preview drawer.
     fireEvent.click(screen.getByRole('button', { name: /Collapse preview/i }))
     expect(screen.queryByText(/Preview body text\./i)).toBeNull()
+  })
+
+  it('shows "Copy full text" and full-text copy toast when preview is not truncated', async () => {
+    mocks.callRuntimeRpc.mockImplementation(
+      async (_target: unknown, _method: string, params: { includePreview?: boolean }) => ({
+        ok: true,
+        exists: true,
+        ...SAMPLE_DOC,
+        ...(params.includePreview
+          ? { previewText: '# Short Report\n\nComplete body.', truncated: false }
+          : {})
+      })
+    )
+
+    render(
+      <TooltipProvider>
+        <NativeChatDeliverableArtifactCard
+          owner={LOCAL_OWNER}
+          file="deliverables/report.md"
+          title="Short Report"
+        />
+      </TooltipProvider>
+    )
+
+    const previewBtn = await screen.findByRole('button', { name: /Quick preview/i })
+    fireEvent.click(previewBtn)
+    await waitFor(() => {
+      expect(screen.getByText(/Complete body\./i)).toBeTruthy()
+    })
+    expect(screen.queryByText(/Preview truncated/i)).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: /Copy full text/i }))
+    await waitFor(() => {
+      expect(mocks.writeText).toHaveBeenCalledWith('# Short Report\n\nComplete body.')
+    })
+    expect(mocks.toastSuccess).toHaveBeenCalledWith('Copied text to clipboard')
   })
 
   it('disables the reveal button when local folder reveal is unsupported (remote or Web)', async () => {
@@ -186,7 +232,8 @@ describe('NativeChatDeliverableArtifactCard', () => {
     const revealButton = await screen.findByRole('button', {
       name: /Show in folder is only available on local desktop/i
     })
-    expect((revealButton as HTMLButtonElement).disabled).toBe(true)
+    expect(revealButton).toBeInstanceOf(HTMLButtonElement)
+    expect(revealButton.hasAttribute('disabled')).toBe(true)
   })
 
   it('renders graceful degraded state when artifact file is missing or unreadable', async () => {
