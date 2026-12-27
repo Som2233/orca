@@ -40,6 +40,10 @@ import {
   registerLiveBlindVerifierDispatcher
 } from './orchestration/coordinator/verification/reply-verification-inputs'
 import {
+  createRuntimeLiveBlindVerifierRunner,
+  findConfiguredVerifierBot
+} from './orchestration/coordinator/verification/live-blind-verifier-runner'
+import {
   installHarnessRuntimeLifecycle,
   resumeRuntimeAuthChallengeLease
 } from './orchestration/workers/turn-stops/harness-runtime-lifecycle'
@@ -52,9 +56,15 @@ export abstract class OrcaRuntimeWithBotSessionHost extends OrcaRuntimeWithBots 
 
   protected abstract scrubBotToolSecrets(bot: WiredBot, agent?: BotAgent): Promise<void>
 
+  private runtimeService(): OrcaRuntimeService {
+    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: this abstract base is only ever instantiated as OrcaRuntimeService, its sole concrete subclass.
+    return this as unknown as OrcaRuntimeService
+  }
+
   protected disposeHarnessRuntimeLifecycle(): void {
     this.harnessLifecycleDispose?.()
     this.harnessLifecycleDispose = null
+    registerLiveBlindVerifierDispatcher(null, null)
   }
 
   protected abstract readonly restoredMailRedrive: RestoredMailRedrive
@@ -111,12 +121,11 @@ export abstract class OrcaRuntimeWithBotSessionHost extends OrcaRuntimeWithBots 
     this.disposeHarnessRuntimeLifecycle()
     const lifecycle = installHarnessRuntimeLifecycle(orchestrationDb)
     this.harnessLifecycleDispose = lifecycle.dispose
-    registerLiveBlindVerifierDispatcher(null, () => {
-      const verifierBot = (this.store?.getBots?.() ?? []).find(
-        (candidate) => candidate.id === 'verifier' || candidate.name.toLowerCase() === 'verifier'
-      )
-      return mapAgentProviderToVerifierKind(verifierBot?.agent)
-    })
+    const listVerifierBots = () => this.wiredBots()
+    registerLiveBlindVerifierDispatcher(
+      createRuntimeLiveBlindVerifierRunner(this.runtimeService(), listVerifierBots),
+      () => mapAgentProviderToVerifierKind(findConfiguredVerifierBot(listVerifierBots())?.agent)
+    )
     const botsAtInstall = this.store?.getBots?.() ?? []
     for (const bot of botsAtInstall) {
       void capabilityBundles
@@ -206,21 +215,13 @@ export abstract class OrcaRuntimeWithBotSessionHost extends OrcaRuntimeWithBots 
       },
       onPermissionPicked: (sessionId: string, callerKey: string) =>
         noteBotPermissionPicked(this.bots, sessionId, callerKey, (id) =>
-          loadedBotGroupMemberBotId(
-            // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: this abstract base is only ever instantiated as OrcaRuntimeService, its sole concrete subclass.
-            this as unknown as OrcaRuntimeService,
-            id
-          )
+          loadedBotGroupMemberBotId(this.runtimeService(), id)
         ),
       teammateListsChat: (sessionId: string, workspaceId: string) =>
         this.teammateListsChat(sessionId, workspaceId),
       // The read gate's group membership, so published command availability follows it.
       sessionMembershipCurrent: (sessionId: string) =>
-        botGroupSessionMembershipCurrent(
-          // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: this abstract base is only ever instantiated as OrcaRuntimeService, its sole concrete subclass.
-          this as unknown as OrcaRuntimeService,
-          sessionId
-        )
+        botGroupSessionMembershipCurrent(this.runtimeService(), sessionId)
     }
   }
 
@@ -230,9 +231,7 @@ export abstract class OrcaRuntimeWithBotSessionHost extends OrcaRuntimeWithBots 
 
   abstract isWorkspaceNotificationMuted(workspaceId: string): boolean
 
-  private readonly botGroupHomeIds = () =>
-    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: this abstract base is only ever instantiated as OrcaRuntimeService.
-    loadedBotGroupHomeFolderIds(this as unknown as OrcaRuntimeService)
+  private readonly botGroupHomeIds = () => loadedBotGroupHomeFolderIds(this.runtimeService())
 
   readBotWorkspacePlace(
     workspaceId: string,

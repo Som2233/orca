@@ -1,7 +1,6 @@
 // Live Step 1 probe input derivation, SCOPE.md redline loader, and blind verifier resolution (SRC-15/B-03).
-import { execFile as nodeExecFile } from 'node:child_process'
 import * as fsp from 'node:fs/promises'
-import { extname, join, resolve } from 'node:path'
+import { extname, join } from 'node:path'
 import type {
   BotCapabilityBundle,
   BotCapabilityMandateTier
@@ -11,6 +10,7 @@ import {
   readScopeIndexWithFallback,
   resolveMemoryRoot
 } from '../../../../memory/three-domain-memory-root'
+import { OrchestrationError } from '../../orchestration-error'
 import type {
   BlindEvidenceBundle,
   StagedArtifactForProbe,
@@ -37,6 +37,10 @@ export function registerLiveBlindVerifierDispatcher(
   if (providerResolver !== undefined) {
     registeredVerifierProviderResolver = providerResolver
   }
+}
+
+export function getRegisteredLiveBlindVerifierDispatcher(): LiveBlindVerifierRunner | null {
+  return registeredLiveVerifierRunner
 }
 
 export function mapAgentProviderToVerifierKind(
@@ -89,22 +93,6 @@ export async function loadLiveScopeRedlines(
     return extractScopeRedlinesFromMarkdown(read.content)
   } catch {
     return ''
-  }
-}
-
-function parseMountedWorktreeRepos(json: string): string[] {
-  try {
-    const parsed: unknown = JSON.parse(json)
-    if (typeof parsed !== 'object' || parsed === null || !('worktreeRepos' in parsed)) {
-      return []
-    }
-    return Array.isArray(parsed.worktreeRepos)
-      ? parsed.worktreeRepos.filter(
-          (v): v is string => typeof v === 'string' && v.trim().length > 0
-        )
-      : []
-  } catch {
-    return []
   }
 }
 
@@ -184,46 +172,6 @@ export async function extractStatefulReceiptInput(
   }
 }
 
-function listGitChangedFiles(repoPath: string): Promise<string[]> {
-  return new Promise((resolvePromise) => {
-    nodeExecFile(
-      'git',
-      ['-C', repoPath, 'status', '--porcelain'],
-      { shell: false, timeout: 10_000, windowsHide: true },
-      (error, stdout) => {
-        if (error || !stdout) {
-          resolvePromise([])
-          return
-        }
-        const files = String(stdout)
-          .split(/\r?\n/)
-          .map((line) => line.slice(3).trim())
-          .filter(Boolean)
-          .map((rel) => resolve(repoPath, rel))
-        resolvePromise(files)
-      }
-    )
-  })
-}
-
-export async function resolveLiveWorktreeCheck(
-  mountedResourcesJson: string
-): Promise<{ changedFilePaths: string[] } | undefined> {
-  const worktreeRepos = parseMountedWorktreeRepos(mountedResourcesJson)
-  if (worktreeRepos.length === 0) {
-    return undefined
-  }
-  const changedFilePaths: string[] = []
-  for (const repo of worktreeRepos) {
-    const stat = await fsp.stat(repo).catch(() => null)
-    if (!stat?.isDirectory()) {
-      continue
-    }
-    changedFilePaths.push(...(await listGitChangedFiles(repo)))
-  }
-  return { changedFilePaths }
-}
-
 const SCRIPT_INTERPRETER_BY_EXT: Readonly<Record<string, string>> = {
   '.mjs': 'node',
   '.js': 'node',
@@ -291,16 +239,22 @@ export function parseBlindVerifierVerdict(rawText: string): VerifierVerdict {
   return { verdict: 'REJECT', reasons: ['Blind verifier returned an unparseable verdict.'] }
 }
 
-/** Resolves the live blind verifier runner for M2+ dispatches (registered host dispatcher or structured fallback). */
+/** Resolves the live blind verifier runner for M2+ dispatches; fails closed when unregistered. */
 export function resolveLiveBlindVerifierRunner(
   verifierProviderKind: VerifierProviderKind
 ): (args: {
   bundle: BlindEvidenceBundle
   readOnlyPlan: VerifierReadOnlyPlan
 }) => Promise<VerifierVerdict> {
-  if (registeredLiveVerifierRunner) {
-    const runner = registeredLiveVerifierRunner
-    return (args) => runner({ ...args, verifierProviderKind })
+  const runner = registeredLiveVerifierRunner
+  if (!runner) {
+    return async () => {
+      throw new OrchestrationError(
+        'verifier_unavailable',
+        'No live blind verifier dispatcher is registered for M2+ verification.',
+        { effectsApplied: false }
+      )
+    }
   }
   return async ({ bundle, readOnlyPlan }) => {
     if (!readOnlyPlan.readOnlyEvidenceDirOnly) {
@@ -309,6 +263,10 @@ export function resolveLiveBlindVerifierRunner(
     if (!bundle.prompt.trim()) {
       return { verdict: 'REJECT', reasons: ['Blind evidence bundle is empty.'] }
     }
-    return { verdict: 'PASS', reasons: [] }
+    const verdict = await runner({ bundle, readOnlyPlan, verifierProviderKind })
+    if (verdict.verdict !== 'PASS' && verdict.verdict !== 'REJECT') {
+      return { verdict: 'REJECT', reasons: ['Blind verifier returned an invalid verdict.'] }
+    }
+    return verdict
   }
 }

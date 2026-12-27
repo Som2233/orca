@@ -12,7 +12,6 @@ import {
 } from '../../../../memory/three-domain-memory-service'
 import { replySubject } from '../../../../../shared/orchestration/mailbox/reply-subject'
 import { runLiveReplyVerificationPipeline } from '../../coordinator/verification/reply-verification-lifecycle'
-import { runLifecycleWriteTransaction } from '../../db/lifecycle-write-transaction-runner'
 import { recordOrchestrationHandBack } from '../../db/messages/helper-mailbox-hand-back'
 import type { OrchestrationDb } from '../../db/orchestration-db'
 import { OrchestrationError } from '../../orchestration-error'
@@ -90,7 +89,7 @@ export function buildLiveHarnessMcpCallbacks(
         userDataPath,
         memoryRoot
       })
-      const stored = runLifecycleWriteTransaction(db.db, 'harness_mcp_reply_with_answer', () => {
+      const stored = db.commitWorkerDoneMessageMutation(() => {
         const message = db.insertMessage({
           from: ctx.orcaSessionId ? `orca_session_id:${ctx.orcaSessionId}` : original.to_handle,
           senderDispatchId: ctx.dispatchId ?? undefined,
@@ -107,6 +106,7 @@ export function buildLiveHarnessMcpCallbacks(
       const released = await releaseLeaseAfterVerifiedReply({
         db,
         askId,
+        verdict: verified.verdict,
         watchdog,
         skipStagingCommit: false
       })

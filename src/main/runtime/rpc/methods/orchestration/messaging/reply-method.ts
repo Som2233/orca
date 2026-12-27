@@ -223,6 +223,13 @@ export const ORCHESTRATION_REPLY_METHOD = defineOrchestrationMethod({
       replyBody: params.body,
       artifacts: params.artifacts
     })
+    if (verifiedReply.verdict?.verdict === 'REJECT') {
+      throw new OrchestrationError(
+        'verifier_rejected',
+        verifiedReply.verdict.reasons.join(' ').trim() || 'Blind verifier rejected reply.',
+        { effectsApplied: false, reasons: verifiedReply.verdict.reasons }
+      )
+    }
     // The answer's record and its mail commit together, so a crash between them can't keep one alone.
     const reply = runLifecycleWriteTransaction(db.db, 'reply_with_answer', () => {
       refuseLegacyAttachedRecipient(runtime, db, recipient.to, 'No reply was sent.')
@@ -249,6 +256,7 @@ export const ORCHESTRATION_REPLY_METHOD = defineOrchestrationMethod({
     await releaseLeaseAfterVerifiedReply({
       db,
       askId: original.id,
+      verdict: verifiedReply.verdict,
       skipStagingCommit: false
     }).catch(() => undefined)
 

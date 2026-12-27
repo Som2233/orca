@@ -40,6 +40,7 @@ import {
   composeBotHarnessSessionInstructions,
   type BotStructuredSessionWiringReturn
 } from '../memory/bot-scope-memory-context'
+import { getActiveVerifierReadOnlyMode } from '../runtime/orchestration/coordinator/verification/live-blind-verifier-runner'
 
 /** The agents that reload a watched skills folder mid-chat (checked on Claude 2.1.319, Codex 0.163). */
 const LIVE_SKILLS_PROVIDERS = new Set(['claude', 'codex'])
@@ -55,11 +56,12 @@ export function botStructuredSessionWiring(
   const botOfRecord = (r: Pick<AgentSessionRecord, 'location'>) =>
     lookup.byHome(r.location.workspaceId)
   const readOnlySession = (id: string): 'look-around' | 'reply-only' | null =>
-    deps.lookAround.botOfLook(id) !== null
+    getActiveVerifierReadOnlyMode(id) ??
+    (deps.lookAround.botOfLook(id) !== null
       ? 'look-around'
       : deps.lookAround.botOfTidyUp(id) !== null
         ? 'reply-only'
-        : null
+        : null)
   const ownSkills = createBotOwnSkillsTurnSync({
     botById,
     botOfRecord,

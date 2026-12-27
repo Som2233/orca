@@ -25,9 +25,9 @@ import {
   loadLiveScopeRedlines,
   resolveApprovedVaultCheckScript,
   resolveConfiguredVerifierProviderKind,
-  resolveLiveBlindVerifierRunner,
-  resolveLiveWorktreeCheck
+  resolveLiveBlindVerifierRunner
 } from './reply-verification-inputs'
+import { resolveLiveObjectiveDiff, resolveLiveWorktreeCheck } from './live-objective-diff'
 
 export type LiveReplyVerificationInput = {
   db: OrchestrationDb
@@ -157,7 +157,10 @@ export async function runLiveReplyVerificationPipeline(
 
   let verdict: VerifierVerdict | null = null
   if (task) {
-    const scopeRedlines = await loadLiveScopeRedlines(scopeKey, input.memoryRoot)
+    const [scopeRedlines, objectiveDiff] = await Promise.all([
+      loadLiveScopeRedlines(scopeKey, input.memoryRoot),
+      resolveLiveObjectiveDiff(lease.mountedResourcesJson, worktreeCheck)
+    ])
     const verifierProviderKind =
       input.verifierProviderKind ?? resolveConfiguredVerifierProviderKind()
     const runVerifier = input.runVerifier ?? resolveLiveBlindVerifierRunner(verifierProviderKind)
@@ -175,6 +178,7 @@ export async function runLiveReplyVerificationPipeline(
         verbatimRequest: task.spec,
         mandateTier: task.mandate_tier,
         scopeRedlines,
+        objectiveDiff,
         receipts: statefulReceipt?.receiptData ? [statefulReceipt.receiptData] : undefined,
         stagedArtifacts: input.stagedArtifacts,
         spillDir
@@ -188,6 +192,23 @@ export async function runLiveReplyVerificationPipeline(
       memoryRoot: input.memoryRoot
     })
     verdict = verified.verdict
+    if (verdict?.verdict === 'REJECT') {
+      const reasonSummary = verdict.reasons.join(' ').trim()
+      throw new OrchestrationError(
+        'verifier_rejected',
+        reasonSummary
+          ? `Blind verifier rejected reply for task ${task.id}: ${reasonSummary}`
+          : `Blind verifier rejected reply for task ${task.id}.`,
+        { effectsApplied: false, taskId: task.id, reasons: verdict.reasons }
+      )
+    }
+    if (task.mandate_tier !== 'M1_READ_AND_REPORT' && verified.verificationStatus !== 'verified') {
+      throw new OrchestrationError(
+        'verifier_unavailable',
+        `Blind verifier did not verify M2+ task ${task.id} (status: ${verified.verificationStatus}).`,
+        { effectsApplied: false, taskId: task.id, verificationStatus: verified.verificationStatus }
+      )
+    }
   }
 
   return {

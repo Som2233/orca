@@ -213,6 +213,7 @@ export async function dispatchBlindVerifier(
     }
   }
 
+  setTaskVerificationStatus(input.db, input.taskId, 'step1_passed')
   const verdict = await input.runVerifier({ bundle, readOnlyPlan })
   if (verdict.verdict === 'PASS') {
     setTaskVerificationStatus(input.db, input.taskId, 'verified')

@@ -14,12 +14,15 @@ import {
 } from '../../../../../bots/execution-surface-provisioner'
 import type { MountPathValidationOptions } from '../../../../../bot-capabilities/mount-path-policy'
 import type { OrchestrationEntryCaller } from '../../../../orchestration/addressing/orchestration-caller-identity'
+import type { VerifierVerdict } from '../../../../orchestration/coordinator/verification/composable-verification-gate'
 import {
   runLiveReplyVerificationPipeline,
+  type LiveReplyVerificationInput,
   type LiveReplyVerificationOutput
 } from '../../../../orchestration/coordinator/verification/reply-verification-lifecycle'
 import type { OrchestrationDb } from '../../../../orchestration/db/orchestration-db'
 import type { MessageRow } from '../../../../orchestration/db/orchestration-records'
+import { OrchestrationError } from '../../../../orchestration/orchestration-error'
 import type { OrcaRuntimeService } from '../../../../orca-runtime'
 import type { CrossBotAskWatchdog } from '../../../../orchestration/workers/turn-stops/cross-bot-ask-watchdog'
 import { cancelRuntimeWatchdogLease } from '../../../../orchestration/workers/turn-stops/harness-runtime-lifecycle'
@@ -39,6 +42,9 @@ export async function stageVerifyAndAnchorReplyArtifacts(input: {
   orchestrationCaller: OrchestrationEntryCaller | undefined
   replyBody: string
   artifacts: readonly ReplyArtifactInput[] | undefined
+  stateDirectory?: string
+  memoryRoot?: string
+  runVerifier?: LiveReplyVerificationInput['runVerifier']
 }): Promise<{
   stagedArtifacts: DeliverableArtifactMetadata[]
   verifiedReply: LiveReplyVerificationOutput
@@ -55,7 +61,8 @@ export async function stageVerifyAndAnchorReplyArtifacts(input: {
     recipient: input.recipient,
     orchestrationCaller: input.orchestrationCaller,
     artifacts: input.artifacts,
-    anchorToCas: false
+    anchorToCas: false,
+    stateDirectory: input.stateDirectory
   })
   let verifiedReply: LiveReplyVerificationOutput
   try {
@@ -64,13 +71,32 @@ export async function stageVerifyAndAnchorReplyArtifacts(input: {
       askId: input.original.id,
       replyBody: input.replyBody,
       recipientSessionId,
-      stagedArtifacts
+      stagedArtifacts,
+      userDataPath: input.stateDirectory,
+      memoryRoot: input.memoryRoot,
+      runVerifier: input.runVerifier
     })
+    if (verifiedReply.verdict?.verdict === 'REJECT') {
+      const reasons = verifiedReply.verdict.reasons
+      throw new OrchestrationError(
+        'verifier_rejected',
+        reasons.join(' ').trim() || 'Blind verifier rejected reply.',
+        { effectsApplied: false, reasons }
+      )
+    }
   } catch (error) {
-    await cleanupUnverifiedStagedArtifacts({ stagedArtifacts, recipientSessionId })
+    await cleanupUnverifiedStagedArtifacts({
+      stagedArtifacts,
+      recipientSessionId,
+      stateDirectory: input.stateDirectory
+    })
     throw error
   }
-  await anchorStagedReplyArtifactsToCas({ stagedArtifacts, recipientSessionId })
+  await anchorStagedReplyArtifactsToCas({
+    stagedArtifacts,
+    recipientSessionId,
+    stateDirectory: input.stateDirectory
+  })
   return { stagedArtifacts, verifiedReply }
 }
 
@@ -107,12 +133,16 @@ function parseWritablePathsFromLease(mountedResourcesJson: string): string[] {
 export async function releaseLeaseAfterVerifiedReply(input: {
   db: OrchestrationDb
   askId: string
+  verdict?: VerifierVerdict | null
   watchdog?: Pick<CrossBotAskWatchdog, 'cancelSlaTimer'> | null
   pathOptions?: MountPathValidationOptions
   skipStagingCommit?: boolean
   now?: number
 }): Promise<ReleaseLeaseAfterVerifiedReplyResult> {
   const existing = getWatchdogLease(input.db, input.askId)
+  if (input.verdict?.verdict === 'REJECT') {
+    return { released: false, lease: existing, committedFiles: [], timerCancelled: false }
+  }
   if (!existing || (existing.state !== 'active' && existing.state !== 'nudged')) {
     return { released: false, lease: existing, committedFiles: [], timerCancelled: false }
   }

@@ -248,6 +248,7 @@ export async function stageReplyArtifactsForRecipient(params: {
   orchestrationCaller: OrchestrationEntryCaller | undefined
   artifacts: readonly ReplyArtifactInput[] | undefined
   anchorToCas?: boolean
+  stateDirectory?: string
 }): Promise<DeliverableArtifactMetadata[]> {
   if (!params.artifacts || params.artifacts.length === 0) {
     return []
@@ -265,7 +266,7 @@ export async function stageReplyArtifactsForRecipient(params: {
   return stageReplyArtifacts({
     artifacts: params.artifacts,
     recipientSessionId,
-    stateDirectory: getProfileUserDataPath(),
+    stateDirectory: params.stateDirectory ?? getProfileUserDataPath(),
     sourceBotName,
     anchorToCas: params.anchorToCas
   })
