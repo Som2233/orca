@@ -94,6 +94,20 @@ const SERVICE_GROUPS = [
       ...MOBILE_WEB_BUNDLE_METHODS
     ]
   }),
+  group(['memory.'], async () => {
+    const [{ MEMORY_DOMAIN_RPC_METHODS }] = await Promise.all([
+      import('./bots-memory'),
+      loadOrchestrationDbClass()
+    ])
+    return MEMORY_DOMAIN_RPC_METHODS
+  }),
+  group(['harness.'], async () => {
+    const [{ HARNESS_RPC_METHODS }] = await Promise.all([
+      import('./harness/harness-rpc-methods'),
+      loadOrchestrationDbClass()
+    ])
+    return HARNESS_RPC_METHODS
+  }),
   group(
     ['orchestration.'],
     async () => {
@@ -166,7 +180,7 @@ const SESSION_GROUPS = [
         .WORKSPACE_CLEANUP_RUNNER_METHODS
   ),
   group(
-    ['repo.', 'project.', 'projectGroup.', 'projectHostSetup.', 'folderWorkspace.'],
+    ['repo.', 'project.', 'projectGroup.', 'projectHostSetup.', 'folderWorkspace.', 'program.'],
     async () => (await import('./projects/repo')).REPO_METHODS
   ),
   group(

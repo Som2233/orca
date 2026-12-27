@@ -14,7 +14,8 @@ import {
   type BotToolRelay,
   type RelayFolders
 } from '../bots/tool-relay/bot-tool-relay'
-import { relayProcessUrl } from '../bots/tool-relay/bot-tool-relay-grants'
+import { relayHarnessMcpUrl, relayProcessUrl } from '../bots/tool-relay/bot-tool-relay-grants'
+import { ORCA_SESSION_CALLER_TOKEN_ENV } from '../runtime/rpc/dispatch/caller-session-token-registry'
 import type { ToolRelayKeep } from '../bots/tool-relay/bot-tool-relay-fronts'
 
 const LOOPBACK_HOSTS = ['127.0.0.1', 'localhost', '::1']
@@ -88,6 +89,12 @@ export class SessionMcpTools {
       /** A chat's launch the terminal daemon runs, whose agent may outlive the app on its front. */
       keepFor?: ToolRelayKeep
       hostRevocationGeneration?: number
+      /** Built-in loopback `orca-harness-mcp` injection for harness-managed bot sessions (SRC-14). */
+      harnessMcp?: {
+        enabled: boolean
+        sessionId?: string
+        callerToken?: string | null
+      }
     },
     sources: { own?: readonly BotToolServer[]; host?: SessionHostMcpServers | undefined }
   ): Promise<SessionMcpTools> {
@@ -159,11 +166,36 @@ export class SessionMcpTools {
       }
     // Codex saves its own env into shell snapshots on disk, so only the commands it runs get the token.
     const commandsOnly = launch.agent === 'codex' && launch.terminal !== true
+    const includeHarnessMcp =
+      Boolean(launch.bot) &&
+      launch.harnessMcp?.enabled === true &&
+      !ownNames.has('orca-harness-mcp')
+    const harnessHeaders: Record<string, string> = { authorization }
+    if (launch.harnessMcp?.callerToken) {
+      harnessHeaders['x-orca-session-caller-token'] = referencesEnv
+        ? `\${${ORCA_SESSION_CALLER_TOKEN_ENV}}`
+        : launch.harnessMcp.callerToken
+    } else if (referencesEnv) {
+      harnessHeaders['x-orca-session-caller-token'] = `\${${ORCA_SESSION_CALLER_TOKEN_ENV}}`
+    }
+    if (launch.harnessMcp?.sessionId) {
+      harnessHeaders['x-orca-session-id'] = launch.harnessMcp.sessionId
+    }
+    const harnessServers: BotToolServer[] = includeHarnessMcp
+      ? [
+          {
+            name: 'orca-harness-mcp',
+            url: relayHarnessMcpUrl(origin),
+            transport: 'http',
+            headers: harnessHeaders
+          }
+        ]
+      : []
     return new SessionMcpTools(
-      [...own.map(throughRelay('bot')), ...host.map(throughRelay('host'))],
+      [...own.map(throughRelay('bot')), ...harnessServers, ...host.map(throughRelay('host'))],
       commandsOnly ? {} : tokenEnv,
       commandsOnly ? tokenEnv : {},
-      own.some(relayed) || hostRelayed,
+      own.some(relayed) || hostRelayed || includeHarnessMcp,
       new Set(host.map((server) => server.name)),
       front ?? null,
       launch.bot?.botId ?? null

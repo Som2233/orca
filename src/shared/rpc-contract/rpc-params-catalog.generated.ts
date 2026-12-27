@@ -198,6 +198,8 @@ import {
   BotCapabilitiesCliRegistryAddParams,
   BotCapabilitiesCliRegistryListParams,
   BotCapabilitiesCliRegistryRemoveParams,
+  BotCapabilitiesProposeParams,
+  BotCapabilitiesShowParams,
   BotCapabilitiesSkillsDetailParams,
   BotCapabilitiesSkillsListParams,
   BotCapabilitiesSkillsListSummariesParams,
@@ -700,6 +702,15 @@ import {
   GmailSendParams
 } from './google-write-params'
 import {
+  HarnessApprovalsDecideParams,
+  HarnessApprovalsListParams,
+  HarnessAttentionReportComposingParams,
+  HarnessDeliverablesListParams,
+  HarnessDeliverablesReadParams,
+  HarnessOutboxSubmitParams,
+  HarnessSupervisorSnapshotParams
+} from './harness-params'
+import {
   AgentCliAutoPlanParams,
   AgentCliAutoResultParams,
   AgentCliAutoRunParams,
@@ -815,6 +826,18 @@ import {
   McpServerUpdate,
   McpServersList
 } from './mcp-servers-params'
+import {
+  MemoryDomainsListParams,
+  MemoryDreamerModeSetParams,
+  MemoryDreamerRunParams,
+  MemoryHistoryListParams,
+  MemoryHistoryUndoParams,
+  MemoryNoteParams,
+  MemorySearchParams,
+  MemoryShowParams,
+  MemoryStatusParams,
+  MemoryWorkflowProposeSkillParams
+} from './memory-params'
 import { NativeChatSession, NativeChatUnsubscribe } from './native-chat/native-chat-params'
 import {
   NotificationGetMissedSinceParams,
@@ -859,6 +882,7 @@ import {
   CheckParams,
   DispatchParams,
   DispatchShowParams,
+  HandBackParams,
   InboxParams,
   PartyLocationParams,
   ReplyParams,
@@ -939,6 +963,7 @@ import {
   PreflightProjectAgentDetection
 } from './preflight/preflight-params'
 import {
+  ProgramProposeParams,
   ProjectHostSetupClone,
   ProjectHostSetupCreate,
   ProjectHostSetupDelete,
@@ -1566,6 +1591,8 @@ export const RPC_PARAMS_BY_METHOD = {
   'bots.capabilities.cliRegistry.add': BotCapabilitiesCliRegistryAddParams,
   'bots.capabilities.cliRegistry.list': BotCapabilitiesCliRegistryListParams,
   'bots.capabilities.cliRegistry.remove': BotCapabilitiesCliRegistryRemoveParams,
+  'bots.capabilities.propose': BotCapabilitiesProposeParams,
+  'bots.capabilities.show': BotCapabilitiesShowParams,
   'bots.capabilities.skills.detail': BotCapabilitiesSkillsDetailParams,
   'bots.capabilities.skills.list': BotCapabilitiesSkillsListParams,
   'bots.capabilities.skills.listSummaries': BotCapabilitiesSkillsListSummariesParams,
@@ -2198,6 +2225,13 @@ export const RPC_PARAMS_BY_METHOD = {
   'google.signIn.start': GoogleSignInStartParams,
   'google.signIn.wait': GoogleSignInWaitParams,
   'google.status': GoogleStatusParams,
+  'harness.approvals.decide': HarnessApprovalsDecideParams,
+  'harness.approvals.list': HarnessApprovalsListParams,
+  'harness.attention.reportComposing': HarnessAttentionReportComposingParams,
+  'harness.deliverables.list': HarnessDeliverablesListParams,
+  'harness.deliverables.read': HarnessDeliverablesReadParams,
+  'harness.outbox.submit': HarnessOutboxSubmitParams,
+  'harness.supervisor.snapshot': HarnessSupervisorSnapshotParams,
   'host.declareAccount': DeclareOrcaAccountParamsSchema,
   'host.declareClient': OrcadDeclareClientParamsSchema,
   'host.gitBash.isAvailable': null,
@@ -2327,6 +2361,16 @@ export const RPC_PARAMS_BY_METHOD = {
   'mcpServers.signIn.wait': McpServerSignInWait,
   'mcpServers.signOut': McpServerTarget,
   'mcpServers.update': McpServerUpdate,
+  'memory.domains.list': MemoryDomainsListParams,
+  'memory.dreamer.mode.set': MemoryDreamerModeSetParams,
+  'memory.dreamer.run': MemoryDreamerRunParams,
+  'memory.history.list': MemoryHistoryListParams,
+  'memory.history.undo': MemoryHistoryUndoParams,
+  'memory.note': MemoryNoteParams,
+  'memory.search': MemorySearchParams,
+  'memory.show': MemoryShowParams,
+  'memory.status': MemoryStatusParams,
+  'memory.workflow.proposeSkill': MemoryWorkflowProposeSkillParams,
   'mobileRelay.hosts.list': null,
   'mobileRelay.hosts.unwatchRows': null,
   'mobileRelay.hosts.worktrees': MobileRelayHostWorktreesParamsSchema,
@@ -2387,6 +2431,7 @@ export const RPC_PARAMS_BY_METHOD = {
   'orchestration.gateCreate': GateCreateParams,
   'orchestration.gateList': GateListParams,
   'orchestration.gateResolve': GateResolveParams,
+  'orchestration.handback': HandBackParams,
   'orchestration.inbox': InboxParams,
   'orchestration.partyLocation': PartyLocationParams,
   'orchestration.partyOpen': PartyLocationParams,
@@ -2483,6 +2528,7 @@ export const RPC_PARAMS_BY_METHOD = {
     PreflightDetectRemoteWindowsTerminalCapabilities,
   'preflight.installedAgents': PreflightAgentDetection,
   'preflight.refreshAgents': PreflightAgentRefresh,
+  'program.propose': ProgramProposeParams,
   'project.checkSecretsReadiness': ProjectSecretsReadinessCheck,
   'project.deleteSecretBinding': ProjectSecretBindingDelete,
   'project.list': ProjectList,

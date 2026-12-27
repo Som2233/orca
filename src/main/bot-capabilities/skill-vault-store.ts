@@ -1,7 +1,11 @@
 import { cp, lstat, mkdir, readdir, readFile, realpath, rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
-import type { VaultSkillEntry } from '#shared/bot-capabilities/bot-capabilities-types'
+import type {
+  BotCapabilityBundle,
+  BotCapabilityBundleRecord,
+  VaultSkillEntry
+} from '#shared/bot-capabilities/bot-capabilities-types'
 import {
   isPathEqualOrUnder,
   isValidVaultSkillId
@@ -12,6 +16,7 @@ import {
   declaredSkillMetadata,
   summarizeSkillMarkdown
 } from '#shared/skills/discovery/skill-metadata'
+import { resolveSqlAuthorizedCapabilityList } from './bot-capability-bundle-registry'
 import { linkBotOwnSkills } from '../bots/bot-own-skills'
 import { durableWriteTempPath, writeFileDurable } from '../filesystem/durable-file-write'
 import { getProfileUserDataPath } from '../orca-profiles/profile-storage-paths'
@@ -71,6 +76,30 @@ export async function readBotSkillMounts(botHome: string): Promise<BotSkillMount
   }
 }
 
+/**
+ * Resolves mounted vault skill IDs with SQLite capability bundle authority taking strict
+ * precedence. Once a bot has a SQLite capability bundle record (migrated), legacy
+ * `<botHome>/.orca/bot-skill-mounts.json` fallback is disabled completely.
+ */
+export async function resolveBotAuthorizedVaultSkillIds(options: {
+  botId?: string
+  botHome: string
+  activeBundle?: BotCapabilityBundle | null
+  bundleRecord?: BotCapabilityBundleRecord | null
+}): Promise<string[]> {
+  const fromSql = resolveSqlAuthorizedCapabilityList(
+    options,
+    (bundle) => bundle.toolkit.vaultSkillIds
+  )
+  if (fromSql !== null) {
+    return fromSql
+  }
+  const mounts = await readBotSkillMounts(options.botHome)
+  return Object.values(mounts.mounts)
+    .map((entry) => entry.vaultId)
+    .sort((a, b) => a.localeCompare(b))
+}
+
 async function writeBotSkillMounts(botHome: string, file: BotSkillMountsFile): Promise<void> {
   const filePath = botSkillMountsFilePath(botHome)
   await mkdir(dirname(filePath), { recursive: true })
@@ -79,7 +108,7 @@ async function writeBotSkillMounts(botHome: string, file: BotSkillMountsFile): P
 }
 
 /** Strictly rejects any symlink (file or directory) anywhere inside the canonical skill directory. */
-async function assertNoSymlinksWithinSkillDir(
+export async function assertNoSymlinksWithinSkillDir(
   dirPath: string,
   canonicalSkillRoot: string,
   platform: NodeJS.Platform

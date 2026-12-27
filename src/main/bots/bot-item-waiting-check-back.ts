@@ -1,14 +1,17 @@
-// Note-only Waiting items past 3 days with nothing set to wake the bot: one Orca check-back
-// comment per Waiting episode, driven on the automation minute tick at most once per 15 minutes
+// Note-only Waiting items past 1h / 24h with nothing set to wake the bot: Orca check-back
+// comments per Waiting episode, driven on the automation minute tick at most once per 15 minutes
 // and sleeping in memory whenever nothing is due.
 import type { Bot } from '../../shared/bot-types'
 import type { BotItemAutomations } from './bot-items-link-join'
 import type { BotItemsRemote } from './bot-items-ops'
 import type { BotItemRecord } from './bot-items-schema'
 
-/** Orca's one-time check-back on a note-only Waiting item after 3 days. */
+/** Orca's waiting check-back schedule aligned to 1h / 24h (SRC-19). */
 export const BOT_ITEM_WAITING_CHECK_BACK_WHY = 'check_back'
-export const BOT_ITEM_WAITING_CHECK_BACK_MS = 3 * 24 * 60 * 60 * 1000
+export const BOT_ITEM_WAITING_CHECK_BACK_WHY_24H = 'check_back_24h'
+export const BOT_ITEM_WAITING_CHECK_BACK_FIRST_MS = 1 * 60 * 60 * 1000
+export const BOT_ITEM_WAITING_CHECK_BACK_FOLLOW_UP_MS = 24 * 60 * 60 * 1000
+export const BOT_ITEM_WAITING_CHECK_BACK_MS = BOT_ITEM_WAITING_CHECK_BACK_FIRST_MS
 
 const WAITING_CHECK_BACK_TICK_MS = 15 * 60 * 1000
 

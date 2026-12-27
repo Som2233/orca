@@ -6,7 +6,8 @@ import type {
 } from '../../../shared/automations/history/automation-run'
 import {
   didAutomationPrecheckPass,
-  formatAutomationPrecheckFailure
+  formatAutomationPrecheckFailure,
+  isSkippedPrecheckOutcome
 } from '../../../shared/automations/launch/automation-precheck'
 import type { AutomationMainLauncher, AutomationLaunch } from '../launch/automation-launch'
 import {
@@ -97,7 +98,10 @@ export async function runAutomationLaunch<Target extends RunTarget>(
       })
     )
   }
-  if (precheckResult && !didAutomationPrecheckPass(precheckResult)) {
+  if (
+    precheckResult &&
+    (isSkippedPrecheckOutcome(precheckResult) || !didAutomationPrecheckPass(precheckResult))
+  ) {
     return ctx.transition({
       status: 'skipped_precheck',
       workspaceId: automation.workspaceId,

@@ -1,8 +1,25 @@
 // What a bot request's admission is given: the mail, who sends it and for whom, and where it lands.
 import type { z } from 'zod'
+import type { BotRequestAdmission } from '../../../../orchestration/db/bot-requests/bot-request-store'
 import type { OrchestrationDb } from '../../../../orchestration/db/orchestration-db'
 import type { OrcaRuntimeService } from '../../../../orca-runtime'
-import type { ActingMail, ActingSender, ReceivingBot } from './bot-recipient'
+import {
+  prepareCrossBotDispatchSurface,
+  resolveTurnSenderPrincipal,
+  type PreparedCrossBotDispatchSurface
+} from '../../../../../bots/cross-bot-dispatch-surface-lifecycle'
+import { containsExternalQuotedFence } from '../../../../../bots/external-taint-lease-stamp'
+import type { Bot } from '../../../../../../shared/bot-types'
+import {
+  BOT_REQUEST_TYPE_REFUSAL,
+  botNotFound,
+  botRequestRefusal,
+  isBotRequestPurpose,
+  type BotRequestPurpose
+} from '../../../../../bots/requests/bot-request-policy'
+import { assertOwnGroupSeat } from './bot-group-request-chat'
+import { refuse, type ActingMail, type ActingSender, type ReceivingBot } from './bot-recipient'
+import { exposeMessage } from './mailbox-message-receipt'
 import type { SendParams } from './send-params'
 
 export type SendParamsInput = Pick<
@@ -34,4 +51,93 @@ export type SendBotRequestArgs = ActingMail & {
   chatPicked?: boolean
   /** Fall back to Home Chat at admission if the addressed chat is confirmed closed. */
   homeOnceClosed?: true
+}
+
+export function blockedBotRequestReceipt(
+  db: OrchestrationDb,
+  targetName: string,
+  blocked: Exclude<BotRequestAdmission, { kind: 'sent' }>
+): { sent: false; receipt: unknown } {
+  const earlier = db.getMessageById(blocked.messageId)
+  return {
+    sent: false,
+    receipt: {
+      ...(earlier ? { message: exposeMessage(earlier) } : {}),
+      duplicate: true,
+      next: `${targetName} already has this request, so no second message was sent.`
+    }
+  }
+}
+
+export async function prepareBotRequestDispatchSurface(input: {
+  db: OrchestrationDb
+  askId: string
+  dispatchId: string | undefined
+  acting: {
+    bot: Pick<Bot, 'id'> | null
+    turn: Pick<ActingSender['turn'], 'askedBy' | 'originPlace' | 'wokenAt' | 'origin'>
+  }
+  targetBotId: string
+  body: string | undefined
+}): Promise<PreparedCrossBotDispatchSurface | null> {
+  if (input.acting.bot?.id === input.targetBotId) {
+    return null
+  }
+  return prepareCrossBotDispatchSurface({
+    db: input.db,
+    askId: input.askId,
+    dispatchId: input.dispatchId ?? null,
+    targetBotId: input.targetBotId,
+    senderPrincipal: resolveTurnSenderPrincipal(input.acting.turn.askedBy, input.acting.bot?.id),
+    anchorKey: input.acting.turn.originPlace?.url ?? input.acting.turn.wokenAt?.placeId ?? null,
+    body: input.body ?? '',
+    taintedExternal:
+      input.acting.turn.wokenAt !== null ||
+      input.acting.turn.origin !== undefined ||
+      containsExternalQuotedFence(input.body)
+  })
+}
+
+export function assertBotRequestTargetAdmissible(
+  args: Pick<SendBotRequestArgs, 'runtime' | 'params' | 'receiving' | 'acting'>,
+  inGroup: boolean,
+  landsInOtherChat: boolean
+): { bot: Bot; purpose: BotRequestPurpose } {
+  const { runtime, params, receiving, acting } = args
+  assertOwnGroupSeat(runtime, acting.worker ? null : acting.sessionId, receiving)
+  const bot = runtime.bots.list().find((entry) => entry.id === receiving.bot.id)
+  const refusal = bot
+    ? botRequestRefusal({
+        enabled: runtime.bots.enabled(),
+        target: bot,
+        senderBotId: acting.bot?.id ?? null,
+        toOtherChat: landsInOtherChat,
+        type: params.type,
+        fromWorker: acting.worker !== undefined,
+        inGroup
+      })
+    : botNotFound(receiving.bot.name, runtime.bots.list())
+  if (refusal || !bot || !isBotRequestPurpose(params.type)) {
+    return refuse(refusal ?? BOT_REQUEST_TYPE_REFUSAL)
+  }
+  return { bot, purpose: params.type }
+}
+
+export async function runWithDispatchSurfaceCleanup<T>(
+  db: OrchestrationDb,
+  messageId: string,
+  surface: PreparedCrossBotDispatchSurface | null,
+  runDelivery: () => Promise<T>
+): Promise<T> {
+  try {
+    const receipt = await runDelivery()
+    if (!db.getMessageById(messageId)) {
+      await surface?.abortStaging()
+    }
+    return receipt
+  } catch (error) {
+    surface?.releaseUncommittedLease()
+    await surface?.abortStaging()
+    throw error
+  }
 }

@@ -49,3 +49,26 @@ export type AutomationBotTarget = {
    *  id; absent is the owner. Host-set only. Older hosts drop it. */
   home?: string
 }
+
+/**
+ * Enforces Track 3/4 ephemeral isolation for cron and event automations targeting primary/harness bots (SRC-22):
+ * - Always runs in an ephemeral `'new'` chat (`runsIn: 'new'`), never polluting Track 1 Owner Home Chat.
+ * - Informational notes default to `letBotReact: false` silent attachment (0 empty primary wakeups).
+ */
+export function resolveHarnessAutomationTargetPolicy(
+  target: Pick<AutomationBotTarget, 'runsIn' | 'letBotReact'>,
+  options: { isPrimaryOrHarnessBot: boolean; trigger: 'schedule' | 'event' | 'manual' }
+): { runsIn: AutomationBotRunsIn; letBotReact: boolean; ephemeral: boolean } {
+  if (options.isPrimaryOrHarnessBot && options.trigger !== 'manual') {
+    return {
+      runsIn: 'new',
+      letBotReact: false,
+      ephemeral: true
+    }
+  }
+  return {
+    runsIn: target.runsIn,
+    letBotReact: target.letBotReact === true,
+    ephemeral: target.runsIn === 'new'
+  }
+}

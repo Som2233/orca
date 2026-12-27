@@ -1,14 +1,13 @@
 import { defineOrchestrationMethod } from '../access/orchestration-method-access'
 import { dispatchAccess } from '../access/run-access-rules'
 import { OrchestrationError } from '../../../../orchestration/orchestration-error'
-import { currentRemoteAttempt } from '../../../../orchestration/db/remote-owned/remote-placements'
-import { remoteWorkerShow } from '../../../../orchestration/federation/remote-owned/remote-owned-reads'
 import { buildDispatchPreamble } from '../../../../orchestration/workers/launch/worker-dispatch-preamble'
 import {
   buildWindowsDispatchBriefPointerForTarget,
   shouldUseWindowsDispatchBriefPointer
 } from '../../../../orchestration/workers/launch/dispatch-brief-delivery'
 import { ORCHESTRATION_BRIEF_METHOD } from './dispatch-brief-method'
+import { ORCHESTRATION_DISPATCH_SHOW_METHOD } from './dispatch-show-method'
 import {
   localOrchestrationCliCommand,
   resolveDispatchCliTarget
@@ -19,11 +18,7 @@ import {
   injectRejectedError,
   taskNotStartableError
 } from '../../../../orchestration/coordinator/dispatch/task-dispatch-refusal'
-import {
-  DispatchParams,
-  DispatchShowParams
-} from '../../../../../../shared/rpc-contract/orchestration/orchestration-params'
-import { formatOrcaSessionAddress } from '../../../../../../shared/agent-session/identity/orca-session-address'
+import { DispatchParams } from '../../../../../../shared/rpc-contract/orchestration/orchestration-params'
 import {
   orcaSessionIdOrHandle,
   resolveDispatchAssigneeParty
@@ -37,6 +32,19 @@ import { sendChatTask } from '../chat-task-delivery'
 import { dispatchTaskSource } from '../../../../orchestration/coordinator/dispatch/dispatch-task-source'
 import type { TerminalAgent } from '../../../../../../shared/agent-status/identity/terminal-agent'
 import { errorMessage } from '../../../../../../shared/errors/error-message'
+import {
+  resolveWorkerDispatchMemoryContext,
+  type WorkerDispatchMemoryContext
+} from '../../../../../memory/worker-dispatch-memory-context'
+
+function dispatchMemoryPreambleFields(
+  memory: Pick<WorkerDispatchMemoryContext, 'scopeMemoryBlock' | 'cliMode'>
+) {
+  return {
+    ...(memory.scopeMemoryBlock ? { scopeMemoryBlock: memory.scopeMemoryBlock } : {}),
+    ...(memory.cliMode !== undefined ? { cliMode: memory.cliMode } : {})
+  }
+}
 
 export const ORCHESTRATION_DISPATCH_METHODS = [
   defineOrchestrationMethod({
@@ -77,6 +85,13 @@ export const ORCHESTRATION_DISPATCH_METHODS = [
           resolveDispatchCreator(runtime, params.from, orchestrationCaller),
           maxDepth
         )
+        const dispatchMemory = await resolveWorkerDispatchMemoryContext({
+          runtime,
+          db,
+          callerSession: orchestrationCaller?.kind === 'peer' ? null : orchestrationCaller,
+          coordinatorHandle: params.from,
+          workerHandle: assignee
+        })
         const preamble = buildDispatchPreamble({
           taskId: task.id,
           dispatchId: 'ctx_dryrun',
@@ -85,6 +100,7 @@ export const ORCHESTRATION_DISPATCH_METHODS = [
           coordinatorHandle: orcaSessionIdOrHandle(params.from ?? 'coordinator', db),
           workerHandle: assignee ? orcaSessionIdOrHandle(assignee, db) : 'worker',
           devMode: params.devMode,
+          ...dispatchMemoryPreambleFields(dispatchMemory),
           ...(assignee
             ? runtime.getTerminalOrchestrationCliTarget(assignee)
             : { cliCommand: localOrchestrationCliCommand() })
@@ -180,6 +196,14 @@ export const ORCHESTRATION_DISPATCH_METHODS = [
         runtime.getTerminalOrchestrationCliTarget(to),
         observedAgent
       )
+      const dispatchMemory = await resolveWorkerDispatchMemoryContext({
+        runtime,
+        db,
+        callerSession: orchestrationCaller?.kind === 'peer' ? null : orchestrationCaller,
+        coordinatorHandle: params.from,
+        workerHandle: to
+      })
+      const memoryFields = dispatchMemoryPreambleFields(dispatchMemory)
       const preamble = buildDispatchPreamble({
         taskId: task.id,
         dispatchId: ctx.id,
@@ -188,6 +212,7 @@ export const ORCHESTRATION_DISPATCH_METHODS = [
         coordinatorHandle: orcaSessionIdOrHandle(params.from ?? 'coordinator', db),
         workerHandle: orcaSessionIdOrHandle(to, db),
         devMode: params.devMode,
+        ...memoryFields,
         ...cliTarget
       })
 
@@ -208,9 +233,12 @@ export const ORCHESTRATION_DISPATCH_METHODS = [
             const usesBriefPointer = shouldUseWindowsDispatchBriefPointer({
               runsOnNativeWindows: cliTarget.runsOnNativeWindows
             })
-            if (usesBriefPointer && cliTarget.runsInAntigravity !== undefined) {
+            if (usesBriefPointer) {
               db.recordDispatchBriefContext(ctx.id, {
-                runsInAntigravity: cliTarget.runsInAntigravity
+                ...(cliTarget.runsInAntigravity !== undefined
+                  ? { runsInAntigravity: cliTarget.runsInAntigravity }
+                  : {}),
+                ...memoryFields
               })
             }
             const turn = usesBriefPointer
@@ -260,55 +288,6 @@ export const ORCHESTRATION_DISPATCH_METHODS = [
     }
   }),
 
-  defineOrchestrationMethod({
-    name: 'orchestration.dispatchShow',
-    permission: 'workspace',
-    share: 'not-shared',
-    params: DispatchShowParams,
-    access: { kind: 'reads', targets: { task: 'task' } },
-    handler: async (params, { runtime }) => {
-      const db = runtime.getOrchestrationDb()
-      if (!params.task) {
-        throw new Error('Missing --task')
-      }
-      // A paired retry can supersede a failed local dispatch. Preamble previews stay local.
-      const remote = !params.preamble && currentRemoteAttempt(db, params.task)
-      if (remote) {
-        const { dispatch } = await remoteWorkerShow(runtime, remote)
-        return { dispatch }
-      }
-      const ctx = db.getDispatchContext(params.task)
-
-      // Why: the preamble is derived from the current task spec, so it can be regenerated deterministically even after dispatch completes.
-      if (params.preamble) {
-        const task = db.getTask(params.task)
-        if (!task) {
-          throw new Error(`Task not found: ${params.task}`)
-        }
-        const workerHandle = ctx?.assignee_handle ?? 'worker'
-        // Only a pre-dispatch preview may use the inspecting caller as a stand-in.
-        const coordinatorHandle = ctx?.creator_orca_session_id
-          ? formatOrcaSessionAddress(ctx.creator_orca_session_id)
-          : orcaSessionIdOrHandle((ctx ? ctx.creator_handle : params.from) ?? 'coordinator', db)
-        const preamble = buildDispatchPreamble({
-          taskId: task.id,
-          // Use the real Dispatch id for matching previews; use a placeholder before dispatch.
-          dispatchId: ctx?.id ?? 'ctx_preview',
-          canDispatchSubWorkers: (ctx?.depth ?? 1) < runtime.getNestedWorkerMaxDepth(),
-          taskSpec: task.spec,
-          coordinatorHandle,
-          workerHandle: orcaSessionIdOrHandle(workerHandle, db),
-          devMode: params.devMode,
-          ...(ctx
-            ? runtime.getTerminalOrchestrationCliTarget(workerHandle)
-            : { cliCommand: localOrchestrationCliCommand() })
-        })
-        return { dispatch: ctx ?? null, preamble }
-      }
-
-      return { dispatch: ctx ?? null }
-    }
-  }),
-
+  ORCHESTRATION_DISPATCH_SHOW_METHOD,
   ORCHESTRATION_BRIEF_METHOD
 ]

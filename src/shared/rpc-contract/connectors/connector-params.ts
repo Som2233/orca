@@ -119,6 +119,8 @@ export const ConnectorPostOwner = lazyZodSchema(() =>
     botId: z.string().min(1).optional(),
     callerSessionId: z.string().min(1).optional(),
     postId: z.string().min(1, 'Missing post id'),
-    text: z.string().min(1, 'Missing text')
+    text: z.string().min(1, 'Missing text'),
+    m3GrantToken: z.string().trim().min(1).max(256).optional(),
+    severity: z.enum(['L0', 'L1', 'L2']).optional()
   })
 )

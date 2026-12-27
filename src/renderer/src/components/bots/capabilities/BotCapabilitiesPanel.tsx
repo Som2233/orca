@@ -8,6 +8,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { cn } from '@/lib/class-names'
 import { useTranslate } from '@/i18n/use-translate'
 import { BotConnectorsSection } from '../../settings/bots/BotConnectorsSection'
+import { BotCapabilityBundle4DSection } from './BotCapabilityBundle4DSection'
 import { CapabilityCard, CollapsibleCapabilitySection } from './CapabilityCard'
 import { CapabilityDetailSheet, type SelectedCapabilityItem } from './CapabilityDetailSheet'
 import { useBotCapabilitiesData } from './use-bot-capabilities-data'
@@ -128,6 +129,10 @@ export function BotCapabilitiesPanel({
   const showMcp = effectiveFilter === 'all' || effectiveFilter === 'mcp'
   const showCli = !restrictedView && (effectiveFilter === 'all' || effectiveFilter === 'cli')
   const showSkills = !restrictedView && (effectiveFilter === 'all' || effectiveFilter === 'skills')
+  const externalCliCount = useMemo(
+    () => data.cliEntries.filter((entry) => entry.touchesExternalContent === true).length,
+    [data.cliEntries]
+  )
 
   const refreshLabel = t('botCapabilities.toolbar.refresh', 'Refresh capabilities')
 
@@ -220,8 +225,31 @@ export function BotCapabilitiesPanel({
         ) : null}
       </div>
 
-      {/* 4 collapsible capability sections */}
+      {/* 4D Capability Bundle + 4 collapsible capability sections */}
       <div className="flex min-w-0 flex-col gap-2.5">
+        {!restrictedView && effectiveFilter === 'all' ? (
+          <BotCapabilityBundle4DSection
+            record={data.bundleRecord}
+            pendingApproval={data.pendingBundleApproval}
+            externalCliCount={externalCliCount}
+            open={isSectionOpen(
+              'bundle4d',
+              data.pendingBundleApproval !== null ||
+                data.bundleRecord?.approvalStatus === 'pending_owner_approval'
+            )}
+            onToggle={() =>
+              toggleSection(
+                'bundle4d',
+                data.pendingBundleApproval !== null ||
+                  data.bundleRecord?.approvalStatus === 'pending_owner_approval'
+              )
+            }
+            readOnly={readOnly}
+            offline={offline}
+            onApprovalDecided={data.refreshAll}
+          />
+        ) : null}
+
         {showConnectors ? (
           <fieldset disabled={offline || readOnly} className="contents">
             <BotConnectorsSection bot={bot} readOnly={readOnly} />
@@ -276,7 +304,11 @@ export function BotCapabilitiesPanel({
                   <CapabilityCard
                     key={entry.command}
                     icon={<Terminal className="size-3.5" />}
-                    name={entry.label}
+                    name={
+                      entry.touchesExternalContent
+                        ? `${entry.label} · ${t('botCapabilities.cli.externalContentTag', 'External')}`
+                        : entry.label
+                    }
                     summary={
                       entry.present
                         ? entry.version || entry.resolvedPath || entry.description || entry.command

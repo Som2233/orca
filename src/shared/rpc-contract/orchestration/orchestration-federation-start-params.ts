@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { CLI_EXECUTION_MODES } from '../../bot-capabilities/bot-capabilities-types'
 import { lazyZodSchema } from '../../schema/lazy-zod-schema'
 import { OptionalFiniteNumber, OptionalString, requiredString } from '../rpc-param-primitives'
 import { OptionalWorkerLaunchPreference } from './orchestration-worker-start-params'
@@ -40,7 +41,11 @@ export const FederationAttachStartParams = lazyZodSchema(() =>
     /** Orchestration picked the parent; omitted by older coordinators, whose children record `cli`. */
     crossStoreParentInferredFrom: z.literal('orchestration-context').optional(),
     /** The bot owning the worker's workspace on the coordinator's store; older hosts strip it. */
-    botOwner: WorkspaceBotOwnerSchema.optional()
+    botOwner: WorkspaceBotOwnerSchema.optional(),
+    /** Frozen, role-trimmed three-domain memory block carried in-band to remote workers (SRC-30). */
+    scopeMemoryBlock: OptionalString,
+    /** Active capability bundle CLI mode carried to remote worker preambles (SRC-30). */
+    cliMode: z.enum(CLI_EXECUTION_MODES).optional()
   })
 )
 

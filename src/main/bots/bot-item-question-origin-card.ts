@@ -24,7 +24,12 @@ export function botItemSlackQuestionCardsEnabled(): boolean {
 
 export function botItemQuestionOriginEnabled(deps: {
   enabled?: boolean | (() => boolean)
+  isSecurityApproval?: boolean
 }): boolean {
+  // Security approval requests live exclusively in security_approval_requests (mirror_to_external_im = 0).
+  if (deps.isSecurityApproval === true) {
+    return false
+  }
   return typeof deps.enabled === 'function'
     ? deps.enabled()
     : (deps.enabled ?? botItemSlackQuestionCardsEnabled())

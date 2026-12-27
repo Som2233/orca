@@ -29,11 +29,52 @@ import {
 } from '../../shared/execution-host/execution-host'
 import type { BotWorkspacePlace } from '../../shared/bots/bot-spawned-agent-mute'
 import { listeningClients } from './orchestration/federation/client-asks/client-ask-listeners'
+import { botHomeFolder } from '../bots/bot-home'
+import {
+  BotCapabilityBundleStore,
+  registerRuntimeCapabilityBundleStore
+} from '../bot-capabilities/bot-capability-bundle-store'
+import { tryStampExternalOriginMessageTaint } from '../bots/external-taint-lease-stamp'
+import {
+  buildControlPlaneSituationBlock,
+  ContextWaterlineGuard
+} from '../bots/bot-context-waterline-guard'
+import { PrimaryContextWaterlineScheduler } from '../bots/bot-context-waterline-scheduler'
+import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
+import {
+  mapAgentProviderToVerifierKind,
+  registerLiveBlindVerifierDispatcher
+} from './orchestration/coordinator/verification/reply-verification-inputs'
+import {
+  createRuntimeLiveBlindVerifierRunner,
+  findConfiguredVerifierBot
+} from './orchestration/coordinator/verification/live-blind-verifier-runner'
+import {
+  installHarnessRuntimeLifecycle,
+  resumeRuntimeAuthChallengeLease
+} from './orchestration/workers/turn-stops/harness-runtime-lifecycle'
+import { getLatestCallerTokenBindingForSession } from './rpc/dispatch/caller-session-token-registry'
 import { OrcaRuntimeWithBots } from './orca-runtime-bots'
 
 /** The bot side of the structured chat host and phone attention, layered on the bots it reads. */
 export abstract class OrcaRuntimeWithBotSessionHost extends OrcaRuntimeWithBots {
+  private harnessLifecycleDispose: (() => void) | null = null
+  private primaryContextWaterlineScheduler: PrimaryContextWaterlineScheduler | null = null
+
   protected abstract scrubBotToolSecrets(bot: WiredBot, agent?: BotAgent): Promise<void>
+
+  private runtimeService(): OrcaRuntimeService {
+    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: this abstract base is only ever instantiated as OrcaRuntimeService, its sole concrete subclass.
+    return this as unknown as OrcaRuntimeService
+  }
+
+  protected disposeHarnessRuntimeLifecycle(): void {
+    this.primaryContextWaterlineScheduler?.dispose()
+    this.primaryContextWaterlineScheduler = null
+    this.harnessLifecycleDispose?.()
+    this.harnessLifecycleDispose = null
+    registerLiveBlindVerifierDispatcher(null, null)
+  }
 
   protected abstract readonly restoredMailRedrive: RestoredMailRedrive
   protected abstract orchestrationDbPath(): string
@@ -58,6 +99,7 @@ export abstract class OrcaRuntimeWithBotSessionHost extends OrcaRuntimeWithBots 
   protected assertStructuredQueuedMessageAllowed(_sessionId: string, _messageId: string): void {}
 
   private readonly wiredBotLookup = createBotLookupIndex(() => this.wiredBots())
+  protected readonly primaryContextWaterlineGuard = new ContextWaterlineGuard()
 
   /** The linked-project skills folder every chat of the bot homed at this workspace loads. */
   botLinkedSkillsFolderOfHome(workspaceId: string | null | undefined): string | null {
@@ -83,9 +125,28 @@ export abstract class OrcaRuntimeWithBotSessionHost extends OrcaRuntimeWithBots 
     store: () => RuntimeStore,
     wire: typeof botStructuredSessionWiring
   ) {
+    const orchestrationDb = this.getOrchestrationDb()
+    const capabilityBundles = new BotCapabilityBundleStore(orchestrationDb)
+    registerRuntimeCapabilityBundleStore(capabilityBundles)
+    this.disposeHarnessRuntimeLifecycle()
+    const lifecycle = installHarnessRuntimeLifecycle(orchestrationDb)
+    this.harnessLifecycleDispose = lifecycle.dispose
+    const listVerifierBots = () => this.wiredBots()
+    registerLiveBlindVerifierDispatcher(
+      createRuntimeLiveBlindVerifierRunner(this.runtimeService(), listVerifierBots),
+      () => mapAgentProviderToVerifierKind(findConfiguredVerifierBot(listVerifierBots())?.agent)
+    )
+    const botsAtInstall = this.store?.getBots?.() ?? []
+    for (const bot of botsAtInstall) {
+      void capabilityBundles
+        .migrateBotHomeCapabilitiesToSql({ botId: bot.id, botHome: botHomeFolder(bot) })
+        .catch((error: unknown) => {
+          console.warn('[bots] migrating bot capabilities to SQLite failed', bot.id, error)
+        })
+    }
     const botDeps = wire({
       store,
-      botsAtInstall: this.store?.getBots?.() ?? [],
+      botsAtInstall,
       bots: this.bots,
       rootOfSession: (sessionId) => createChatOrcaSessionIdResolver()(sessionId),
       chats: botChatJournal(),
@@ -101,12 +162,63 @@ export abstract class OrcaRuntimeWithBotSessionHost extends OrcaRuntimeWithBots 
       pairedBotRosters: this.pairedBotRosters.read,
       clientName: (installationId) => listeningClients(this, installationId)[0]?.name ?? null,
       scrubToolSecrets: (bot, agent) => this.scrubBotToolSecrets(bot, agent),
-      imessageBotId: () => this.imessageHost?.connectedBotId() ?? null
+      imessageBotId: () => this.imessageHost?.connectedBotId() ?? null,
+      capabilityBundles,
+      primaryBotId: () => store().getUI?.()?.primaryBotId ?? null,
+      situationBlockProvider: () => buildControlPlaneSituationBlock(orchestrationDb)
+    })
+    this.primaryContextWaterlineScheduler = new PrimaryContextWaterlineScheduler({
+      guard: this.primaryContextWaterlineGuard,
+      getDb: () => this.getOrchestrationDb(),
+      isPrimarySession: (sessionId) => {
+        const primaryId = store().getUI?.()?.primaryBotId
+        if (!primaryId) {
+          return false
+        }
+        const workspaceId =
+          getStructuredAgentSessionHost()?.deps.store.getRecord(sessionId)?.location.workspaceId
+        return Boolean(workspaceId && this.wiredBotLookup.byHome(workspaceId)?.id === primaryId)
+      },
+      resolveCanonicalSessionId: (sessionId) => createChatOrcaSessionIdResolver()(sessionId),
+      onRotated: (seedText, childSessionId) => {
+        botDeps.turnContext.seedAfterClear?.(childSessionId, seedText)
+        botDeps.turnContext.compacted?.(childSessionId)
+      }
     })
     return {
       owedItemAttachmentUploads: (stateDirectory: string, root: string) =>
         this.botItems.owedCommentAttachmentUploads(stateDirectory, root),
       ...botDeps,
+      turnContext: {
+        ...botDeps.turnContext,
+        turnReplied: (sessionId, turnId, readItems, placed) => {
+          this.primaryContextWaterlineScheduler?.recordTurnAssistantOutput(
+            sessionId,
+            turnId,
+            readItems
+          )
+          botDeps.turnContext.turnReplied?.(sessionId, turnId, readItems, placed)
+        },
+        turnEnded: (sessionId, turnId, readItems, writeNote, ended, recordKeys) => {
+          this.primaryContextWaterlineScheduler?.recordTurnAssistantOutput(
+            sessionId,
+            turnId,
+            readItems
+          )
+          botDeps.turnContext.turnEnded?.(
+            sessionId,
+            turnId,
+            readItems,
+            writeNote,
+            ended,
+            recordKeys
+          )
+        },
+        dispose: () => {
+          this.disposeHarnessRuntimeLifecycle()
+          botDeps.turnContext.dispose?.()
+        }
+      },
       resolveSessionEnv: async (record: AgentSessionRecord, launch?: SessionEnvLaunch) => {
         if (
           botDeps.isBotHome(record.location.workspaceId) ||
@@ -124,24 +236,56 @@ export abstract class OrcaRuntimeWithBotSessionHost extends OrcaRuntimeWithBots 
       assertQueuedMessageAllowed: (sessionId: string, messageId: string) =>
         this.assertStructuredQueuedMessageAllowed(sessionId, messageId),
       restartContinued: () => this.structuredAgentSessionLaunchContinuation.done,
-      onMessageAdmitted: (message: AdmittedMessage) => this.onChatMessageAdmitted(message),
+      onMessageAdmitted: (message: AdmittedMessage) => {
+        tryStampExternalOriginMessageTaint(
+          () => this.getOrchestrationDb(),
+          message,
+          this.wiredBotLookup.byHome(message.workspaceId)?.id ?? null
+        )
+        try {
+          const db = this.getOrchestrationDb()
+          const paused = db.db
+            .prepare(
+              `SELECT l.ask_id FROM cross_bot_watchdog_leases l
+               JOIN security_approval_requests a ON a.target_ref_id = l.ask_id
+               WHERE l.orca_session_id = ? AND l.state = 'paused_auth_challenge' AND a.status = 'approved'
+               ORDER BY a.decided_at DESC LIMIT 1`
+            )
+            .get(message.sessionId)
+          if (paused && typeof paused.ask_id === 'string' && !message.joinsRunningTurn) {
+            const binding = getLatestCallerTokenBindingForSession(message.sessionId)
+            resumeRuntimeAuthChallengeLease(db, {
+              askId: paused.ask_id,
+              newTurnId: message.clientMessageId,
+              newProcessIncarnation: binding?.processIncarnation ?? null
+            })
+          }
+        } catch {
+          // Non-fatal resume check when DB is uninitialized.
+        }
+        if (message.body.kind === 'message') {
+          const text = message.body.blocks
+            .map((block) => (block.type === 'text' ? block.text : ''))
+            .join('\n')
+          if (message.body.from) {
+            this.primaryContextWaterlineGuard.recordLateReplyWakeup(message.sessionId)
+            this.primaryContextWaterlineScheduler?.cancelTimer(message.sessionId)
+          } else if (text.trim()) {
+            this.primaryContextWaterlineGuard.recordHumanInput(message.sessionId, text)
+            this.primaryContextWaterlineScheduler?.scheduleIdleCheck(message.sessionId)
+          }
+        }
+        this.onChatMessageAdmitted(message)
+      },
       onPermissionPicked: (sessionId: string, callerKey: string) =>
         noteBotPermissionPicked(this.bots, sessionId, callerKey, (id) =>
-          loadedBotGroupMemberBotId(
-            // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: this abstract base is only ever instantiated as OrcaRuntimeService, its sole concrete subclass.
-            this as unknown as OrcaRuntimeService,
-            id
-          )
+          loadedBotGroupMemberBotId(this.runtimeService(), id)
         ),
       teammateListsChat: (sessionId: string, workspaceId: string) =>
         this.teammateListsChat(sessionId, workspaceId),
       // The read gate's group membership, so published command availability follows it.
       sessionMembershipCurrent: (sessionId: string) =>
-        botGroupSessionMembershipCurrent(
-          // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: this abstract base is only ever instantiated as OrcaRuntimeService, its sole concrete subclass.
-          this as unknown as OrcaRuntimeService,
-          sessionId
-        )
+        botGroupSessionMembershipCurrent(this.runtimeService(), sessionId)
     }
   }
 
@@ -151,9 +295,7 @@ export abstract class OrcaRuntimeWithBotSessionHost extends OrcaRuntimeWithBots 
 
   abstract isWorkspaceNotificationMuted(workspaceId: string): boolean
 
-  private readonly botGroupHomeIds = () =>
-    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: this abstract base is only ever instantiated as OrcaRuntimeService.
-    loadedBotGroupHomeFolderIds(this as unknown as OrcaRuntimeService)
+  private readonly botGroupHomeIds = () => loadedBotGroupHomeFolderIds(this.runtimeService())
 
   readBotWorkspacePlace(
     workspaceId: string,

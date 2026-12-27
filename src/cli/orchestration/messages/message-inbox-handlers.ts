@@ -95,6 +95,45 @@ export const ORCHESTRATION_INBOX_HANDLERS: Record<string, CommandHandler> = {
     )
   },
 
+  'orchestration handback': async (ctx) => {
+    const { flags, client, cwd, json } = ctx
+    const from = await resolveOrchestrationTerminalHandle(flags, cwd, client, 'from')
+    const reason = getRequiredStringFlag(flags, 'reason')
+    if (reason !== 'misrouted' && reason !== 'out_of_scope' && reason !== 'auth_challenge') {
+      throw new RuntimeClientError(
+        'invalid_argument',
+        '--reason must be misrouted, out_of_scope, or auth_challenge.'
+      )
+    }
+    const result = await callOrchestrationMutation<{
+      askId: string
+      reason: string
+      reassignmentCount: number | null
+      escalated: boolean
+      leasePaused: boolean
+      leaseEpoch: number | null
+      surfaceLockKey: string | null
+    }>(client, flags, 'orchestration.handback', {
+      id: getRequiredStringFlag(flags, 'id'),
+      reason,
+      note: getOptionalStringFlag(flags, 'note'),
+      run: getOptionalStringFlag(flags, 'run'),
+      from
+    })
+    printResult(result, json, (value) => {
+      const parts = [`Handed back ${value.askId} (${value.reason})`]
+      if (value.leasePaused) {
+        parts.push(
+          `lock paused${value.surfaceLockKey ? ` (${value.surfaceLockKey})` : ''}${value.leaseEpoch !== null ? ` epoch=${value.leaseEpoch}` : ''}`
+        )
+      }
+      if (value.escalated) {
+        parts.push(`escalated (reassignments=${value.reassignmentCount})`)
+      }
+      return parts.join(' — ')
+    })
+  },
+
   'orchestration inbox': async ({ flags, client, json }) => {
     const full = flags.has('full')
     const run = getPresentStringFlag(flags, 'run')

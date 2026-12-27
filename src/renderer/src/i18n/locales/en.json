@@ -3576,6 +3576,28 @@
     "openIn": {
       "labelRequired": "Enter a menu label to save this app.",
       "commandRequired": "Enter a terminal command to save this app."
+    },
+    "memoryDomains": {
+      "modeUpdated": "Dreamer mode switched to {{mode}}.",
+      "modeUpdateFailed": "Failed to update Dreamer mode.",
+      "dreamerCompleted": "Dreamer batch {{batchId}} finished.",
+      "dreamerSkipped": "Dreamer skipped: {{reason}}",
+      "dreamerFailed": "Failed to run Dreamer.",
+      "undoSuccess": "Restored {{scope}} memory snapshot.",
+      "undoFailed": "Could not undo memory snapshot.",
+      "title": "Three-Domain Memory & Offline Dreamer",
+      "modeObserve": "Observe",
+      "modeAuto": "Auto",
+      "runDreamerNow": "Run Dreamer Now",
+      "refresh": "Refresh memory domains",
+      "loading": "Loading memory domains…",
+      "empty": "No scope memory domains initialized yet.",
+      "sharedMetrics": "index.md {{lines}}/{{maxLines}} lines · inbox {{inbox}}",
+      "scopeMetrics": "SCOPE.md {{lines}}/{{maxLines}} lines · wiki {{pages}}/{{maxPages}} · inbox {{inbox}}",
+      "historyButton": "90d Undo ({{count}})",
+      "loadingHistory": "Loading 90-day history…",
+      "noHistory": "No Dreamer snapshots recorded yet.",
+      "undoAction": "Undo"
     }
   },
   "menu": {
@@ -25775,7 +25797,19 @@
         "viewOriginalPlan": "View details",
         "hideOriginalPlan": "Hide details",
         "readerClose": "Close reader",
-        "readerArchivedNotice": "Archived decision record (read-only)"
+        "readerArchivedNotice": "Archived decision record (read-only)",
+        "securityApprovalBadge": "Security approval",
+        "securityApprovalQuestion": "Approve this security-gated action?",
+        "securityApprove": "Approve",
+        "securityApproveDetail": "Verify payload digest and activate this security approval.",
+        "securityReject": "Reject",
+        "securityRejectDetail": "Deny this request without applying changes.",
+        "securityApprovalKind": {
+          "capability_bundle_apply": "Capability bundle update",
+          "m3_action_grant": "High-impact action grant",
+          "skill_script_promotion": "Skill & script promotion",
+          "standing_program_activate": "Standing program activation"
+        }
       },
       "decisionDock": {
         "singleLabel": "Decision needed: {{summary}}",
@@ -36249,6 +36283,24 @@
     "progressNote": {
       "earlierSuffix": "(earlier note)",
       "fromSuffix": "(note from {{clock}})"
+    },
+    "supervisor": {
+      "systemProposalBadge": "System proposal",
+      "hideReview": "Hide",
+      "reviewInline": "Review",
+      "ariaLabel": "Quiet supervisor status",
+      "needsYouCount": "Needs you: {{count}}",
+      "activeLoadCount": "Active leases: {{count}}",
+      "sharedWatermark": "Shared memory: {{lines}}/{{max}} lines",
+      "briefingsCount": "Briefings: {{count}}",
+      "openLibrary": "Deliverables ({{count}})",
+      "collapse": "Hide details",
+      "expand": "Details",
+      "jumpToChat": "Jump to chat",
+      "q2Title": "Active load & memory watermarks",
+      "scopeWatermarkValue": "SCOPE {{lines}}/{{maxLines}} · Wiki {{pages}}/{{maxPages}}",
+      "q3Title": "Coalesced briefings",
+      "noBriefings": "No coalesced briefings."
     }
   },
   "statusBar": {
@@ -36753,7 +36805,8 @@
     },
     "cli": {
       "notFoundOnPath": "Not found on PATH",
-      "versionNotChecked": "Not checked yet"
+      "versionNotChecked": "Not checked yet",
+      "externalContentTag": "External"
     },
     "source": {
       "botMounted": "Mounted",
@@ -36803,6 +36856,48 @@
       "summarySaveFailed": "Failed to save short summary",
       "summaryClearFailed": "Failed to clear short summary"
     },
-    "tab": "Capabilities"
+    "tab": "Capabilities",
+    "bundle4d": {
+      "none": "None",
+      "routingCardTitle": "1. Routing Card",
+      "accepts": "Accepts",
+      "excludes": "Excludes",
+      "toolkitTitle": "2. Toolkit & CLI Mode",
+      "mountsAndLocksTitle": "3. Mounts & Exclusive Locks",
+      "readOnlyPaths": "Read-only paths",
+      "writablePaths": "Writable paths",
+      "worktreeRepos": "Worktree repos",
+      "exclusiveResources": "Exclusive resources",
+      "browserProfiles": "Orca browser profiles",
+      "policyAndProbesTitle": "4. Mandate & Verification Probes",
+      "approvedToast": "Capability bundle approved and activated.",
+      "rejectedToast": "Capability bundle proposal rejected.",
+      "decisionFailed": "Failed to decide capability proposal.",
+      "sectionTitle": "4D Capability Bundle",
+      "pendingApprovalTitle": "Pending Owner Approval",
+      "pendingApprovalDescription": "Review the proposed 4D capability bundle below and approve or reject directly on desktop.",
+      "approveProposal": "Approve Proposal",
+      "rejectProposal": "Reject",
+      "externalTaintNotice": "{{count}} authorized CLI tool(s) touch external content (sessions auto-stamped external trust)."
+    }
+  },
+  "artifacts": {
+    "casLibrary": {
+      "previewLoadFailed": "Could not load deliverable preview.",
+      "collapsedDraftsBadge": "{{count}} earlier drafts",
+      "collapsedDraftsHeading": "Collapsed intermediate drafts",
+      "formattedView": "Formatted",
+      "sourceView": "Source",
+      "searchPlaceholder": "Filter verified deliverables by name or SHA-256…",
+      "searchAria": "Filter verified deliverables",
+      "refresh": "Refresh",
+      "summaryLine": "Showing {{shown}} deduplicated deliverables ({{hashes}} unique SHA-256 hashes stored independently of ephemeral chats).",
+      "loading": "Loading verified deliverables…",
+      "emptyTitle": "No verified deliverables yet",
+      "emptyDescription": "Deliverables that pass Step 1 verification are persisted here by SHA-256 and remain available even after ephemeral cron sessions close.",
+      "viewSwitchAria": "Library views",
+      "tabDeliverables": "Deliverables",
+      "tabPublished": "Published"
+    }
   }
 }

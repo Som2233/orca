@@ -1,6 +1,7 @@
 /** Share delivery, success sound and blocked-permission fallback across surfaces; callers own message content. Main applies banner preferences after mobile fanout, so callers cannot promise a banner. */
 import { playDesktopNotificationSound } from '@/lib/notifications/desktop-notification-sound'
 import { showBlockedNotificationFallbackToast } from '@/lib/notifications/blocked-notification-fallback'
+import { isGlobalComposingActiveNow } from '@/hooks/useGlobalUserComposing'
 import type {
   NotificationDispatchRequest,
   NotificationDispatchResult
@@ -16,6 +17,10 @@ export function deliverAgentAttentionNotification(
   sound: AgentAttentionNotificationSound,
   onResult?: (result: NotificationDispatchResult | null) => void
 ): void {
+  if (request.source !== 'test' && isGlobalComposingActiveNow()) {
+    onResult?.({ delivered: false, reason: 'suppressed-focus' })
+    return
+  }
   void window.api.notifications
     .dispatch(request)
     .then((result) => {

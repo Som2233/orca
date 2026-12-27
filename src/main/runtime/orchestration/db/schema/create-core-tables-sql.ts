@@ -175,6 +175,8 @@ CREATE INDEX IF NOT EXISTS idx_worker_dispatches_recoverable
   ON worker_dispatches(dispatch_id)
   WHERE state IN ('starting', 'ready', 'start_unknown', 'stopping', 'stop_unknown');
 
+-- resume_session: JSON WorkerResumeSession a closed worker reopens in.
+-- process_boot_id: JSON boot id bound to process_incarnation when local; null otherwise.
 CREATE TABLE IF NOT EXISTS worker_terminal_resources (
   id                       TEXT PRIMARY KEY,
   origin_dispatch_id       TEXT NOT NULL,
@@ -205,9 +207,7 @@ CREATE TABLE IF NOT EXISTS worker_terminal_resources (
   auto_release_dispatch_id TEXT,
   created_at               TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at               TEXT NOT NULL DEFAULT (datetime('now')),
-  -- JSON: the agent conversation a closed worker reopens in (WorkerResumeSession).
   resume_session           TEXT,
-  -- JSON: boot id bound to process_incarnation when local; null when remote, non-minted, or unknown.
   process_boot_id          TEXT
 );
 

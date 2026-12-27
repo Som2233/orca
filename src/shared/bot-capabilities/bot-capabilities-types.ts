@@ -16,6 +16,8 @@ export type CliRegistryEntry = {
   description: string
   versionArgs?: string[]
   docsUrl?: string
+  /** Marks external scraping/browser CLIs whose output taints the calling session as external. */
+  touchesExternalContent?: boolean
 }
 
 export type CliRegistryFile = {
@@ -73,6 +75,7 @@ export type BotCapabilityCliEntry = {
   label: string
   description: string
   docsUrl?: string
+  touchesExternalContent?: boolean
   versionArgs: string[]
   source: 'bot-mounted'
   present: boolean
@@ -118,4 +121,101 @@ export type BotCapabilitiesCliProbeResult = {
 export type BotCapabilitiesVaultListResult = {
   vaultDir: string
   skills: VaultSkillEntry[]
+}
+
+export const CLI_EXECUTION_MODES = ['none', 'allowlist_hooked', 'isolated_workspace_shell'] as const
+
+export type CliExecutionMode = (typeof CLI_EXECUTION_MODES)[number]
+
+export const COMPOSABLE_PROBE_KINDS = [
+  'no_secret_leak',
+  'artifact_non_empty_clean',
+  'json_schema',
+  'stateful_ops_receipt',
+  'git_worktree_clean_and_test',
+  'vault_skill_check_script'
+] as const
+
+export type ComposableProbeKind = (typeof COMPOSABLE_PROBE_KINDS)[number]
+
+export const BOT_CAPABILITY_SLA_TIERS = [
+  'light',
+  'routine_ops',
+  'deep_work',
+  'heavy_batch'
+] as const
+
+export type BotCapabilitySlaTier = (typeof BOT_CAPABILITY_SLA_TIERS)[number]
+
+export const BOT_CAPABILITY_MANDATE_TIERS = [
+  'M1_READ_AND_REPORT',
+  'M2_REVERSIBLE_ROUTINE',
+  'M3_HIGH_IMPACT_GATED'
+] as const
+
+export type BotCapabilityMandateTier = (typeof BOT_CAPABILITY_MANDATE_TIERS)[number]
+
+export const BOT_CAPABILITY_APPROVAL_STATUSES = [
+  'pending_owner_approval',
+  'active',
+  'rejected'
+] as const
+
+export type BotCapabilityApprovalStatus = (typeof BOT_CAPABILITY_APPROVAL_STATUSES)[number]
+
+export type BotCapabilityBundle = {
+  schemaVersion: 3
+  botId: string
+  routingCard: {
+    summary: string
+    accepts: string[]
+    excludes: string[]
+    slaTier: BotCapabilitySlaTier
+    slaOverrideMs?: number
+  }
+  toolkit: {
+    cliMode: CliExecutionMode
+    authorizedCliCommands: string[]
+    relayMcpServers: string[]
+    vaultSkillIds: string[]
+  }
+  mountsAndLocks: {
+    readOnlyPaths: string[]
+    writablePaths: string[]
+    worktreeRepos: string[]
+    exclusiveResources: string[]
+    orcaBrowserProfiles?: string[]
+    secretGrants: string[]
+  }
+  policyAndProbes: {
+    maxMandateTier: BotCapabilityMandateTier
+    m1AllowedRpcMethods: string[]
+    m2AllowedRpcMethods: string[]
+    m3RequiresTwoPhaseGrant: true
+    verificationProbes: ComposableProbeKind[]
+  }
+}
+
+export type BotCapabilityBundleRecord = {
+  botId: string
+  activeBundle: BotCapabilityBundle | null
+  draftBundle: BotCapabilityBundle | null
+  approvalStatus: BotCapabilityApprovalStatus
+  approvedByPrincipal: string | null
+  approvedAt: string | null
+  enabled: boolean
+  updatedAt: string
+}
+
+export type BotCapabilitiesBundleShowResult = {
+  botId: string
+  record: BotCapabilityBundleRecord | null
+}
+
+export type BotCapabilitiesBundleProposeResult = {
+  botId: string
+  approvalId: string
+  payloadDigest: string
+  approvalStatus: 'pending_owner_approval'
+  expiresAt: number
 }

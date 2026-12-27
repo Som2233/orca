@@ -21,16 +21,19 @@ describe('v56 worker terminal boot ids', () => {
       const path = join(directory, 'orchestration.db')
       new OrchestrationDb(path).close()
       const raw = new Database(path)
-      raw.exec(`INSERT INTO worker_terminal_resources
+      try {
+        raw.exec(`INSERT INTO worker_terminal_resources
         (id, origin_dispatch_id, owner_dispatch_id, terminal_handle, process_incarnation)
         VALUES ('wtr_old', 'ctx_old', 'ctx_old', 'term_old', 'pty-1:11111111-1111-4111-8111-111111111111')`)
-      raw.exec('ALTER TABLE worker_terminal_resources DROP COLUMN process_boot_id')
-      raw.pragma(`user_version = ${stamp}`)
-      raw.close()
+        raw.exec('ALTER TABLE worker_terminal_resources DROP COLUMN process_boot_id')
+        raw.pragma(`user_version = ${stamp}`)
+      } finally {
+        raw.close()
+      }
 
       const db = new OrchestrationDb(path)
       try {
-        expect(db.db.pragma('user_version', { simple: true })).toBe(58)
+        expect(db.db.pragma('user_version', { simple: true })).toBe(59)
         expect(
           db.db
             .prepare(

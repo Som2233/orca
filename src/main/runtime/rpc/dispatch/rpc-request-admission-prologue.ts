@@ -40,7 +40,9 @@ import {
   teammateAgentRefusal
 } from '../../../bots/team-share/teammate-call-admission'
 import { rpcCallContext } from '../rpc-call-context'
+import { resolveRpcCallerIdentity } from '../callers/rpc-caller-identity'
 import { teammateHomeFirst } from '../../../bots/team-share/teammate-home-first'
+import { enforceRpcDispatcherMandateGateway } from './mandate-gateway-guard'
 
 const HOST_WINDOW_REFUSAL =
   "A teammate's pages and navigation stay on their own computer, never on the host's window."
@@ -113,6 +115,15 @@ export function admitRpcRequest<M extends RpcMethod | RpcStreamingMethod>(
           `Method ${request.method} requires a streaming transport`
         )
       )
+    }
+    try {
+      enforceRpcDispatcherMandateGateway(runtime, request.method, parsedParams.value, {
+        request,
+        caller,
+        transportCaller: resolveRpcCallerIdentity(options)
+      })
+    } catch (error) {
+      return reject(mapDispatcherError(request, meta, error))
     }
     const admitted = { method, request, caller, params: parsedParams.value }
     if (callerScope.kind !== 'bot-share') {

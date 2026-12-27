@@ -3,6 +3,7 @@ import type {
   AgentAttentionSurface,
   AgentAttentionUnreadReason
 } from './agent-attention-contract'
+import { isGlobalComposingActiveNow } from '@/hooks/useGlobalUserComposing'
 
 export type AgentAttentionRequest = {
   subject: AgentAttentionSubject
@@ -31,6 +32,8 @@ export type AgentAttentionDeliveryRequest = {
   subjectKey: string | null
   /** Carried so the delivery owner can apply its own suppress-while-focused policy. */
   workspaceIsActive: boolean
+  /** True when global user composing protection defers intrusive popup/modal delivery (SRC-25). */
+  suppressPopupWhileComposing?: boolean
 }
 
 export type AgentAttentionDecision =
@@ -95,10 +98,13 @@ export function resolveAgentAttention(
     groupId = admission.groupId
   }
 
+  const suppressPopupWhileComposing =
+    surface.isUserComposing !== undefined ? surface.isUserComposing() : isGlobalComposingActiveNow()
   const delivery: AgentAttentionDeliveryRequest = {
     workspaceId,
     subjectKey,
-    workspaceIsActive: surface.isWorkspaceActive(workspaceId)
+    workspaceIsActive: surface.isWorkspaceActive(workspaceId),
+    ...(suppressPopupWhileComposing ? { suppressPopupWhileComposing: true } : {})
   }
   if (!request.settlesTurn) {
     return { admitted: true, unread: null, delivery }

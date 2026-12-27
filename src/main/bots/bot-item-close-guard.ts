@@ -12,6 +12,8 @@ import {
   hasBotItemOpenWork,
   type BotItemOpenWork
 } from '../../shared/bots/bot-item-open-work'
+import type { OrchestrationDb } from '../runtime/orchestration/db/orchestration-db'
+import { inspectLinkedOrchestrationCloseBlockers } from './bot-item-close-guard-orchestration'
 import { ghExecFileAsync } from '../git/command-runner/hosted-cli/gh-exec-file'
 import type { HostPRCacheStore } from '../github/pull-requests/refresh/host-pr-cache-recording'
 import { noteMainRecordedPREntry } from '../github/pull-requests/refresh/main-recorded-pr-entries'
@@ -137,10 +139,32 @@ export async function inspectBotItemCloseGuard(
   viewLinks: readonly BotItemLinkView[],
   refreshPr: LivePrRefresher,
   now: () => number = Date.now,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  orchestrationDb?: OrchestrationDb | null,
+  itemUid?: string | null
 ): Promise<{ freshLinks: BotItemLinkView[]; openWork: BotItemOpenWork }> {
+  const mergeOrchestration = (base: BotItemOpenWork): BotItemOpenWork => {
+    if (!orchestrationDb) {
+      return base
+    }
+    const dispatchIds = viewLinks
+      .filter(
+        (link): link is Extract<BotItemLinkView, { kind: 'dispatch' }> => link.kind === 'dispatch'
+      )
+      .map((link) => link.latest ?? link.ref)
+    const { pendingAsks, incompleteVerifications } = inspectLinkedOrchestrationCloseBlockers(
+      orchestrationDb,
+      dispatchIds,
+      itemUid
+    )
+    return {
+      ...base,
+      ...(pendingAsks.length > 0 ? { pendingAsks } : {}),
+      ...(incompleteVerifications.length > 0 ? { incompleteVerifications } : {})
+    }
+  }
   if (signal?.aborted) {
-    return { freshLinks: [...viewLinks], openWork: botItemOpenWork(viewLinks) }
+    return { freshLinks: [...viewLinks], openWork: mergeOrchestration(botItemOpenWork(viewLinks)) }
   }
   const seen = new Set<string>()
   const candidates: string[] = []
@@ -185,8 +209,10 @@ export async function inspectBotItemCloseGuard(
         }
     return { ...link, pr }
   })
-  return { freshLinks, openWork: botItemOpenWork(freshLinks) }
+  return { freshLinks, openWork: mergeOrchestration(botItemOpenWork(freshLinks)) }
 }
+
+export { inspectLinkedOrchestrationCloseBlockers } from './bot-item-close-guard-orchestration'
 
 export function assertBotItemCloseAllowed(
   item: Pick<BotItemRecord, 'number'>,
@@ -204,6 +230,13 @@ export function assertBotItemCloseAllowed(
     ),
     ...openWork.automations.map(
       (a) => `- Active wait: automation:${a.ref}${a.name ? ` (${a.name})` : ''}`
+    ),
+    ...(openWork.pendingAsks ?? []).map(
+      (ask) => `- Pending ask: ${ask.askId} (${ask.targetBot} · ${ask.state})`
+    ),
+    ...(openWork.incompleteVerifications ?? []).map(
+      (v) =>
+        `- Incomplete verification: task:${v.taskId} (${v.mandateTier} · ${v.verificationStatus})`
     )
   ]
   const guidance =

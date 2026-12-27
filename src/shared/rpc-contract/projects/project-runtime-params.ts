@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { StandingProgramManifestSchema } from '../../programs/standing-program-types'
 import { MAX_CATALOG_ICONS_PER_READ } from '../../repository/appearance/deferred-catalog-icons'
 import { lazyZodSchema } from '../../schema/lazy-zod-schema'
 import { OptionalPlainString, OptionalString, requiredString } from '../rpc-param-primitives'
@@ -273,4 +274,13 @@ export const ProjectList = lazyZodSchema(() =>
 
 export const ProjectReadInlineIcons = lazyZodSchema(() =>
   z.object({ ids: z.array(z.string().min(1).max(64)).min(1).max(MAX_CATALOG_ICONS_PER_READ) })
+)
+
+export const ProgramProposeParams = lazyZodSchema(() =>
+  z.strictObject({
+    manifest: StandingProgramManifestSchema,
+    callerSessionId: OptionalString,
+    originSessionId: OptionalString,
+    originMessageId: OptionalString
+  })
 )

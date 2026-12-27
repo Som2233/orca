@@ -107,3 +107,21 @@ export function botMessageTypist(
     ? botShareAskerOf(bot, accountId)
     : null
 }
+
+/** Classifies whether a bot chat message originates from a verified owner vs background mail/automation (SRC-20). */
+export function isVerifiedOwnerPrimaryDelivery(input: {
+  from?: unknown
+  origin?: string
+  memorySource?: string
+  typedBy?: AgentJournalTypedBy
+}): boolean {
+  if (input.from || input.origin || input.memorySource) {
+    return false
+  }
+  if (!input.typedBy) {
+    return true
+  }
+  return (
+    input.typedBy.by === 'host' || (input.typedBy.by === 'device' && input.typedBy.own === true)
+  )
+}

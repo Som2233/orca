@@ -319,12 +319,10 @@ async function runSshPrecheck(
 export async function runAutomationPrecheck(args: {
   precheck: AutomationPrecheck
   target: AutomationPrecheckExecutionTarget
-  /** Extra process env for local prechecks (e.g. bot chat identity for `orca slack`). */
   env?: Readonly<Record<string, string>>
   signal?: AbortSignal
 }): Promise<AutomationPrecheckResult> {
-  if (args.target.type === 'ssh') {
-    return await runSshPrecheck(args.precheck, args.target, args.signal)
-  }
-  return await runLocalPrecheck(args.precheck, args.target, args.env)
+  return args.target.type === 'ssh'
+    ? runSshPrecheck(args.precheck, args.target, args.signal)
+    : runLocalPrecheck(args.precheck, args.target, args.env)
 }

@@ -18,6 +18,7 @@ import { header, readBody, RelayRefusal } from './bot-tool-relay-requests'
 import * as answers from './bot-tool-relay-sign-in-answer'
 import { streamRelayUpstreamResponse } from './bot-tool-relay-tools-list-response'
 import * as upstreamClient from './bot-tool-relay-upstream'
+import { dispatchRelayHarnessMcp, writeRelayFailure } from './bot-tool-relay-harness-mcp'
 
 /** Why a call was aborted: the agent hung up, or the tool, its sign-in or the bot went. */
 const AGENT_LEFT = Symbol('agent left')
@@ -33,7 +34,13 @@ type Forwarded = {
 const credentialKey = (folder: string, credentialId: string) => `${folder}\0${credentialId}`
 const SESSION_ENDED = 'This tool’s session ended. Start a new one.'
 
-export { MCP_HOST_LIST_RELAY_OWNER, relayToolUrl, type RelayFolders } from './bot-tool-relay-grants'
+export {
+  MCP_HOST_LIST_RELAY_OWNER,
+  relayHarnessMcpUrl,
+  relayToolUrl,
+  type RelayFolders
+} from './bot-tool-relay-grants'
+export { setRelayHarnessMcpEndpoint } from './bot-tool-relay-harness-mcp'
 
 export class BotToolRelay {
   private server: Server | null = null
@@ -67,7 +74,6 @@ export class BotToolRelay {
   grant(
     owner: string,
     folders: grants.RelayFolders,
-    /** A chat's launch, whose agent may outlive this app: it gets a daemon-held front when it can. */
     options: { keepFor?: ToolRelayKeep; hostRevocationGeneration?: number } = {}
   ): Promise<RelayGrantAnswer> {
     const origin = async () => `http://127.0.0.1:${await this.listen()}`
@@ -184,6 +190,9 @@ export class BotToolRelay {
       if (!grant) {
         throw new RelayRefusal(401, 'This tool needs the bot’s Orca token.')
       }
+      if (match.harnessMcp) {
+        return await dispatchRelayHarnessMcp(this, req, res, grant)
+      }
       const folder =
         match.scope === 'host' && this.kept.isHostRevoked(grant.owner)
           ? undefined
@@ -229,37 +238,16 @@ export class BotToolRelay {
       const opts = { folder, serverId, req, res, body, signal, normalizeForAntigravity }
       await processes.handle(opts)
     } catch (error) {
-      this.fail(res, call?.abort.signal, error, label)
+      writeRelayFailure(res, call?.abort.signal, error, label, {
+        agentLeft: AGENT_LEFT,
+        credentialEnded: CREDENTIAL_ENDED,
+        sessionEnded: SESSION_ENDED
+      })
     } finally {
       if (call) {
         this.admission.release(call)
       }
     }
-  }
-
-  private fail(
-    res: ServerResponse,
-    signal: AbortSignal | undefined,
-    error: unknown,
-    label: string
-  ) {
-    const reason: unknown = signal?.aborted ? signal.reason : null
-    if (reason === AGENT_LEFT || res.headersSent) {
-      // A stream that started is cut, never replayed: the call may already have run.
-      res.destroy()
-      return
-    }
-    const refusal =
-      reason === CREDENTIAL_ENDED
-        ? new RelayRefusal(404, SESSION_ENDED)
-        : error instanceof RelayRefusal
-          ? error
-          : new RelayRefusal(502, 'Orca couldn’t reach this tool’s server.')
-    if (refusal.status >= 500 && label) {
-      console.warn(`[bot-tool-relay] ${label} failed: ${refusal.message}`)
-    }
-    res.writeHead(refusal.status, { 'content-type': 'application/json' })
-    res.end(JSON.stringify({ error: refusal.message }))
   }
 
   private async forward(

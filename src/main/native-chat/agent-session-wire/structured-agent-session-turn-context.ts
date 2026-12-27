@@ -68,6 +68,8 @@ export type StructuredAgentSessionTurnContext = {
   /** The provider compacted this conversation; earlier turn updates may have been summarized away.
    *  `held`: the receipts it had, for a chat this host has not started an agent for yet. */
   compacted?: (sessionId: string, held?: AgentSessionBotContextKeys) => void
+  /** Queues a `/clear` rotation seed (`[frozen prefix + situation block + last-5-human-turn excerpt]`) for the child's first turn (SRC-21). */
+  seedAfterClear?: (sessionId: string, seedText: string) => void
   /** Monotonic per-session compaction counter; lets an in-flight turn drop stale keys in `taken`. */
   compactionGeneration?: (sessionId: string) => number
   /** What this person's message alone needs said, such as who the bots it names are; rides with

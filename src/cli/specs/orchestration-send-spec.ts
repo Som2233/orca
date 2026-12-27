@@ -41,3 +41,22 @@ export const ORCHESTRATION_SEND_COMMAND_SPEC: CommandSpec = {
     "--on-client <computer> mails a bot on a computer paired to this Orca (--to bot:<id>), as `orca bot list` or its mention in your chat names it; its reply comes back to your own check. Until that computer's owner turns on always-allow (Settings → Bots → Messages from other computers there), each send asks the owner. The send fails at once if Orca cannot identify that computer."
   ]
 }
+
+export const ORCHESTRATION_HANDBACK_SPEC: CommandSpec = {
+  path: ['orchestration', 'handback'],
+  summary: 'Hand back a misrouted, out-of-scope, or auth-challenged task to the coordinator',
+  rootHelp: { section: 'Orchestration', order: -1 },
+  usage:
+    'orca orchestration handback --id <ask_id> --reason <misrouted|out_of_scope|auth_challenge> [--note <text>] [--run <run_id>] [--from <handle>] [--retry-request <id>] [--json]',
+  allowedFlags: [...GLOBAL_FLAGS, 'id', 'reason', 'note', 'run', 'from', 'retry-request'],
+  identityFlagRoles: { from: 'caller' },
+  notes: [
+    'Use --reason misrouted or out_of_scope for fast-reject handback before making external changes; increments task reassignment_count and escalates at >= 2.',
+    'Use --reason auth_challenge on 2FA, CAPTCHA, login expiry, or 401/403/429 rate limits to freeze the exclusive surface lock (`paused_auth_challenge`) without retrying.'
+  ]
+}
+
+export const ORCHESTRATION_SEND_AND_HANDBACK_SPECS: CommandSpec[] = [
+  ORCHESTRATION_SEND_COMMAND_SPEC,
+  ORCHESTRATION_HANDBACK_SPEC
+]

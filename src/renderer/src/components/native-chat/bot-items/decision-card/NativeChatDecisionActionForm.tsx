@@ -8,12 +8,17 @@ import { ImeTextarea } from '@/lib/text-input/ime/ime-text-field'
 import { isImeOwnedKeyboardEvent } from '@/lib/text-input/ime/ime-composition-keyboard-event'
 import { commentOnBotItem } from '@/components/bots/items/use-bot-items'
 import { botErrorMessage } from '@/components/bots/bot-presentation'
+import { errorMessage } from '../../../../../../shared/errors/error-message'
 import { createNonSecureContextUuid } from '../../../../../../shared/identifiers/non-secure-context-uuid'
 import {
   botItemQuestionLine,
   type BotItemDecision
 } from '../../../../../../shared/bots/bot-item-ask'
 import { refreshLiveItem } from '../bot-item-live-cache'
+import {
+  resolveSecurityApprovalChoice,
+  type SecurityApprovalSubmission
+} from './security-approval-client'
 import {
   buildDecisionSubmissionPayload,
   stepAnswerPreview,
@@ -36,7 +41,7 @@ function isConflictError(error: unknown): boolean {
       return true
     }
   }
-  const message = error instanceof Error ? error.message : String(error ?? '')
+  const message = errorMessage(error)
   return /item_changed|question_closed/i.test(message)
 }
 
@@ -48,7 +53,9 @@ export function NativeChatDecisionActionForm({
   draftKey,
   keyboardShortcutActive,
   cardFocused = false,
-  onSubmitted
+  onSubmitted,
+  onSubmitSecurityApproval,
+  securityApproveLabel
 }: {
   bot: BotRef | null
   itemUid: string
@@ -60,6 +67,9 @@ export function NativeChatDecisionActionForm({
   /** True while keyboard focus lives inside this card/dialog; takes priority over another hovered card. */
   cardFocused?: boolean
   onSubmitted?: () => void
+  /** Scheme A security-approval submit path calling `harness.approvals.decide` directly (never `commentOnBotItem`). */
+  onSubmitSecurityApproval?: (submission: SecurityApprovalSubmission) => Promise<void>
+  securityApproveLabel?: string
 }): React.JSX.Element {
   const t = useTranslate()
   const {
@@ -127,31 +137,42 @@ export function NativeChatDecisionActionForm({
   ])
 
   const submit = useCallback(async () => {
-    if (!bot || draft.submitting || !payload.canSubmit) {
+    if ((!bot && !onSubmitSecurityApproval) || draft.submitting || !payload.canSubmit) {
       return
     }
     setSubmitting(true)
     try {
-      const requestId = createNonSecureContextUuid()
-      await commentOnBotItem(
-        bot,
-        itemUid,
-        payload.text,
-        [],
-        requestId,
-        questionId ?? undefined,
-        false,
-        [],
-        payload.skipped
-      )
+      if (onSubmitSecurityApproval) {
+        const approveLabel = securityApproveLabel ?? decisions[0]?.replies[0]?.label ?? 'Approve'
+        const decision = resolveSecurityApprovalChoice(draft.selections[0]?.[0], approveLabel)
+        await onSubmitSecurityApproval({
+          decision,
+          note: draft.customTexts[0]?.trim() || undefined
+        })
+      } else if (bot) {
+        const requestId = createNonSecureContextUuid()
+        await commentOnBotItem(
+          bot,
+          itemUid,
+          payload.text,
+          [],
+          requestId,
+          questionId ?? undefined,
+          false,
+          [],
+          payload.skipped
+        )
+        refreshLiveItem(bot, itemUid)
+      }
       clear()
-      refreshLiveItem(bot, itemUid)
       onSubmitted?.()
     } catch (error) {
       setSubmitting(false)
-      if (isConflictError(error)) {
+      if (!onSubmitSecurityApproval && isConflictError(error)) {
         setConflictNotice(true)
-        refreshLiveItem(bot, itemUid)
+        if (bot) {
+          refreshLiveItem(bot, itemUid)
+        }
       } else {
         setError(botErrorMessage(error))
       }
@@ -159,13 +180,18 @@ export function NativeChatDecisionActionForm({
   }, [
     bot,
     clear,
+    decisions,
+    draft.customTexts,
+    draft.selections,
     draft.submitting,
     itemUid,
+    onSubmitSecurityApproval,
     onSubmitted,
     payload.canSubmit,
     payload.skipped,
     payload.text,
     questionId,
+    securityApproveLabel,
     setConflictNotice,
     setError,
     setSubmitting
@@ -351,7 +377,7 @@ export function NativeChatDecisionActionForm({
           <Button
             type="button"
             size="sm"
-            disabled={!bot || draft.submitting || !canConfirm}
+            disabled={(!bot && !onSubmitSecurityApproval) || draft.submitting || !canConfirm}
             onClick={() => void submit()}
           >
             {draft.submitting ? (

@@ -86,6 +86,11 @@ export const HANDLER_GROUPS: readonly HandlerGroup[] = [
     load: async () => (await import('../projects/project.js')).PROJECT_HANDLERS
   },
   {
+    name: 'program',
+    keys: ['program propose'],
+    load: async () => (await import('../projects/program-propose-cli.js')).PROGRAM_HANDLERS
+  },
+  {
     name: 'repo',
     keys: [
       'repo list',
@@ -132,6 +137,7 @@ export const HANDLER_GROUPS: readonly HandlerGroup[] = [
       'orchestration run-list',
       'orchestration run-show',
       'orchestration send',
+      'orchestration handback',
       'orchestration check',
       'orchestration reply',
       'orchestration inbox',
@@ -267,6 +273,11 @@ export const HANDLER_GROUPS: readonly HandlerGroup[] = [
     name: 'search',
     keys: ['search'],
     load: async () => (await import('../session-search/search.js')).SEARCH_HANDLERS
+  },
+  {
+    name: 'memory',
+    keys: ['memory show', 'memory search', 'memory note', 'memory status'],
+    load: async () => (await import('../memory/memory-cli.js')).MEMORY_HANDLERS
   },
   {
     name: 'ports',

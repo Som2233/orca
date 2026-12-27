@@ -34,6 +34,8 @@ export async function deliverFederatedWorkerBrief(args: {
     // Enforce the execution host's nesting cap using its own setting.
     canDispatchSubWorkers: (params.depth ?? 1) < runtime.getNestedWorkerMaxDepth(),
     subWorkersInOwnRun: true,
+    ...(params.scopeMemoryBlock ? { scopeMemoryBlock: params.scopeMemoryBlock } : {}),
+    ...(params.cliMode ? { cliMode: params.cliMode } : {}),
     ...(await resolveDeliveryDispatchCliTarget(runtime, terminalHandle, {
       recheckLiveForeground: Boolean(params.terminal),
       fallbackAgent: params.terminal ? null : agent

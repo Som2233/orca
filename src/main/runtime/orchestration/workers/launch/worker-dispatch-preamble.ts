@@ -7,7 +7,11 @@ import {
 import type { RuntimeAgentPromptWriteOptions } from '../../../terminal/input/agent-prompt-write-options'
 import { ORCA_DISPATCH_PROMPT_LEAD_LINE } from '../../../../../shared/orchestration/workers/orca-dispatch-status-prompt'
 import { ORCA_SESSION_ADDRESS_PREFIX } from '../../../../../shared/agent-session/identity/orca-session-address-prefix'
-import { windowsSandboxCliEscalationRule } from '../../../../../shared/cli/windows-sandbox-cli-escalation'
+import type { CliExecutionMode } from '../../../../../shared/bot-capabilities/bot-capabilities-types'
+import {
+  orcaHarnessMcpNoShellGuidance,
+  windowsSandboxCliEscalationRule
+} from '../../../../../shared/cli/windows-sandbox-cli-escalation'
 
 export type PreambleParams = {
   configured?: WorkerSelection
@@ -41,6 +45,10 @@ export type PreambleParams = {
   subWorkersInOwnRun?: boolean
   // Mail already in the Dispatch's mailbox, which no wake will announce.
   unreadMail?: boolean
+  // Frozen, role-trimmed three-domain memory block carried in-band for local and remote workers (SRC-30).
+  scopeMemoryBlock?: string | null
+  // Active capability bundle CLI execution mode; suppresses Windows shell escalation only when 'none'.
+  cliMode?: CliExecutionMode
 }
 
 /** A session address names a chat worker; any other handle is a terminal. */
@@ -72,8 +80,12 @@ function dispatchIdentityLines(params: PreambleParams): string {
 function windowsSandboxLine(
   cli: string,
   runsOnNativeWindows: boolean | undefined,
-  runsInAntigravity: boolean | undefined
+  runsInAntigravity: boolean | undefined,
+  cliMode: CliExecutionMode | undefined
 ): string {
+  if (cliMode === 'none') {
+    return `${orcaHarnessMcpNoShellGuidance()}\n`
+  }
   // Antigravity gets its own closed-list BypassSandbox instruction below; avoid a second blanket escalation rule.
   return runsOnNativeWindows && !runsInAntigravity
     ? `${windowsSandboxCliEscalationRule(cli, 'worker_done')}\n`
@@ -145,7 +157,7 @@ below: ask, report a blocker, and finish with one worker_done; it needs no progr
 the task asks. An unthreaded status to your own coordinator is recorded passively and does not wake it when sent without --item.
 Use task-update --note for progress. ${AGENT_MAIL_ANSWER_RULE}
 Unless the task asks you to keep waiting, if your work is waiting on CI or a review, send worker_done now and say what is still pending; task waiting instructions override this rule.
-${windowsSandboxLine(cli, params.runsOnNativeWindows, params.runsInAntigravity)}Do only this task, yourself unless the task or your agent's own settings or instructions call for subagents. Start no Orca helper workers unless the task asks.
+${windowsSandboxLine(cli, params.runsOnNativeWindows, params.runsInAntigravity, params.cliMode)}Do only this task, yourself unless the task or your agent's own settings or instructions call for subagents.${params.canDispatchSubWorkers === false ? '' : ' Start no Orca helper workers unless the task asks.'}
 Terminals you open with \`${cli} terminal create\` or \`split\` close with this worker; add --keep-open to one the user keeps.
 
 === CLI COMMANDS ===
@@ -183,7 +195,10 @@ ${postDoneInstructions}`
       : buildSubDispatchSection(cli, params.workerHandle)
     : ''
 
-  return `${header}${drift}${subDispatch}
+  const trimmedMemory = params.scopeMemoryBlock?.trim()
+  const scopeMemory = trimmedMemory ? `\n\n=== SCOPE MEMORY ===\n${trimmedMemory}` : ''
+
+  return `${header}${drift}${subDispatch}${scopeMemory}
 
 === TASK ===
 ${params.taskSpec}`

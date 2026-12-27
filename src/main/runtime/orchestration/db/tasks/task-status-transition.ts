@@ -1,16 +1,13 @@
 import { OrchestrationError } from '../../orchestration-error'
 import type { TaskRow, TaskStatus } from '../orchestration-records'
+import type { TaskVerificationStatus } from '../task-row-record'
+import { runLifecycleWriteTransaction } from '../lifecycle-write-transaction-runner'
 import { settleActiveDispatchesForTask } from '../dispatch-context/dispatch-completion'
 import { explicitTaskResult } from '../dispatch-context/dispatch-worker-result'
 import type { OrchestrationDb } from '../orchestration-db'
 import { remoteHoldOnTask } from '../remote-owned/remote-placements'
 import { retireNeverSentReservation } from '../remote-owned/remote-placement-hold'
-import {
-  beginLifecycleWriteTransaction,
-  commitLifecycleWriteTransaction,
-  rollbackLifecycleWriteTransaction,
-  transitionLifecycleWithDb
-} from '../lifecycle-transition'
+import { transitionLifecycleWithDb } from '../lifecycle-transition'
 
 const UPDATE_TASK_STATUS_SAVEPOINT = 'update_task_status'
 
@@ -25,11 +22,9 @@ export function updateTaskStatus(
   const requiresActiveDispatch = status === 'dispatched'
   const permitsActiveDispatch = terminalStatus || requiresActiveDispatch
   // Reserve the WAL writer before lifecycle reads to avoid a stale snapshot.
-  const transaction = beginLifecycleWriteTransaction(this.db, UPDATE_TASK_STATUS_SAVEPOINT)
-  try {
+  return runLifecycleWriteTransaction(this.db, UPDATE_TASK_STATUS_SAVEPOINT, () => {
     const task = this.getTask(id)
     if (!task) {
-      commitLifecycleWriteTransaction(this.db, transaction)
       return undefined
     }
     const localActive = this.db
@@ -84,7 +79,6 @@ export function updateTaskStatus(
       )
     }
     if (task.status === status && result === undefined) {
-      commitLifecycleWriteTransaction(this.db, transaction)
       return task
     }
     try {
@@ -107,7 +101,6 @@ export function updateTaskStatus(
       if (!current || current.status !== status) {
         throw error
       }
-      commitLifecycleWriteTransaction(this.db, transaction)
       return current
     }
     if (terminalStatus) {
@@ -116,19 +109,38 @@ export function updateTaskStatus(
     if (status === 'completed') {
       this.promoteReadyTasks(id)
     }
-    const updatedTask = this.getTask(id)
-    commitLifecycleWriteTransaction(this.db, transaction)
-    return updatedTask
-  } catch (error) {
-    rollbackLifecycleWriteTransaction(this.db, transaction)
-    throw error
-  }
+    return this.getTask(id)
+  })
+}
+
+export function updateTaskVerificationStatus(
+  this: OrchestrationDb,
+  id: string,
+  verificationStatus: TaskVerificationStatus
+): TaskRow | undefined {
+  return runLifecycleWriteTransaction(this.db, 'update_task_verification_status', () => {
+    const task = this.getTask(id)
+    if (!task) {
+      return undefined
+    }
+    this.db
+      .prepare('UPDATE tasks SET verification_status = ? WHERE id = ?')
+      .run(verificationStatus, id)
+    if (
+      task.status === 'completed' &&
+      (verificationStatus === 'step1_passed' || verificationStatus === 'verified')
+    ) {
+      this.promoteReadyTasks(id)
+    }
+    return this.getTask(id)
+  })
 }
 
 export type TaskStatusTransitionMethods = {
   updateTaskStatus: typeof updateTaskStatus
+  updateTaskVerificationStatus: typeof updateTaskVerificationStatus
 }
 
 export function attachTaskStatusTransition(ctor: { prototype: object }): void {
-  Object.assign(ctor.prototype, { updateTaskStatus })
+  Object.assign(ctor.prototype, { updateTaskStatus, updateTaskVerificationStatus })
 }

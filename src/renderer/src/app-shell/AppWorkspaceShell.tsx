@@ -12,6 +12,7 @@ import Sidebar from '../components/sidebar/index'
 import { AppRail } from '../components/app-rail/AppRail'
 import { RecoverableRenderErrorBoundary } from '../components/error-boundaries/RecoverableRenderErrorBoundary'
 import { FloatingTerminalToggleButton } from '../components/floating-terminal/trigger/FloatingTerminalToggleButton'
+import { QuietSupervisorPanel } from '../components/orchestration/QuietSupervisorPanel'
 import { TerminalWorkbenchContainer } from '../components/terminal/workbench/TerminalWorkbenchContainer'
 import type { VirtualizedScrollAnchor } from '../lib/list-interaction/virtualized-scrolling/useVirtualizedScrollAnchor'
 import {
@@ -274,6 +275,7 @@ export function AppWorkspaceShell(props: {
                         : 'relative isolate flex flex-1 min-w-0 min-h-0 flex-col'
                     }
                   >
+                    <QuietSupervisorPanel />
                     {layout.shouldMountTerminalWorkbench ? (
                       <TerminalWorkbenchContainer isVisible={layout.terminalWorkbenchVisible}>
                         <Suspense fallback={null}>

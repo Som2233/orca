@@ -1,8 +1,16 @@
+import {
+  CLI_EXECUTION_MODES,
+  type CliExecutionMode
+} from '../../../../../shared/bot-capabilities/bot-capabilities-types'
 import type { OrchestrationDb } from '../orchestration-db'
 import type { DispatchBriefContext, DispatchBriefRowFields } from './dispatch-brief-record'
 import { isPlainRecord } from '../../../../../shared/validation/plain-record'
 
 export type { DispatchBriefContext, DispatchBriefRowFields }
+
+function isCliExecutionMode(value: unknown): value is CliExecutionMode {
+  return typeof value === 'string' && CLI_EXECUTION_MODES.some((mode) => mode === value)
+}
 
 function parseBaseDrift(value: unknown): DispatchBriefContext['baseDrift'] {
   if (!isPlainRecord(value)) {
@@ -47,7 +55,11 @@ export function parseDispatchBriefContext(
         : {}),
       ...(typeof parsed.runsInAntigravity === 'boolean'
         ? { runsInAntigravity: parsed.runsInAntigravity }
-        : {})
+        : {}),
+      ...(typeof parsed.scopeMemoryBlock === 'string'
+        ? { scopeMemoryBlock: parsed.scopeMemoryBlock }
+        : {}),
+      ...(isCliExecutionMode(parsed.cliMode) ? { cliMode: parsed.cliMode } : {})
     }
   } catch {
     return null
@@ -65,7 +77,9 @@ export function recordDispatchBriefContext(
     context.baseDrift !== undefined ||
     context.gateContext !== undefined ||
     context.coordinatorHandle !== undefined ||
-    context.runsInAntigravity !== undefined
+    context.runsInAntigravity !== undefined ||
+    context.scopeMemoryBlock !== undefined ||
+    context.cliMode !== undefined
   if (!hasFields) {
     return
   }

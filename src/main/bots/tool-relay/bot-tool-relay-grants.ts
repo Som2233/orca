@@ -15,9 +15,15 @@ export type RelayGrant = { owner: string; folders: RelayFolders }
 export const MCP_HOST_LIST_RELAY_OWNER = 'mcp-host-list'
 
 const PATH = /^\/(bot-tools|mcp-servers|mcp-processes)\/([A-Za-z0-9_-]{8,64})\/mcp(\?.*)?$/
+const HARNESS_MCP_PATH = /^\/harness-mcp\/mcp(\?.*)?$/
 const NORMALIZE_QUERY = '?normalize=array-items'
 
 const hashToken = (token: string): string => createHash('sha256').update(token).digest('hex')
+
+/** Built-in `orca-harness-mcp` loopback endpoint URL on the relay. */
+export function relayHarnessMcpUrl(origin: string): string {
+  return `${origin}/harness-mcp/mcp`
+}
 
 /** A tool's relay address. */
 export function relayToolUrl(
@@ -45,12 +51,30 @@ export type RelayToolPath =
       scope: keyof RelayFolders
       credentialId: string
       process?: undefined
+      harnessMcp?: undefined
       normalizeForAntigravity: boolean
     }
   /** A command server in the host's list that Orca runs once, by its id. */
-  | { scope: 'host'; process: string; credentialId?: undefined; normalizeForAntigravity: boolean }
+  | {
+      scope: 'host'
+      process: string
+      credentialId?: undefined
+      harnessMcp?: undefined
+      normalizeForAntigravity: boolean
+    }
+  /** Built-in loopback `orca-harness-mcp` endpoint for shell-free tool access. */
+  | {
+      scope: 'bot'
+      harnessMcp: true
+      credentialId?: undefined
+      process?: undefined
+      normalizeForAntigravity: boolean
+    }
 
 export function relayToolPath(path: string): RelayToolPath | null {
+  if (HARNESS_MCP_PATH.test(path)) {
+    return { scope: 'bot', harnessMcp: true, normalizeForAntigravity: false }
+  }
   const match = PATH.exec(path)
   if (!match) {
     return null

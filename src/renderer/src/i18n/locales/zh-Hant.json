@@ -3552,6 +3552,28 @@
     "openIn": {
       "labelRequired": "請輸入選單標籤以儲存此應用程式。",
       "commandRequired": "請輸入終端機命令以儲存此應用程式。"
+    },
+    "memoryDomains": {
+      "modeUpdated": "Dreamer 模式已切換為 {{mode}}。",
+      "modeUpdateFailed": "更新 Dreamer 模式失敗。",
+      "dreamerCompleted": "Dreamer 批次 {{batchId}} 已完成。",
+      "dreamerSkipped": "Dreamer 已略過：{{reason}}",
+      "dreamerFailed": "執行 Dreamer 失敗。",
+      "undoSuccess": "已還原 {{scope}} 記憶快照。",
+      "undoFailed": "無法復原該記憶快照。",
+      "title": "三域記憶與離線 Dreamer",
+      "modeObserve": "僅觀測",
+      "modeAuto": "自動寫入",
+      "runDreamerNow": "立即執行 Dreamer",
+      "refresh": "重新整理記憶域狀態",
+      "loading": "正在載入記憶域…",
+      "empty": "尚未初始化作用域記憶。",
+      "sharedMetrics": "index.md {{lines}}/{{maxLines}} 行 · 收件匣 {{inbox}}",
+      "scopeMetrics": "SCOPE.md {{lines}}/{{maxLines}} 行 · wiki {{pages}}/{{maxPages}} 頁 · 收件匣 {{inbox}}",
+      "historyButton": "90 天復原（{{count}}）",
+      "loadingHistory": "正在載入 90 天歷史快照…",
+      "noHistory": "尚無 Dreamer 歷史快照。",
+      "undoAction": "復原"
     }
   },
   "menu": {
@@ -25743,7 +25765,19 @@
         "viewOriginalPlan": "檢視原方案",
         "hideOriginalPlan": "收起原方案",
         "readerClose": "關閉精讀檢視",
-        "readerArchivedNotice": "已封存的拍板紀錄（唯讀回溯）"
+        "readerArchivedNotice": "已封存的拍板紀錄（唯讀回溯）",
+        "securityApprovalBadge": "安全審批",
+        "securityApprovalQuestion": "是否核准此安全門禁操作？",
+        "securityApprove": "核准",
+        "securityApproveDetail": "驗證載荷摘要並啟用此項安全審批。",
+        "securityReject": "拒絕",
+        "securityRejectDetail": "拒絕此請求且不套用任何變更。",
+        "securityApprovalKind": {
+          "capability_bundle_apply": "能力包更新",
+          "m3_action_grant": "高影響操作授權",
+          "skill_script_promotion": "技能與腳本晉升",
+          "standing_program_activate": "常駐專案啟用"
+        }
       },
       "decisionDock": {
         "singleLabel": "待拍板：{{summary}}",
@@ -36395,6 +36429,24 @@
     "progressNote": {
       "earlierSuffix": "（較早的備註）",
       "fromSuffix": "（{{clock}} 的備註）"
+    },
+    "supervisor": {
+      "systemProposalBadge": "系統提案",
+      "hideReview": "收合",
+      "reviewInline": "審閱",
+      "ariaLabel": "靜默監督狀態列",
+      "needsYouCount": "待您處理：{{count}}",
+      "activeLoadCount": "活躍租約：{{count}}",
+      "sharedWatermark": "共享記憶：{{lines}}/{{max}} 行",
+      "briefingsCount": "合併簡報：{{count}}",
+      "openLibrary": "交付物庫（{{count}}）",
+      "collapse": "隱藏詳細",
+      "expand": "詳細",
+      "jumpToChat": "跳轉對話",
+      "q2Title": "活躍負載與記憶水位",
+      "scopeWatermarkValue": "SCOPE {{lines}}/{{maxLines}} · Wiki {{pages}}/{{maxPages}}",
+      "q3Title": "合併簡報",
+      "noBriefings": "尚無合併簡報。"
     }
   },
   "hosts": {
@@ -36732,7 +36784,8 @@
     },
     "cli": {
       "notFoundOnPath": "未在 PATH 中找到",
-      "versionNotChecked": "尚未檢測"
+      "versionNotChecked": "尚未檢測",
+      "externalContentTag": "涉外擷取"
     },
     "source": {
       "botMounted": "按需掛載",
@@ -36782,6 +36835,48 @@
       "summarySaveFailed": "儲存簡短介紹失敗",
       "summaryClearFailed": "清除簡短介紹失敗"
     },
-    "tab": "能力"
+    "tab": "能力",
+    "bundle4d": {
+      "none": "無",
+      "routingCardTitle": "1. 路由名片",
+      "accepts": "承接範圍",
+      "excludes": "明確排除",
+      "toolkitTitle": "2. 工具箱與 CLI 模式",
+      "mountsAndLocksTitle": "3. 目錄掛載與排他鎖",
+      "readOnlyPaths": "唯讀目錄",
+      "writablePaths": "可寫目錄",
+      "worktreeRepos": "Worktree 儲存庫",
+      "exclusiveResources": "排他資源鎖",
+      "browserProfiles": "Orca 瀏覽器設定檔",
+      "policyAndProbesTitle": "4. 權限上限與驗收探針",
+      "approvedToast": "四維能力包已核准並生效。",
+      "rejectedToast": "已拒絕該能力包提案。",
+      "decisionFailed": "審批能力包提案失敗。",
+      "sectionTitle": "四維能力裝配包",
+      "pendingApprovalTitle": "待 Owner 審批",
+      "pendingApprovalDescription": "請核對以下擬議四維能力裝配包，並在桌面端直接核准或拒絕。",
+      "approveProposal": "核准提案",
+      "rejectProposal": "拒絕",
+      "externalTaintNotice": "有 {{count}} 個已授權 CLI 接觸外部內容（對應工作階段將自動標記外部信任汙點）。"
+    }
+  },
+  "artifacts": {
+    "casLibrary": {
+      "previewLoadFailed": "無法載入交付物預覽。",
+      "collapsedDraftsBadge": "{{count}} 份先前草稿",
+      "collapsedDraftsHeading": "已折疊的中間草稿",
+      "formattedView": "排版檢視",
+      "sourceView": "原始碼檢視",
+      "searchPlaceholder": "依名稱或 SHA-256 篩選已驗收交付物…",
+      "searchAria": "篩選已驗收交付物",
+      "refresh": "重新整理",
+      "summaryLine": "目前顯示 {{shown}} 份去重交付物（共 {{hashes}} 個獨立 SHA-256 雜湊，獨立於即焚工作階段持久保存）。",
+      "loading": "正在載入已驗收交付物…",
+      "emptyTitle": "尚無已驗收交付物",
+      "emptyDescription": "通過 Step 1 探針驗收的交付物會依 SHA-256 持久化於此，即使背景定時即焚工作階段關閉也不會遺失。",
+      "viewSwitchAria": "交付物庫檢視切換",
+      "tabDeliverables": "交付物庫",
+      "tabPublished": "已發佈產物"
+    }
   }
 }

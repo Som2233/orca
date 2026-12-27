@@ -1,5 +1,5 @@
 import { CLI_GLOBAL_FLAGS as GLOBAL_FLAGS } from '../../shared/cli/cli-argument-boundary'
-import { ORCHESTRATION_SEND_COMMAND_SPEC } from './orchestration-send-spec'
+import { ORCHESTRATION_SEND_AND_HANDBACK_SPECS } from './orchestration-send-spec'
 import type { CommandSpec } from '../discovery/command-spec'
 import {
   AGENT_MAIL_QUOTING_RULE,
@@ -76,7 +76,7 @@ export const ORCHESTRATION_COMMAND_SPECS: CommandSpec[] = [
     usage: 'orca orchestration run-show --id <run_id> [--removed] [--cursor <cursor>] [--json]',
     allowedFlags: [...GLOBAL_FLAGS, 'id', 'removed', 'cursor']
   },
-  ORCHESTRATION_SEND_COMMAND_SPEC,
+  ...ORCHESTRATION_SEND_AND_HANDBACK_SPECS,
   {
     path: ['orchestration', 'check'],
     summary: "Check this agent's messages",

@@ -74,7 +74,9 @@ export const BOT_HANDLER_GROUPS: HandlerGroup[] = [
       'bot skills rm',
       'bot skills summary list',
       'bot skills summary set',
-      'bot skills summary rm'
+      'bot skills summary rm',
+      'bot capabilities show',
+      'bot capabilities propose'
     ],
     load: async () => (await import('./bot-capabilities-cli.js')).BOT_CAPABILITIES_HANDLERS
   },

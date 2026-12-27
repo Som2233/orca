@@ -11,6 +11,11 @@ import { folderWorkspaceKey } from '../../shared/workspace/identity/workspace-sc
 import { isCanonicalPathContained } from '../runtime/workspaces/task-folder/task-folder-symlink'
 import type { BotProjectRuntimeEnvStore } from './bot-project-runtime-env'
 
+export {
+  appendBotFrozenScopeMemoryInstructions,
+  resolveBotScopeMemoryKey
+} from '../memory/bot-scope-memory-context'
+
 const MAX_PROJECT_INSTRUCTIONS_BYTES = 32_768
 
 function findBoundProject(

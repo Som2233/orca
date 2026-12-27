@@ -2441,6 +2441,28 @@
     "openIn": {
       "labelRequired": "请输入菜单标签以保存此应用。",
       "commandRequired": "请输入终端命令以保存此应用。"
+    },
+    "memoryDomains": {
+      "modeUpdated": "Dreamer 模式已切换为 {{mode}}。",
+      "modeUpdateFailed": "更新 Dreamer 模式失败。",
+      "dreamerCompleted": "Dreamer 批次 {{batchId}} 已完成。",
+      "dreamerSkipped": "Dreamer 已跳过：{{reason}}",
+      "dreamerFailed": "运行 Dreamer 失败。",
+      "undoSuccess": "已恢复 {{scope}} 记忆快照。",
+      "undoFailed": "无法撤销该记忆快照。",
+      "title": "三域记忆与离线 Dreamer",
+      "modeObserve": "仅观测",
+      "modeAuto": "自动落盘",
+      "runDreamerNow": "立即运行 Dreamer",
+      "refresh": "刷新记忆域状态",
+      "loading": "正在加载记忆域…",
+      "empty": "尚未初始化作用域记忆。",
+      "sharedMetrics": "index.md {{lines}}/{{maxLines}} 行 · 收件箱 {{inbox}}",
+      "scopeMetrics": "SCOPE.md {{lines}}/{{maxLines}} 行 · wiki {{pages}}/{{maxPages}} 页 · 收件箱 {{inbox}}",
+      "historyButton": "90 天撤销（{{count}}）",
+      "loadingHistory": "正在加载 90 天历史快照…",
+      "noHistory": "暂无 Dreamer 历史快照。",
+      "undoAction": "撤销"
     }
   },
   "menu": {
@@ -24509,7 +24531,19 @@
         "viewOriginalPlan": "查看原方案",
         "hideOriginalPlan": "收起原方案",
         "readerClose": "关闭精读视图",
-        "readerArchivedNotice": "已归档的拍板记录（只读回溯）"
+        "readerArchivedNotice": "已归档的拍板记录（只读回溯）",
+        "securityApprovalBadge": "安全审批",
+        "securityApprovalQuestion": "是否批准此安全门禁操作？",
+        "securityApprove": "批准",
+        "securityApproveDetail": "核验载荷摘要并激活此项安全审批。",
+        "securityReject": "拒绝",
+        "securityRejectDetail": "拒绝此请求且不执行任何变更。",
+        "securityApprovalKind": {
+          "capability_bundle_apply": "能力包更新",
+          "m3_action_grant": "高影响操作授权",
+          "skill_script_promotion": "技能与脚本晋升",
+          "standing_program_activate": "常驻项目激活"
+        }
       },
       "decisionDock": {
         "singleLabel": "待拍板：{{summary}}",
@@ -36333,6 +36367,24 @@
     "progressNote": {
       "earlierSuffix": "（较早的备注）",
       "fromSuffix": "（{{clock}} 的备注）"
+    },
+    "supervisor": {
+      "systemProposalBadge": "系统提案",
+      "hideReview": "收起",
+      "reviewInline": "审阅",
+      "ariaLabel": "静默监督状态条",
+      "needsYouCount": "待你处理：{{count}}",
+      "activeLoadCount": "活跃租约：{{count}}",
+      "sharedWatermark": "共享记忆：{{lines}}/{{max}} 行",
+      "briefingsCount": "合批简报：{{count}}",
+      "openLibrary": "交付物库（{{count}}）",
+      "collapse": "隐藏详情",
+      "expand": "详情",
+      "jumpToChat": "跳转对话",
+      "q2Title": "活跃负载与记忆水位",
+      "scopeWatermarkValue": "SCOPE {{lines}}/{{maxLines}} · Wiki {{pages}}/{{maxPages}}",
+      "q3Title": "合批简报",
+      "noBriefings": "暂无合批简报。"
     }
   },
   "hosts": {
@@ -36747,7 +36799,8 @@
     },
     "cli": {
       "notFoundOnPath": "未在 PATH 中找到",
-      "versionNotChecked": "尚未检测"
+      "versionNotChecked": "尚未检测",
+      "externalContentTag": "涉外采集"
     },
     "source": {
       "botMounted": "按需挂载",
@@ -36797,6 +36850,48 @@
       "summarySaveFailed": "保存简短介绍失败",
       "summaryClearFailed": "清除简短介绍失败"
     },
-    "tab": "能力"
+    "tab": "能力",
+    "bundle4d": {
+      "none": "无",
+      "routingCardTitle": "1. 路由名片",
+      "accepts": "承接范围",
+      "excludes": "明确排除",
+      "toolkitTitle": "2. 工具箱与 CLI 模式",
+      "mountsAndLocksTitle": "3. 目录挂载与排他锁",
+      "readOnlyPaths": "只读目录",
+      "writablePaths": "可写目录",
+      "worktreeRepos": "Worktree 仓库",
+      "exclusiveResources": "排他资源锁",
+      "browserProfiles": "Orca 浏览器配置",
+      "policyAndProbesTitle": "4. 权限上限与验收探针",
+      "approvedToast": "四维能力包已批准并生效。",
+      "rejectedToast": "已拒绝该能力包提案。",
+      "decisionFailed": "审批能力包提案失败。",
+      "sectionTitle": "四维能力装配包",
+      "pendingApprovalTitle": "待 Owner 审批",
+      "pendingApprovalDescription": "请核对以下拟议四维能力装配包，并在桌面端直接批准或拒绝。",
+      "approveProposal": "批准提案",
+      "rejectProposal": "拒绝",
+      "externalTaintNotice": "有 {{count}} 个已授权 CLI 接触外部内容（对应会话将自动标记外部信任污点）。"
+    }
+  },
+  "artifacts": {
+    "casLibrary": {
+      "previewLoadFailed": "无法加载交付物预览。",
+      "collapsedDraftsBadge": "{{count}} 份历史草稿",
+      "collapsedDraftsHeading": "已折叠的中间草稿",
+      "formattedView": "排版视图",
+      "sourceView": "源码视图",
+      "searchPlaceholder": "按名称或 SHA-256 筛选已验收交付物…",
+      "searchAria": "筛选已验收交付物",
+      "refresh": "刷新",
+      "summaryLine": "当前显示 {{shown}} 份去重交付物（共 {{hashes}} 个独立 SHA-256 哈希，独立于即焚会话持久保存）。",
+      "loading": "正在加载已验收交付物…",
+      "emptyTitle": "暂无已验收交付物",
+      "emptyDescription": "通过 Step 1 探针验收的交付物会按 SHA-256 持久化在此，即使后台定时即焚会话关闭也不会丢失。",
+      "viewSwitchAria": "交付物库视图切换",
+      "tabDeliverables": "交付物库",
+      "tabPublished": "已发布产物"
+    }
   }
 }

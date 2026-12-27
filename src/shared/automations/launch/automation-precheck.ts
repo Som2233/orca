@@ -35,6 +35,12 @@ export function didAutomationPrecheckPass(
   return Boolean(result && !result.timedOut && !result.error && result.exitCode === 0)
 }
 
+export function isSkippedPrecheckOutcome(
+  result: Pick<AutomationPrecheckResult, 'exitCode' | 'timedOut' | 'error'>
+): boolean {
+  return result.exitCode !== 0 || result.timedOut || result.error !== null
+}
+
 export function formatAutomationPrecheckFailure(result: AutomationPrecheckResult): string {
   if (result.timedOut) {
     return `Precheck timed out after ${formatAutomationPrecheckTimeout(

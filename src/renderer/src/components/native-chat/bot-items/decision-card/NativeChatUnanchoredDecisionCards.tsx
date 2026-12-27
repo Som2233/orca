@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useBotNeedsYouItems } from '@/components/activity/inbox/use-bot-needs-you-items'
+import { useAppStoreKey } from '@/store/use-app-store-keys'
 import type { Bot } from '../../../../../../shared/bot-types'
 import type { BotItem } from '../../../../../../shared/bots/bot-items'
 import type { NativeChatTranscriptSlot } from '../../conversation/slots/native-chat-transcript-slots'
@@ -8,7 +9,10 @@ import {
   filterUnanchoredNeedsYouItems,
   isDecisionItemAnchored
 } from './decision-card-state'
+import { filterVisibleSessionSecurityApprovals, isPrimaryBotHomeChat } from './decision-card-slots'
 import { NativeChatDecisionCard } from './NativeChatDecisionCard'
+import { NativeChatSecurityApprovalCards } from './NativeChatSecurityApprovalCards'
+import { useSessionSecurityApprovals } from './security-approval-client'
 
 /** Fallback slot at the end of a bot chat for active `needs_you` items without a Journal anchor
  *  (e.g. legacy pre-upgrade asks, cleared transcripts, or closed source sub-chats). Keeps recently
@@ -25,6 +29,15 @@ export function NativeChatUnanchoredDecisionCards({
   hasMoreHistory: boolean
 }): React.JSX.Element | null {
   const needsYou = useBotNeedsYouItems(bot)
+  const primaryBotId = useAppStoreKey('primaryBotId')
+  const includeChatless = isPrimaryBotHomeChat(bot, sessionId, primaryBotId)
+  const { approvals: sessionSecurityApprovals, refresh: refreshSecurityApprovals } =
+    useSessionSecurityApprovals(sessionId, { includeChatless })
+  const pendingSecurityApprovals = useMemo(
+    () =>
+      filterVisibleSessionSecurityApprovals(sessionSecurityApprovals, sessionId, includeChatless),
+    [includeChatless, sessionId, sessionSecurityApprovals]
+  )
   const [recentlyResolved, setRecentlyResolved] = useState<ReadonlyMap<string, BotItem>>(
     () => new Map()
   )
@@ -61,36 +74,44 @@ export function NativeChatUnanchoredDecisionCards({
     return [...byUid.values()].sort((a, b) => a.lastActivityAt - b.lastActivityAt)
   }, [activeUnanchored, anchors, recentlyResolved])
 
-  if (!bot || !sessionId || displayedItems.length === 0) {
+  if (!sessionId || (displayedItems.length === 0 && pendingSecurityApprovals.length === 0)) {
     return null
   }
 
   return (
     <div data-decision-card-unanchored-list="" className="mt-3 flex flex-col gap-2">
-      {displayedItems.map((item) => {
-        const questionId = item.waitingAsk ?? item.question?.eventId
-        return (
-          <div key={item.uid} data-decision-card-unanchored-uid={item.uid}>
-            <NativeChatDecisionCard
-              asked={{
-                uid: item.uid,
-                ...(questionId ? { questionId } : {}),
-                question: item.question?.text || item.title
-              }}
-              bot={bot}
-              itemBot={bot}
-              fallbackItem={item}
-              onSubmitted={() => {
-                setRecentlyResolved((prev) => {
-                  const next = new Map(prev)
-                  next.set(item.uid, item)
-                  return next
-                })
-              }}
-            />
-          </div>
-        )
-      })}
+      {pendingSecurityApprovals.length > 0 ? (
+        <NativeChatSecurityApprovalCards
+          approvals={pendingSecurityApprovals}
+          onDecided={refreshSecurityApprovals}
+        />
+      ) : null}
+      {bot
+        ? displayedItems.map((item) => {
+            const questionId = item.waitingAsk ?? item.question?.eventId
+            return (
+              <div key={item.uid} data-decision-card-unanchored-uid={item.uid}>
+                <NativeChatDecisionCard
+                  asked={{
+                    uid: item.uid,
+                    ...(questionId ? { questionId } : {}),
+                    question: item.question?.text || item.title
+                  }}
+                  bot={bot}
+                  itemBot={bot}
+                  fallbackItem={item}
+                  onSubmitted={() => {
+                    setRecentlyResolved((prev) => {
+                      const next = new Map(prev)
+                      next.set(item.uid, item)
+                      return next
+                    })
+                  }}
+                />
+              </div>
+            )
+          })
+        : null}
     </div>
   )
 }

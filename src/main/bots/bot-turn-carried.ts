@@ -15,6 +15,7 @@ export type BotTurnCarried = {
   firstRunRules?: boolean
   orcaRules?: boolean
   idleItems?: boolean
+  scopeMemory?: boolean
   /** Forgets that its notes were said. */
   unsayNote?: () => void
 }
@@ -28,13 +29,15 @@ export function carriedBotTurn(
   home: { carried: Pick<BotTurnCarried, 'soul' | 'memory' | 'topics'> },
   skills: object | null,
   firstRunRules: string | null,
-  note: BotTurnNote | null
+  note: BotTurnNote | null,
+  scopeMemoryDelta = false
 ): Omit<BotTurnCarried, 'id'> {
   return {
     ...home.carried,
     skills: skills !== null,
     firstRunRules: firstRunRules !== null,
     idleItems: note?.idleKey !== undefined,
+    ...(scopeMemoryDelta ? { scopeMemory: true } : {}),
     unsayNote: note?.unsay
   }
 }
@@ -47,6 +50,39 @@ export function withBotTurnCarried(
   return last?.id === sent.id
     ? [...carried.slice(0, -1), { ...last, ...sent }]
     : [...carried, sent].slice(-KEPT_SENDS)
+}
+
+/** Per-session mutation helpers for a running bot turn context. */
+export function createBotTurnStore(given: Map<string, BotTurnGiven>) {
+  const update = (
+    sessionId: string,
+    fields: Partial<Omit<BotTurnGiven, 'botId' | 'folder'>>
+  ): void => {
+    const entry = given.get(sessionId)
+    if (entry) {
+      given.set(sessionId, { ...entry, ...fields })
+    }
+  }
+  const carry = (
+    sessionId: string,
+    id: string | undefined,
+    sent: Omit<BotTurnCarried, 'id'>
+  ): void => {
+    const entry = given.get(sessionId)
+    if (entry && id !== undefined && Object.values(sent).some(Boolean)) {
+      update(sessionId, { carried: withBotTurnCarried(entry.carried, { id, ...sent }) })
+    }
+  }
+  const markTurnActive = (
+    sessionId: string,
+    extra?: Partial<Omit<BotTurnGiven, 'botId' | 'folder'>>
+  ): void => {
+    const entry = given.get(sessionId)
+    if (entry) {
+      update(sessionId, { ...extra, turnEpoch: entry.turnEpoch + 1, turnActive: true })
+    }
+  }
+  return { update, carry, markTurnActive }
 }
 
 /** What the agent holds once `id` is known never to have run, and the receipts to overwrite. */

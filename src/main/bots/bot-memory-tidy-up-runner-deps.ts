@@ -11,6 +11,7 @@ import type { TidyUpChat, TidyUpMemoryFile } from './bot-memory-tidy-up'
 import type { TidyUpFiles } from './bot-memory-ops-pilot'
 import type { BotTurnWatch } from './bot-run-turn-watch'
 import type { UnsettledBotSessions } from './bot-unsettled-sessions'
+import type { OrchestrationDb } from '../runtime/orchestration/db/orchestration-db'
 
 export type BotTidyUpRunnerDeps = {
   bots: () => readonly Bot[]
@@ -45,4 +46,8 @@ export type BotTidyUpRunnerDeps = {
   changed?: (botId: string) => void
   now: () => number
   unsettled?: UnsettledBotSessions
+  /** Opts in to scheduled 02:00 multi-domain Dreamer ticks in runtime hosts. */
+  domainDreamerEnabled?: boolean
+  /** Optional orchestration DB supplier for Dreamer Step 6/7 workflow skill-vault proposals. */
+  getOrchestrationDb?: () => OrchestrationDb
 }

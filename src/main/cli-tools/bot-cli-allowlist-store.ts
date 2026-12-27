@@ -1,11 +1,17 @@
 import { mkdir, readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import type {
+  BotCapabilityBundle,
+  BotCapabilityBundleRecord,
   BotCliAllowlistFile,
   CliRegistryEntry
 } from '#shared/bot-capabilities/bot-capabilities-types'
 import { isValidCliCommandName } from '#shared/bot-capabilities/bot-capabilities-sanitizers'
 import { isDefinitiveAbsence } from '#shared/errors/definitive-filesystem-absence'
+import {
+  getRuntimeActiveCapabilityBundle,
+  getRuntimeCapabilityBundleRecord
+} from '../bot-capabilities/bot-capability-bundle-store'
 import { durableWriteTempPath, writeFileDurable } from '../filesystem/durable-file-write'
 import { getProfileUserDataPath } from '../orca-profiles/profile-storage-paths'
 import { readCliRegistry } from './cli-registry-store'
@@ -95,18 +101,76 @@ export async function removeBotCliAuthorization(
   return { command: trimmed, removed }
 }
 
+export type BotAuthorizedCliResolutionOptions = {
+  botId?: string
+  activeBundle?: BotCapabilityBundle | null
+  bundleRecord?: BotCapabilityBundleRecord | null
+  bundleStore?: { getBundleRecord: (botId: string) => BotCapabilityBundleRecord | null }
+}
+
+/**
+ * Resolves authorized CLI commands with SQLite capability bundle authority taking strict
+ * precedence. Once a bot has a SQLite capability bundle record (migrated), legacy
+ * `<botHome>/.orca/bot-cli.json` fallback is disabled completely.
+ */
+export async function resolveBotAuthorizedCliCommands(
+  options: BotAuthorizedCliResolutionOptions & { botHome: string }
+): Promise<string[]> {
+  const record =
+    options.bundleRecord !== undefined
+      ? options.bundleRecord
+      : options.bundleStore && options.botId
+        ? options.bundleStore.getBundleRecord(options.botId)
+        : options.botId
+          ? getRuntimeCapabilityBundleRecord(options.botId)
+          : null
+  if (record !== null) {
+    if (
+      !record.enabled ||
+      !record.activeBundle ||
+      record.activeBundle.toolkit.cliMode === 'none'
+    ) {
+      return []
+    }
+    return [...new Set(record.activeBundle.toolkit.authorizedCliCommands)].sort((a, b) =>
+      a.localeCompare(b)
+    )
+  }
+  const bundle =
+    options.activeBundle !== undefined
+      ? options.activeBundle
+      : options.botId
+        ? getRuntimeActiveCapabilityBundle(options.botId)
+        : null
+  if (bundle) {
+    if (bundle.toolkit.cliMode === 'none') {
+      return []
+    }
+    return [...new Set(bundle.toolkit.authorizedCliCommands)].sort((a, b) => a.localeCompare(b))
+  }
+  const allowlist = await readBotCliAllowlist(options.botHome)
+  return allowlist.commands
+}
+
 /** Builds the authorized local CLI context block for a bot session; returns null when none are authorized. */
 export async function buildBotAuthorizedCliInstructions(
   botHome: string,
-  userDataPath: string = getProfileUserDataPath()
+  userDataPath: string = getProfileUserDataPath(),
+  options?: BotAuthorizedCliResolutionOptions
 ): Promise<string | null> {
-  const allowlist = await readBotCliAllowlist(botHome)
-  if (allowlist.commands.length === 0) {
+  const commands = await resolveBotAuthorizedCliCommands({
+    botHome,
+    botId: options?.botId,
+    activeBundle: options?.activeBundle,
+    bundleRecord: options?.bundleRecord,
+    bundleStore: options?.bundleStore
+  })
+  if (commands.length === 0) {
     return null
   }
   const registry = await readCliRegistry(userDataPath)
   const byCommand = new Map(registry.entries.map((entry) => [entry.command, entry]))
-  const authorized = allowlist.commands
+  const authorized = commands
     .map((command) => byCommand.get(command))
     .filter((entry): entry is CliRegistryEntry => entry !== undefined)
   if (authorized.length === 0) {
@@ -131,11 +195,12 @@ export async function buildBotAuthorizedCliInstructions(
 export async function appendBotAuthorizedCliInstructions(
   base: string | null,
   botHome: string | null | undefined,
-  userDataPath: string = getProfileUserDataPath()
+  userDataPath: string = getProfileUserDataPath(),
+  options?: BotAuthorizedCliResolutionOptions
 ): Promise<string | null> {
   if (!base || !botHome) {
     return base
   }
-  const block = await buildBotAuthorizedCliInstructions(botHome, userDataPath)
+  const block = await buildBotAuthorizedCliInstructions(botHome, userDataPath, options)
   return block ? `${base}\n\n${block}` : base
 }

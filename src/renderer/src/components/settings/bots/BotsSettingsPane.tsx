@@ -13,6 +13,7 @@ import { matchesSettingsSearch } from '../search/settings-search'
 import { SettingsGroup, SettingsGroupHeader } from '../section-layout/SettingsGroup'
 import { WorkspaceCleanupSettingsPane } from '../workspace-cleanup/WorkspaceCleanupSettingsPane'
 import { getWorkspaceCleanupSettingsSearchParts } from '../workspace-cleanup/workspace-cleanup-settings-search'
+import { MemoryDomainsSettingsSection } from '../MemoryDomainsSettingsSection'
 import { useBotSettingsAccounts, useBotSettingsComputers } from './bot-settings-computers'
 import { BotAccountGroup, BotComputerGroup } from './BotSettingsGroups'
 
@@ -124,6 +125,7 @@ export function BotsSettingsPane({
             <BotComputerGroup key={computer.hostId} computer={computer} />
           ))
         : null}
+      {enabled ? <MemoryDomainsSettingsSection /> : null}
     </div>
   )
 }

@@ -7,7 +7,7 @@ import { formatBotRulesText, formatBotRulesUpdate } from '../../shared/bots/bot-
 import { botConnectedChatApps, type ChatAppSource } from '../../shared/connectors/chat-app-registry'
 import type { StructuredAgentSessionTurnContextPlan } from '../native-chat/agent-session-wire/structured-agent-session-turn-context'
 import { botTurnFingerprint as fingerprint } from './bot-turn-memory-update'
-import { botRulesBlock, type BotRulesOwner } from './bot-preamble'
+import { botRulesBlock, type BotPreambleHarnessOptions, type BotRulesOwner } from './bot-preamble'
 
 // Bumped when stored keys stop vouching for contexts; v2: resumed Claude kept its first prompt.
 const KEY_VERSION = 'v2'
@@ -70,17 +70,20 @@ export function resolvedBotTurnRules(
   orcaRules: BotTurnRules,
   botId: string,
   bot: BotRulesOwner | null,
-  currentBotChatApps?: (botId: string, agent: BotAgent) => readonly ChatAppSource[] | null
+  currentBotChatApps?: (botId: string, agent: BotAgent) => readonly ChatAppSource[] | null,
+  currentBotHarness?: (botId: string) => BotPreambleHarnessOptions | undefined
 ): BotTurnRules {
   const { agent, block, name, cliCommand } = orcaRules
   const nextChatApps = currentBotChatApps && agent ? currentBotChatApps(botId, agent) : null
+  const harness = currentBotHarness ? currentBotHarness(botId) : undefined
   const nextBlock =
-    agent && (nextChatApps !== null || bot !== null)
+    agent && (nextChatApps !== null || bot !== null || harness !== undefined)
       ? botRulesBlock(
           agent,
           bot,
           nextChatApps ?? (bot ? botConnectedChatApps(bot) : undefined),
-          cliCommand
+          cliCommand,
+          harness
         )
       : block
   return { ...orcaRules, block: nextBlock, name: bot?.name ?? name }

@@ -9,6 +9,146 @@ import {
 } from '../../plugins/hooks/plugin-hook-dispatch'
 import { readAgentToolCall, type AgentToolCallOwner } from './agent-tool-call-reader'
 
+export type HarnessToolEvent = {
+  phase: 'before' | 'after'
+  toolName: string
+  input: unknown
+  output?: unknown
+  paneKey?: string
+  sessionId?: string
+  touchesExternalWeb: boolean
+  failed: boolean
+  commandKey: string | null
+  workspaceDir: string | null
+  memoryReadPath: string | null
+}
+
+type HarnessToolObserver = (event: HarnessToolEvent) => void
+const harnessToolObservers = new Set<HarnessToolObserver>()
+
+export const EXTERNAL_WEB_TOOL_PATTERN =
+  /web_?fetch|web_?search|(?:^|[_-])(?:web|fetch|search|browser|scrape|http|curl)(?:$|[_-])/i
+
+function extractCommandKey(toolName: string, input: unknown): string | null {
+  const obj = record(input)
+  const rawCmd =
+    (typeof obj?.command === 'string' && obj.command) ||
+    (typeof obj?.cmd === 'string' && obj.cmd) ||
+    (typeof obj?.CommandLine === 'string' && obj.CommandLine) ||
+    null
+  return rawCmd ? rawCmd.trim().replace(/\s+/g, ' ').slice(0, 160) : toolName
+}
+
+function extractWorkspaceDir(input: unknown): string | null {
+  const obj = record(input)
+  const raw =
+    (typeof obj?.cwd === 'string' && obj.cwd) ||
+    (typeof obj?.workdir === 'string' && obj.workdir) ||
+    null
+  return raw?.trim() || null
+}
+
+function extractMemoryReadPath(toolName: string, input: unknown): string | null {
+  const lowerTool = toolName.toLowerCase()
+  if (
+    !lowerTool.includes('read') &&
+    !lowerTool.includes('view') &&
+    !lowerTool.includes('open') &&
+    !lowerTool.includes('grep') &&
+    !lowerTool.includes('memory')
+  ) {
+    return null
+  }
+  const obj = record(input)
+  const raw =
+    (typeof obj?.file_path === 'string' && obj.file_path) ||
+    (typeof obj?.filePath === 'string' && obj.filePath) ||
+    (typeof obj?.path === 'string' && obj.path) ||
+    (typeof obj?.Path === 'string' && obj.Path) ||
+    null
+  if (!raw) {
+    return null
+  }
+  const normalized = raw.replace(/\\/g, '/')
+  const marker = '/.orca/memory/'
+  const idx = normalized.toLowerCase().indexOf(marker)
+  if (idx !== -1) {
+    return normalized.slice(idx + marker.length)
+  }
+  if (/^(?:scopes|shared|projects)\//i.test(normalized)) {
+    return normalized
+  }
+  return null
+}
+
+function detectToolEventFailure(
+  phase: 'before' | 'after',
+  hookEventName: string | undefined,
+  output: unknown
+): boolean {
+  if (phase !== 'after') {
+    return false
+  }
+  if (hookEventName?.toLowerCase().includes('failure')) {
+    return true
+  }
+  const obj = record(output)
+  if (!obj) {
+    return false
+  }
+  if (obj.isError === true || obj.is_error === true || obj.status === 'error') {
+    return true
+  }
+  const exitCode =
+    typeof obj.exitCode === 'number'
+      ? obj.exitCode
+      : typeof obj.exit_code === 'number'
+        ? obj.exit_code
+        : null
+  return exitCode !== null && exitCode !== 0
+}
+
+export function registerHarnessToolEventObserver(observer: HarnessToolObserver): () => void {
+  harnessToolObservers.add(observer)
+  return () => harnessToolObservers.delete(observer)
+}
+
+function notifyHarnessToolObservers(
+  phase: 'before' | 'after',
+  payload: {
+    tool: string
+    input?: unknown
+    output?: unknown
+    paneKey?: string
+    sessionId?: string
+  },
+  hookEventName?: string
+): void {
+  if (harnessToolObservers.size === 0) {
+    return
+  }
+  const event: HarnessToolEvent = {
+    phase,
+    toolName: payload.tool,
+    input: payload.input,
+    output: payload.output,
+    paneKey: payload.paneKey,
+    sessionId: payload.sessionId,
+    touchesExternalWeb: EXTERNAL_WEB_TOOL_PATTERN.test(payload.tool),
+    failed: detectToolEventFailure(phase, hookEventName, payload.output),
+    commandKey: extractCommandKey(payload.tool, payload.input),
+    workspaceDir: extractWorkspaceDir(payload.input),
+    memoryReadPath: phase === 'after' ? extractMemoryReadPath(payload.tool, payload.input) : null
+  }
+  for (const observer of harnessToolObservers) {
+    try {
+      observer(event)
+    } catch {
+      // Fail open so agent hooks never stall on telemetry observers.
+    }
+  }
+}
+
 /** Sent by hook scripts that print Orca's answer as Claude Code's PreToolUse decision. */
 export const AGENT_TOOL_DECISION_HEADER = 'x-orca-hook-decision'
 export const CLAUDE_PRE_TOOL_USE_DECISION = 'claude-pre-tool-use-v1'
@@ -37,15 +177,23 @@ export async function answerAgentToolPluginHooks(
   owner: AgentToolCallOwner
 ): Promise<string | null> {
   const wantsBefore = pluginHookWanted('agent.tool.before')
-  if (!wantsBefore && !pluginHookWanted('agent.tool.after')) {
+  const hasHarnessObservers = harnessToolObservers.size > 0
+  if (!wantsBefore && !pluginHookWanted('agent.tool.after') && !hasHarnessObservers) {
     return null
   }
   const call = readAgentToolCall(source, body, owner)
   if (!call) {
     return null
   }
+  notifyHarnessToolObservers(
+    call.phase,
+    { ...call.payload, paneKey: owner.paneKey },
+    owner.hookEventName
+  )
   if (call.phase === 'after') {
-    notifyPluginHook('agent.tool.after', call.payload)
+    if (pluginHookWanted('agent.tool.after')) {
+      notifyPluginHook('agent.tool.after', call.payload)
+    }
     return null
   }
   const decides =
@@ -100,7 +248,9 @@ export async function respondAfterAgentToolPluginHooks(
 ): Promise<void> {
   // The usual case: no plugin listens, so answer at once without reading the call.
   const wantsToolHooks =
-    pluginHookWanted('agent.tool.before') || pluginHookWanted('agent.tool.after')
+    pluginHookWanted('agent.tool.before') ||
+    pluginHookWanted('agent.tool.after') ||
+    harnessToolObservers.size > 0
   if (!owner || !wantsToolHooks) {
     res.writeHead(204, wantsToolHooks ? TOOL_HOOKS_ENABLED_HEADERS : TOOL_HOOKS_DISABLED_HEADERS)
     res.end()

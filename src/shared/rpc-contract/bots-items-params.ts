@@ -46,7 +46,11 @@ export const BotItemsAdd = lazyZodSchema(() =>
     /** `--for bot:<name>`: the item is made for that bot, through its request mail. */
     forBot: OptionalString,
     /** With `--for`, that bot's chat; alone, another chat of the caller's bot. */
-    chat: OptionalString
+    chat: OptionalString,
+    /** Optional standing program id linked to this item (`--program`). */
+    programId: OptionalString,
+    /** Optional memory scope key linked to this item (`--scope`). */
+    scopeKey: OptionalString
   })
 )
 
@@ -136,6 +140,10 @@ export const BotItemsList = lazyZodSchema(() =>
     here: OptionalBoolean,
     /** Only items linking this PR, URL or file (a PR URL and `owner/repo#n` match). */
     link: OptionalString,
+    /** Only items associated with this standing program id (`--program`). */
+    programId: OptionalString,
+    /** Only items associated with this memory scope key (`--scope`). */
+    scopeKey: OptionalString,
     /** Every person's items, not only those of whom the calling chat is for. */
     everyone: OptionalBoolean,
     limit: OptionalPositiveInt,

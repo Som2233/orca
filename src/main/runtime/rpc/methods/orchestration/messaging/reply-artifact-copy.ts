@@ -1,5 +1,6 @@
 // Low-level symlink-safe file validation and bounded copy helpers for reply deliverable artifacts.
 
+import { createHash } from 'node:crypto'
 import { constants, type Stats } from 'node:fs'
 import { lstat, mkdir, open, realpath, type FileHandle } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join } from 'node:path'
@@ -186,8 +187,9 @@ export async function copyFileBounded(
   destination: FileHandle,
   captureMarkdownPrefix: boolean,
   maxBytes: number = MAX_REPLY_ARTIFACT_BYTES
-): Promise<{ sizeBytes: number; markdownPrefix: string }> {
+): Promise<{ sizeBytes: number; markdownPrefix: string; sha256: string }> {
   const chunk = Buffer.allocUnsafe(COPY_CHUNK_BYTES)
+  const hasher = createHash('sha256')
   const prefixChunks: Buffer[] = []
   let prefixBytes = 0
   let totalBytes = 0
@@ -196,6 +198,7 @@ export async function copyFileBounded(
     if (bytesRead === 0) {
       break
     }
+    hasher.update(chunk.subarray(0, bytesRead))
     totalBytes += bytesRead
     if (totalBytes > maxBytes) {
       throw new OrchestrationError(
@@ -227,6 +230,7 @@ export async function copyFileBounded(
     : ''
   return {
     sizeBytes: totalBytes,
-    markdownPrefix
+    markdownPrefix,
+    sha256: hasher.digest('hex')
   }
 }

@@ -1,0 +1,72 @@
+// RPC parameter schemas for harness security approvals, host outbox, and composing focus state (SRC-24/25).
+import * as z from 'zod'
+import { GlobalComposingStateSchema, OutboxSeveritySchema } from '../attention/outbox-gate-types'
+import { lazyZodSchema } from '../schema/lazy-zod-schema'
+
+const SHA256_HEX_PATTERN = /^[a-f0-9]{64}$/
+
+export const HarnessApprovalsListParams = lazyZodSchema(() =>
+  z
+    .strictObject({
+      status: z.enum(['pending', 'approved', 'rejected', 'expired']).optional(),
+      originSessionId: z.string().trim().min(1).max(256).optional(),
+      includeChatless: z.boolean().optional(),
+      limit: z.number().int().min(1).max(200).optional()
+    })
+    .optional()
+)
+
+export const HarnessApprovalsDecideParams = lazyZodSchema(() =>
+  z.strictObject({
+    approvalId: z.string().trim().min(1).max(128),
+    decision: z.enum(['approve', 'reject']),
+    payloadDigest: z
+      .string()
+      .regex(SHA256_HEX_PATTERN, 'payloadDigest must be a 64-char sha256 hex'),
+    note: z.string().max(2000).optional(),
+    resumeTurnId: z.string().trim().min(1).max(256).optional()
+  })
+)
+
+export const HarnessOutboxSubmitParams = lazyZodSchema(() =>
+  z.strictObject({
+    proposerSessionId: z.string().trim().min(1).max(256),
+    targetChannelAnchor: z.string().trim().min(1).max(512),
+    severity: OutboxSeveritySchema,
+    renderedBody: z.string().max(64_000),
+    taintedExternal: z.boolean().optional(),
+    m3GrantToken: z.string().trim().min(1).max(256).nullable().optional(),
+    dispatchId: z.string().trim().min(1).max(128).optional(),
+    targetBot: z.string().trim().min(1).max(128).optional()
+  })
+)
+
+export const HarnessAttentionReportComposingParams = GlobalComposingStateSchema
+
+export const HarnessSupervisorSnapshotParams = lazyZodSchema(() => z.strictObject({}).optional())
+
+export const HarnessDeliverablesListParams = lazyZodSchema(() =>
+  z
+    .strictObject({
+      query: z.string().max(256).optional(),
+      limit: z.number().int().min(1).max(500).optional()
+    })
+    .optional()
+)
+
+export const HarnessDeliverablesReadParams = lazyZodSchema(() =>
+  z.strictObject({
+    sha256: z.string().regex(SHA256_HEX_PATTERN, 'sha256 must be a 64-char sha256 hex'),
+    fileName: z.string().trim().min(1).max(256),
+    includePreview: z.boolean().optional()
+  })
+)
+
+export type HarnessApprovalsListInput = z.infer<typeof HarnessApprovalsListParams>
+export type HarnessApprovalsDecideInput = z.infer<typeof HarnessApprovalsDecideParams>
+export type HarnessOutboxSubmitInput = z.infer<typeof HarnessOutboxSubmitParams>
+export type HarnessAttentionReportComposingInput = z.infer<
+  typeof HarnessAttentionReportComposingParams
+>
+export type HarnessDeliverablesListInput = z.infer<typeof HarnessDeliverablesListParams>
+export type HarnessDeliverablesReadInput = z.infer<typeof HarnessDeliverablesReadParams>

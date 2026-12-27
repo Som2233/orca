@@ -65,4 +65,6 @@ export type AgentAttentionSurface = {
   isWorkspaceMuted: (workspaceId: string) => boolean
   /** The subject on screen inside a container, if the container shows one. */
   resolveViewedSubjectKey: (groupId: string) => string | null
+  /** True while the user is actively composing across any protected input surface (SRC-25). */
+  isUserComposing?: () => boolean
 }

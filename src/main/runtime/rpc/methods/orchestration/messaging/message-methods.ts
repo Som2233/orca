@@ -1,3 +1,4 @@
+import { ORCHESTRATION_HANDBACK_METHOD } from './handback-method'
 import { ORCHESTRATION_REPLY_METHOD } from './reply-method'
 import { defineOrchestrationMethod } from '../access/orchestration-method-access'
 import { inspectedRunAccess, taskCreateAccess, taskUpdateAccess } from '../access/run-access-rules'
@@ -21,6 +22,7 @@ import { TaskUpdateParams } from './task-update-params'
 
 export const ORCHESTRATION_MESSAGE_METHODS = [
   ORCHESTRATION_REPLY_METHOD,
+  ORCHESTRATION_HANDBACK_METHOD,
   defineOrchestrationMethod({
     name: 'orchestration.inbox',
     permission: 'workspace',

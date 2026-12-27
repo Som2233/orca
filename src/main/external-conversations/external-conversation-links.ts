@@ -108,12 +108,44 @@ export function chatMailPlace(
   sessionId: string,
   from: AgentMessageSource
 ): ChatMailPlace | null {
+  const route = resolveTrack2SideChatReplyRoute(store, sessionId, from)
+  if (!route) {
+    return null
+  }
+  const linked = findLink(store, route.conversation)
+  if (!linked) {
+    return null
+  }
+  return {
+    place: conversationPlaceText(linked.link),
+    answersThere: route.answersInExternalThread
+  }
+}
+
+export type Track2SideChatReplyRoute = {
+  track: 'track2_connector_side'
+  sideChatSessionId: string
+  conversation: ConversationKey
+  answersInExternalThread: boolean
+}
+
+/** Routes Track 2 external-thread replies back to their bound Connector Side Chat (SRC-23). */
+export function resolveTrack2SideChatReplyRoute(
+  store: ExternalConversationLinkStore,
+  sessionId: string,
+  from: AgentMessageSource
+): Track2SideChatReplyRoute | null {
   const linked = findLinkForSession(store, sessionId)
   if (!linked || linked.link.bot?.kind === 'bot-chat') {
     return null
   }
   const mail = { kind: 'message' as const, role: 'user' as const, blocks: [], from }
-  return { place: conversationPlaceText(linked.link), answersThere: isConversationReport(mail) }
+  return {
+    track: 'track2_connector_side',
+    sideChatSessionId: linked.link.sessionId,
+    conversation: { source: linked.link.source, externalId: linked.link.externalId },
+    answersInExternalThread: isConversationReport(mail)
+  }
 }
 
 export function findConversationChat(

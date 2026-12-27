@@ -9,6 +9,7 @@ export const NATIVE_CHAT_ARTIFACT_MAX_PER_MESSAGE = 16
 export const NATIVE_CHAT_ARTIFACT_PREVIEW_MAX_BYTES = 512 * 1024
 export const NATIVE_CHAT_ARTIFACT_HREF_PREFIX = 'artifact:'
 export const NATIVE_CHAT_DELIVERABLES_SUBDIR = 'deliverables'
+export const DELIVERABLES_CAS_DIR_NAME = 'deliverables-cas'
 
 export const DELIVERABLE_ARTIFACT_ALLOWED_EXTENSIONS = [
   '.md',
@@ -64,5 +65,6 @@ export type DeliverableArtifactMetadata = {
   title?: string
   summary?: string
   sizeBytes: number
+  sha256?: string
   sourceBotName?: string
 }

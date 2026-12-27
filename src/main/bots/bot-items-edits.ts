@@ -43,12 +43,14 @@ export class BotItemsEdits extends BotItemsReads {
   ): BotItemWriteOutcome {
     const uid = input.uid ?? randomUUID()
     const next = this.db.prepare('SELECT COALESCE(MAX(number), 0) + 1 AS next FROM items').get()
+    const programId = input.programId?.trim() || null
+    const scopeKey = input.scopeKey?.trim() || null
     this.db
       .prepare(
         `INSERT INTO items (uid, number, owner_bot_id, chat_id, source, made_by, acts_for_accounts,
-           title, description, done_means, status, version, last_event_id, last_activity_at,
-           created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?)`
+           program_id, scope_key, title, description, done_means, status, version, last_event_id,
+           last_activity_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?)`
       )
       .run(
         uid,
@@ -60,6 +62,8 @@ export class BotItemsEdits extends BotItemsReads {
         input.actsForAccounts
           ? JSON.stringify([...new Set(input.actsForAccounts)].toSorted())
           : null,
+        programId,
+        scopeKey,
         input.title,
         input.description ?? null,
         input.doneMeans ?? null,
@@ -75,6 +79,8 @@ export class BotItemsEdits extends BotItemsReads {
       {
         title: input.title,
         status: input.status,
+        ...(programId ? { programId } : {}),
+        ...(scopeKey ? { scopeKey } : {}),
         ...(input.description !== undefined ? { description: input.description } : {}),
         ...(input.doneMeans !== undefined ? { doneMeans: input.doneMeans } : {}),
         ...(input.links.length > 0 ? { links: input.links.map(linkWords) } : {}),

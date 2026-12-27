@@ -1,5 +1,7 @@
 import { errorMessage } from '#shared/errors/error-message'
 import type {
+  BotCapabilitiesBundleProposeResult,
+  BotCapabilitiesBundleShowResult,
   BotCapabilitiesCliListResult,
   BotCapabilitiesCliProbeResult,
   BotCapabilityCliEntry
@@ -10,13 +12,16 @@ import {
   BotCapabilitiesCliProbeParams,
   BotCapabilitiesCliRegistryAddParams,
   BotCapabilitiesCliRegistryListParams,
-  BotCapabilitiesCliRegistryRemoveParams
+  BotCapabilitiesCliRegistryRemoveParams,
+  BotCapabilitiesProposeParams,
+  BotCapabilitiesShowParams
 } from '#shared/rpc-contract/bot-capabilities-params'
+import { BotCapabilityBundleStore } from '../../../../bot-capabilities/bot-capability-bundle-store'
 import { botHomeFolder } from '../../../../bots/bot-home'
 import {
   addBotCliAuthorization,
-  readBotCliAllowlist,
-  removeBotCliAuthorization
+  removeBotCliAuthorization,
+  resolveBotAuthorizedCliCommands
 } from '../../../../cli-tools/bot-cli-allowlist-store'
 import {
   addCliRegistryEntry,
@@ -35,14 +40,23 @@ import { refuseFromLook, targetBot } from '../bots-tools-target'
 import { BOT_CAPABILITIES_SKILL_METHODS } from './bot-capabilities-skill-methods'
 
 async function buildBotCliList(
+  botId: string,
   botHome: string,
+  bundleStore: BotCapabilityBundleStore,
   refresh = false
 ): Promise<BotCapabilitiesCliListResult> {
-  const [allowlist, registry] = await Promise.all([readBotCliAllowlist(botHome), readCliRegistry()])
+  const [commands, registry] = await Promise.all([
+    resolveBotAuthorizedCliCommands({
+      botId,
+      botHome,
+      bundleRecord: bundleStore.getBundleRecord(botId)
+    }),
+    readCliRegistry()
+  ])
   const registryByCommand = new Map(registry.entries.map((entry) => [entry.command, entry]))
-  const presence = await probeCliPresencePhase1(allowlist.commands, { refresh })
+  const presence = await probeCliPresencePhase1(commands, { refresh })
 
-  const entries: BotCapabilityCliEntry[] = allowlist.commands.map((command) => {
+  const entries: BotCapabilityCliEntry[] = commands.map((command) => {
     const reg = registryByCommand.get(command)
     const status = presence.get(command)
     const cachedVersion = getCachedCliVersionProbe(command)
@@ -51,6 +65,7 @@ async function buildBotCliList(
       label: reg?.label ?? command,
       description: reg?.description ?? '',
       ...(reg?.docsUrl ? { docsUrl: reg.docsUrl } : {}),
+      ...(reg?.touchesExternalContent ? { touchesExternalContent: true } : {}),
       versionArgs: reg ? effectiveVersionArgs(reg) : ['--version'],
       source: 'bot-mounted',
       present: status?.present ?? false,
@@ -106,7 +121,8 @@ export const BOT_CAPABILITIES_METHODS = [
     params: BotCapabilitiesCliListParams,
     handler: async (params, context) => {
       const bot = targetBot(params, context)
-      return buildBotCliList(botHomeFolder(bot), params.refresh === true)
+      const store = new BotCapabilityBundleStore(context.runtime.getOrchestrationDb())
+      return buildBotCliList(bot.id, botHomeFolder(bot), store, params.refresh === true)
     }
   }),
   defineMethod({
@@ -116,6 +132,12 @@ export const BOT_CAPABILITIES_METHODS = [
     handler: async (params, context) => {
       refuseFromLook(params, context)
       const bot = targetBot(params, context)
+      const store = new BotCapabilityBundleStore(context.runtime.getOrchestrationDb())
+      if (store.getBundleRecord(bot.id) !== null) {
+        throw new InvalidArgumentError(
+          `Bot "${bot.id}" is governed by SQLite capability bundles; submit changes via \`orca bot capabilities propose\`.`
+        )
+      }
       try {
         const result = await addBotCliAuthorization(botHomeFolder(bot), params.command)
         invalidateCliProbeCache(result.command)
@@ -132,6 +154,12 @@ export const BOT_CAPABILITIES_METHODS = [
     handler: async (params, context) => {
       refuseFromLook(params, context)
       const bot = targetBot(params, context)
+      const store = new BotCapabilityBundleStore(context.runtime.getOrchestrationDb())
+      if (store.getBundleRecord(bot.id) !== null) {
+        throw new InvalidArgumentError(
+          `Bot "${bot.id}" is governed by SQLite capability bundles; submit changes via \`orca bot capabilities propose\`.`
+        )
+      }
       try {
         const result = await removeBotCliAuthorization(botHomeFolder(bot), params.command)
         invalidateCliProbeCache(result.command)
@@ -147,11 +175,16 @@ export const BOT_CAPABILITIES_METHODS = [
     params: BotCapabilitiesCliProbeParams,
     handler: async (params, context): Promise<{ results: BotCapabilitiesCliProbeResult[] }> => {
       const bot = targetBot(params, context)
-      const [allowlist, registry] = await Promise.all([
-        readBotCliAllowlist(botHomeFolder(bot)),
+      const store = new BotCapabilityBundleStore(context.runtime.getOrchestrationDb())
+      const [commands, registry] = await Promise.all([
+        resolveBotAuthorizedCliCommands({
+          botId: bot.id,
+          botHome: botHomeFolder(bot),
+          bundleRecord: store.getBundleRecord(bot.id)
+        }),
         readCliRegistry()
       ])
-      const allowedSet = new Set(allowlist.commands)
+      const allowedSet = new Set(commands)
       const targetEntries = registry.entries.filter((entry) => {
         if (params.command) {
           return entry.command === params.command && allowedSet.has(entry.command)
@@ -167,6 +200,40 @@ export const BOT_CAPABILITIES_METHODS = [
         refresh: params.refresh !== false
       })
       return { results }
+    }
+  }),
+  defineMethod({
+    name: 'bots.capabilities.show',
+    ...notShared('workspace'),
+    params: BotCapabilitiesShowParams,
+    handler: (params, context): BotCapabilitiesBundleShowResult => {
+      const bot = targetBot(params, context)
+      const store = new BotCapabilityBundleStore(context.runtime.getOrchestrationDb())
+      return {
+        botId: bot.id,
+        record: store.getBundleRecord(bot.id)
+      }
+    }
+  }),
+  defineMethod({
+    name: 'bots.capabilities.propose',
+    ...notShared('workspace'),
+    params: BotCapabilitiesProposeParams,
+    handler: async (params, context): Promise<BotCapabilitiesBundleProposeResult> => {
+      refuseFromLook(params, context)
+      const bot = targetBot(params, context)
+      if (params.bundle.botId !== bot.id) {
+        throw new InvalidArgumentError(
+          `Bundle botId "${params.bundle.botId}" does not match target bot "${bot.id}".`
+        )
+      }
+      const store = new BotCapabilityBundleStore(context.runtime.getOrchestrationDb())
+      // Proposals always remain pending_owner_approval in security_approval_requests; never activate here.
+      return store.proposeCapabilityBundle({
+        bundle: params.bundle,
+        originSessionId: params.originSessionId ?? params.callerSessionId ?? null,
+        originMessageId: params.originMessageId ?? null
+      })
     }
   }),
   ...BOT_CAPABILITIES_SKILL_METHODS

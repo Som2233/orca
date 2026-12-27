@@ -122,6 +122,7 @@ export class OrchestrationStructuredMailboxPointerDelivery<
   /** A pass is handing this mailbox's mail to its chat now: what it sends isn't in the chat's
    *  journal yet. Ends with the pass, however it ends. */
   handingOver = (mailboxHandle: string): boolean => this.passes.has(mailboxHandle)
+  dispose = (): void => this.burst.dispose()
 
   /** Retry mail parked on this session's settlement or reattach journal edge. */
   onJournalActivity(sessionId: string): void {
@@ -357,7 +358,6 @@ export class OrchestrationStructuredMailboxPointerDelivery<
     }
   }
 
-  private redeliver(mailboxHandle: string): void {
-    ;(this.deps.redeliver ?? ((handle: string) => this.deliverForHandle(handle)))(mailboxHandle)
-  }
+  private redeliver = (h: string): void =>
+    void (this.deps.redeliver ?? ((m: string) => this.deliverForHandle(m)))(h)
 }

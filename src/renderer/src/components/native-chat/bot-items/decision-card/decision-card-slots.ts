@@ -1,7 +1,14 @@
 import type { Bot } from '../../../../../../shared/bot-types'
+import { isBotPrimary } from '../../../../../../shared/bots/bot-primary'
 import type { BotItem } from '../../../../../../shared/bots/bot-items'
 import type { NativeChatTranscriptSlot } from '../../conversation/slots/native-chat-transcript-slots'
 import { resolveDecisionCardChatTarget } from '@/components/bots/items/decision-card-chat-target'
+import {
+  securityApprovalCardSummary,
+  type SecurityApprovalCardItem,
+  type SecurityApprovalKindLabels
+} from './security-approval-client'
+import type { StickyDockCandidate } from './decision-sticky-dock-model'
 
 export type AnchoredDecisionIndex = {
   /** Exact `${uid}\u0000${questionId}` keys for structured ask notes in loaded slots. */
@@ -125,4 +132,73 @@ export function filterUnanchoredNeedsYouItems({
     // Wait until older pages are exhausted before assuming a normal/automation item lacks a journal anchor.
     return !hasMoreHistory
   })
+}
+
+/** Pending chat-originated security approval requests scoped to `sessionId` (Scheme A). */
+export function filterSessionSecurityApprovals(
+  approvals: readonly SecurityApprovalCardItem[],
+  sessionId: string | null
+): SecurityApprovalCardItem[] {
+  if (!sessionId) {
+    return []
+  }
+  return approvals.filter((item) => item.status === 'pending' && item.originSessionId === sessionId)
+}
+
+/** Pending chatless security approval proposals (`originSessionId === null`) for desktop approval views. */
+export function filterChatlessSecurityApprovals(
+  approvals: readonly SecurityApprovalCardItem[]
+): SecurityApprovalCardItem[] {
+  return approvals.filter((item) => item.status === 'pending' && item.originSessionId === null)
+}
+
+/** True when `sessionId` is the primary bot's Home Chat, where chatless CLI proposals surface. */
+export function isPrimaryBotHomeChat(
+  bot:
+    | {
+        readonly id: string
+        readonly hostId?: string
+        readonly chatSessionId?: string | null
+        readonly harnessRole?: Bot['harnessRole']
+      }
+    | null
+    | undefined,
+  sessionId: string | null,
+  primaryBotId: string | null | undefined
+): boolean {
+  if (!bot || !sessionId || bot.chatSessionId !== sessionId) {
+    return false
+  }
+  return isBotPrimary(primaryBotId, bot) || bot.harnessRole === 'primary-router'
+}
+
+/** Combines session-scoped approvals with chatless proposals when viewing the primary Home Chat. */
+export function filterVisibleSessionSecurityApprovals(
+  approvals: readonly SecurityApprovalCardItem[],
+  sessionId: string | null,
+  includeChatless = false
+): SecurityApprovalCardItem[] {
+  const sessionMatched = filterSessionSecurityApprovals(approvals, sessionId)
+  if (!includeChatless) {
+    return sessionMatched
+  }
+  const seen = new Set(sessionMatched.map((item) => item.approvalId))
+  const chatless = filterChatlessSecurityApprovals(approvals).filter(
+    (item) => !seen.has(item.approvalId)
+  )
+  return [...sessionMatched, ...chatless]
+}
+
+/** Projects a pending security approval into a sticky-dock candidate for NativeChatDecisionStickyDock. */
+export function toSecurityApprovalStickyCandidate(
+  item: SecurityApprovalCardItem,
+  kindLabels?: Partial<SecurityApprovalKindLabels>
+): StickyDockCandidate {
+  return {
+    itemUid: item.approvalId,
+    questionId: item.approvalId,
+    summary: securityApprovalCardSummary(item, kindLabels),
+    slotIndex: null,
+    lastActivityAt: item.createdAt
+  }
 }

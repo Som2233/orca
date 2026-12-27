@@ -2,6 +2,13 @@ import { dropReaderlessRunQuestions } from '../questions/readerless-run-question
 import type { OrchestrationDb } from '../orchestration-db'
 import { noteRoutedMessagesToRunMailbox } from './run-mailbox-audience-cache'
 
+export {
+  HAND_BACK_REASONS,
+  recordOrchestrationHandBack,
+  type HandBackReason,
+  type OrchestrationHandBackResult
+} from './orchestration-handback'
+
 /** Mail a settling helper creator never handled, now owned by its Run's mailbox. */
 export type MailHandBack = { mailbox: string; messageIds: string[]; types: string[] }
 

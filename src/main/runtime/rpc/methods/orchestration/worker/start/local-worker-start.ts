@@ -37,6 +37,7 @@ import {
 } from '../../../../../orchestration/workers/launch/worker-start-card'
 import { rebindReusedStructuredWorker } from '../../structured-workers/orchestration-structured-worker-session'
 import { placedWorkerParty } from '../follow-up/worker-follow-up-placement'
+import { resolveWorkerDispatchMemoryContext } from '../../../../../../memory/worker-dispatch-memory-context'
 
 export async function startLocalWorker(args: LocalWorkerStartRequest): Promise<unknown> {
   const { runtime, db, coordinator, callerSession, orchestrationMutation, followUp } = args
@@ -172,6 +173,27 @@ export async function startLocalWorker(args: LocalWorkerStartRequest): Promise<u
     mode = placed.mode
     terminalHandle = placed.terminalHandle
     const { structuredSession, setupReceipt, worktree } = placed
+    const dispatchMemory = await resolveWorkerDispatchMemoryContext({
+      runtime,
+      db,
+      worktreeId: worktree.id,
+      repoId: worktree.repoId,
+      repoSelector: params.repo ?? creationTarget?.repoSelector,
+      callerSession: callerSession?.kind === 'peer' ? null : callerSession,
+      coordinatorHandle: params.from,
+      workerHandle: terminalHandle
+    })
+    if (
+      placed.startupPromptCarried &&
+      (dispatchMemory.scopeMemoryBlock || dispatchMemory.cliMode !== undefined)
+    ) {
+      db.recordDispatchBriefContext(started.dispatch.id, {
+        ...(dispatchMemory.scopeMemoryBlock
+          ? { scopeMemoryBlock: dispatchMemory.scopeMemoryBlock }
+          : {}),
+        ...(dispatchMemory.cliMode !== undefined ? { cliMode: dispatchMemory.cliMode } : {})
+      })
+    }
     const { workerChat, external, created, authority } = placedWorkerParty(placed, chat, terminal)
     const setupStage = {
       db,
@@ -248,6 +270,8 @@ export async function startLocalWorker(args: LocalWorkerStartRequest): Promise<u
         readinessDeadline: deliveryDeadline,
         effects,
         terminalRevealWarning: warning,
+        scopeMemoryBlock: dispatchMemory.scopeMemoryBlock,
+        cliMode: dispatchMemory.cliMode,
         onStage
       })
     }

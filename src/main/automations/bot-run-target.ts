@@ -3,6 +3,8 @@ import type { Bot } from '../../shared/bot-types'
 import type { GlobalSettings } from '../../shared/settings/global-settings-types'
 import type { FolderWorkspace } from '../../shared/folder-workspaces/folder-workspace-types'
 import { folderWorkspaceKey } from '../../shared/workspace/identity/workspace-scope'
+import { isBotPrimary } from '../../shared/bots/bot-primary'
+import { resolveHarnessAutomationTargetPolicy } from '../../shared/automation-bot-target'
 import { botAutomationSetup, botOnSetup } from '../../shared/bots/bot-agent-setup'
 import { botsBlockedByTeam } from '../bots/access/bot-team-policy'
 import {
@@ -24,6 +26,7 @@ type BotTargetStore = {
   getSettings: () => Pick<GlobalSettings, 'botsEnabled'>
   getBots?: () => Bot[]
   getFolderWorkspaces: () => FolderWorkspace[]
+  getUI?: () => { primaryBotId?: string | null }
 }
 
 // Skip coalescing keys on exact error text.
@@ -31,7 +34,8 @@ export const BOT_FOLDER_MISSING = AUTOMATION_RUN_FAILURE_COPY.botFolderMissing
 
 export function resolveBotAutomationRunTarget(
   store: BotTargetStore,
-  target: AutomationBotTarget
+  target: AutomationBotTarget,
+  trigger: 'schedule' | 'event' | 'manual' = 'schedule'
 ): AutomationBotRunTarget | ({ ok: false } & AutomationRunFailure) {
   if (botsBlockedByTeam()) {
     return { ok: false, ...automationRunFailure('botsOffByTeam') }
@@ -51,13 +55,19 @@ export function resolveBotAutomationRunTarget(
   if (!folder) {
     return { ok: false, ...automationRunFailure('botFolderMissing') }
   }
-  const setup = botAutomationSetup(target, bot)
+  const isPrimaryOrHarnessBot =
+    isBotPrimary(store.getUI?.()?.primaryBotId, bot) || bot.harnessRole !== undefined
+  const policy = resolveHarnessAutomationTargetPolicy(target, {
+    isPrimaryOrHarnessBot,
+    trigger
+  })
+  const setup = botAutomationSetup({ ...target, runsIn: policy.runsIn }, bot)
   return {
     ok: true,
     cwd: folder.folderPath,
     // The run starts on the automation's own setup when it has one; the bot's identity stays.
     bot: setup.own ? botOnSetup(bot, setup) : bot,
     workspaceId: folderWorkspaceKey(folder.id),
-    runsIn: target.runsIn
+    runsIn: policy.runsIn
   }
 }

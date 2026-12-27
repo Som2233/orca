@@ -44,7 +44,12 @@ export const TASK_COLUMNS = [
   'deps',
   'result',
   'created_at',
-  'completed_at'
+  'completed_at',
+  'verification_status',
+  'mandate_tier',
+  'primary_surface_kind',
+  'is_integration_node',
+  'reassignment_count'
 ] as const satisfies readonly (keyof TaskRow)[]
 
 export const DISPATCH_CONTEXT_COLUMNS = [

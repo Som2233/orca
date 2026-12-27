@@ -18,7 +18,10 @@ import {
 } from '../../shared/native-chat/transcript/images/native-chat-sent-image-prompt-markers'
 import { statusOf } from './bot-items-rows'
 import type { BotItemEventRecord, BotItemRecord } from './bot-items-schema'
-import { BOT_ITEM_WAITING_CHECK_BACK_WHY } from './bot-item-waiting-check-back'
+import {
+  BOT_ITEM_WAITING_CHECK_BACK_WHY,
+  BOT_ITEM_WAITING_CHECK_BACK_WHY_24H
+} from './bot-item-waiting-check-back'
 
 const REASK_GUIDANCE =
   "A new set replaces earlier unanswered questions: if any still matter, re-ask only those with one short `--comment` line saying what you took from the answers — don't re-ask answered ones."
@@ -92,9 +95,13 @@ export function botItemChangeMail(
   const body = lines.map(({ event, item, what }) => {
     if (isWaitingCheckBack(event)) {
       const note = str(event.data.note)
+      const duration =
+        event.actor.kind === 'orca' && event.actor.why === BOT_ITEM_WAITING_CHECK_BACK_WHY_24H
+          ? '24 hours'
+          : '1 hour'
       const waited = note
-        ? `Item ${item.number} has waited 3 days on '${inlineUntrusted(note, 400)}' with nothing set to wake you.`
-        : `Item ${item.number} has waited 3 days with nothing set to wake you.`
+        ? `Item ${item.number} has waited ${duration} on '${inlineUntrusted(note, 400)}' with nothing set to wake you.`
+        : `Item ${item.number} has waited ${duration} with nothing set to wake you.`
       return `- ${waited} Check it, then set a wait, move it, or close it. (event ${botItemEventId(event.id)})`
     }
     const said = event.kind === 'commented' ? commentWords(event, imagesBefore) : ''
@@ -299,12 +306,13 @@ function isAnswer(event: BotItemEventRecord): boolean {
   return event.kind === 'commented' && typeof event.data.answers === 'string'
 }
 
-/** Orca's 3-day check-back on a note-only Waiting item. */
+/** Orca's 1h / 24h check-back on a note-only Waiting item. */
 function isWaitingCheckBack(event: BotItemEventRecord): boolean {
   return (
     event.kind === 'commented' &&
     event.actor.kind === 'orca' &&
-    event.actor.why === BOT_ITEM_WAITING_CHECK_BACK_WHY
+    (event.actor.why === BOT_ITEM_WAITING_CHECK_BACK_WHY ||
+      event.actor.why === BOT_ITEM_WAITING_CHECK_BACK_WHY_24H)
   )
 }
 

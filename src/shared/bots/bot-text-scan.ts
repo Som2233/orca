@@ -63,9 +63,25 @@ function hasKeyShape(line: string): boolean {
   return SECRET_SHAPE.test(line) || FULL_LENGTH_KEY.test(line)
 }
 
-function looksSecret(line: string): boolean {
+export function looksSecret(line: string): boolean {
   // redactString is the log redactor; anything it would rewrite is a line to leave out.
   return SECRET_LINE.test(wordsOf(line)) || hasKeyShape(line) || redactString(line) !== line
+}
+
+/** Returns true when any line or key block in `text` looks like secret material. */
+export function containsSecretText(text: string): boolean {
+  const lines = text.replace(/\r\n/g, '\n').split('\n')
+  const blocks = keyBlockLines(lines)
+  for (let index = 0; index < lines.length; index += 1) {
+    if (blocks[index] !== null) {
+      return true
+    }
+    const line = lines[index]
+    if (looksSecret(line) || hasSecretQueryParam(line)) {
+      return true
+    }
+  }
+  return false
 }
 
 type SecretRead = {

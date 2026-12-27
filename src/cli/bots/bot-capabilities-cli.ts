@@ -16,6 +16,7 @@ import { callerChat } from '../automations/automation-caller-chat'
 import type { CommandHandler, HandlerContext } from '../dispatch/dispatch'
 import { printResult } from '../output/command-result-output'
 import { callBots, findBot } from './bot'
+import { BOT_CAPABILITIES_BUNDLE_HANDLERS } from './bot-capabilities-bundle-cli'
 
 async function botTarget(context: Pick<HandlerContext, 'flags' | 'client'>) {
   const selector = getPresentStringFlag(context.flags, 'bot')
@@ -122,6 +123,7 @@ export const BOT_CAPABILITIES_HANDLERS: Record<string, CommandHandler> = {
     const description = getPresentStringFlag(flags, 'description')
     const versionArgs = parseVersionArgsFlag(flags)
     const docsUrl = getPresentNonBlankStringFlag(flags, 'docs-url')
+    const touchesExternalContent = flags.has('touches-external-content')
     const result = await callBots<{ entry: CliRegistryEntry }>(
       client,
       'bots.capabilities.cliRegistry.add',
@@ -130,7 +132,8 @@ export const BOT_CAPABILITIES_HANDLERS: Record<string, CommandHandler> = {
         ...(label ? { label } : {}),
         ...(description !== undefined ? { description } : {}),
         ...(versionArgs ? { versionArgs } : {}),
-        ...(docsUrl ? { docsUrl } : {})
+        ...(docsUrl ? { docsUrl } : {}),
+        ...(touchesExternalContent ? { touchesExternalContent: true } : {})
       }
     )
     printResult(result, json, ({ entry }) => `Registered CLI tool ${entry.command}.`)
@@ -270,5 +273,6 @@ export const BOT_CAPABILITIES_HANDLERS: Record<string, CommandHandler> = {
         ? `Removed short summary for ${removedKey}.`
         : `No short summary was set for ${removedKey}.`
     )
-  }
+  },
+  ...BOT_CAPABILITIES_BUNDLE_HANDLERS
 }

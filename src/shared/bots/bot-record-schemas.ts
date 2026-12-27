@@ -29,6 +29,16 @@ export const BOT_NEW_AGENT_PRIORITY: readonly BotAgent[] = BOT_AGENTS.flatMap((a
   agent === 'antigravity' ? [] : agent === 'pi' ? [agent, 'antigravity' as const] : [agent]
 )
 
+export const BOT_HARNESS_ROLES = [
+  'primary-router',
+  'verifier',
+  'memory-keeper',
+  'composable-worker'
+] as const
+
+export const BotHarnessRoleSchema = lazyZodSchema(() => z.enum(BOT_HARNESS_ROLES))
+export type BotHarnessRole = (typeof BOT_HARNESS_ROLES)[number]
+
 export const BOT_NAME_MAX_LENGTH = 64
 export const BOT_HANDED_PAIRED_WORKSPACES_MAX = 50
 export const BOT_MAX_MEMBERS = 200
@@ -299,6 +309,8 @@ export const BotSchema = lazyZodSchema(() =>
     sharedFrom: BotSharedFromSchema.optional().catch(undefined),
     /** The built-in template it was made from. */
     templateId: z.string().max(64).optional().catch(undefined),
+    /** Optional harness control-plane role; absent defaults to standard backward-compatible bot behavior. */
+    harnessRole: BotHarnessRoleSchema.optional().catch(undefined),
     createdAt: z.number(),
     updatedAt: z.number()
   })

@@ -15,10 +15,18 @@ export type BotItemOpenWorker = {
   state: 'working' | 'unknown'
 }
 export type BotItemOpenAutomation = { ref: string; name: string | null }
+export type BotItemPendingAsk = { askId: string; targetBot: string; state: string }
+export type BotItemIncompleteVerification = {
+  taskId: string
+  mandateTier: string
+  verificationStatus: string
+}
 export type BotItemOpenWork = {
   pullRequests: BotItemOpenPullRequest[]
   workers: BotItemOpenWorker[]
   automations: BotItemOpenAutomation[]
+  pendingAsks?: BotItemPendingAsk[]
+  incompleteVerifications?: BotItemIncompleteVerification[]
 }
 
 /** Derives open/draft PRs, live workers, and active waits from joined item links. */
@@ -62,4 +70,8 @@ export function botItemOpenWork(links: readonly BotItemLinkView[]): BotItemOpenW
 }
 
 export const hasBotItemOpenWork = (w: BotItemOpenWork): boolean =>
-  w.pullRequests.length > 0 || w.workers.length > 0 || w.automations.length > 0
+  w.pullRequests.length > 0 ||
+  w.workers.length > 0 ||
+  w.automations.length > 0 ||
+  (w.pendingAsks?.length ?? 0) > 0 ||
+  (w.incompleteVerifications?.length ?? 0) > 0
