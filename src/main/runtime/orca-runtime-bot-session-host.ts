@@ -35,6 +35,7 @@ import {
   registerRuntimeCapabilityBundleStore
 } from '../bot-capabilities/bot-capability-bundle-store'
 import { tryStampExternalOriginMessageTaint } from '../bots/external-taint-lease-stamp'
+import { installHarnessRuntimeLifecycle } from './orchestration/workers/turn-stops/harness-runtime-lifecycle'
 import { OrcaRuntimeWithBots } from './orca-runtime-bots'
 
 /** The bot side of the structured chat host and phone attention, layered on the bots it reads. */
@@ -89,8 +90,10 @@ export abstract class OrcaRuntimeWithBotSessionHost extends OrcaRuntimeWithBots 
     store: () => RuntimeStore,
     wire: typeof botStructuredSessionWiring
   ) {
-    const capabilityBundles = new BotCapabilityBundleStore(this.getOrchestrationDb())
+    const orchestrationDb = this.getOrchestrationDb()
+    const capabilityBundles = new BotCapabilityBundleStore(orchestrationDb)
     registerRuntimeCapabilityBundleStore(capabilityBundles)
+    installHarnessRuntimeLifecycle(orchestrationDb)
     const botsAtInstall = this.store?.getBots?.() ?? []
     for (const bot of botsAtInstall) {
       void capabilityBundles

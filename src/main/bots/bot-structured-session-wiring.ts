@@ -3,6 +3,11 @@ import type { Bot } from '../../shared/bot-types'
 import { createBotProviderSwitchWiring } from './bot-provider-switch-sync'
 import { BoundedMap } from '../../shared/collections/bounded-map'
 import { botHomeFolder, localBotHomeFilesystem } from './bot-home'
+import {
+  issueSessionCallerToken,
+  ORCA_SESSION_CALLER_TOKEN_ENV,
+  revokeCallerTokensForSession
+} from '../runtime/rpc/dispatch/caller-session-token-registry'
 import { createBotContextClearedHook } from './bot-home-clear'
 import { createBotLookupIndex } from '../../shared/bots/bot-lookup-index'
 import {
@@ -84,6 +89,7 @@ export function botStructuredSessionWiring(
     return bot ? getBotMcpWorkspaceKey(bot, deps.store()) : undefined
   }
   const liveSkills = new Set<string>()
+  const issuedTokenSessions = new Set<string>()
   const disabledOf = (bot: Bot | undefined, store = deps.store()) =>
     bot ? getBotProjectDisabledSkills(bot, store) : undefined
   const turnContext = createBotTurnContext(
@@ -166,8 +172,17 @@ export function botStructuredSessionWiring(
           turnContext.scopeMemoryLaunched?.(record.sessionId, bundle, deps.memoryRoot)
       })
     },
-    resolveSessionEnv: (record, launch) =>
-      resolveBotSessionEnv(botOfRecord(record), deps.store(), record.provider, launch),
+    resolveSessionEnv: async (record, launch) => {
+      const bot = botOfRecord(record)
+      const env = await resolveBotSessionEnv(bot, deps.store(), record.provider, launch)
+      const { token } = issueSessionCallerToken({
+        orcaSessionId: record.sessionId,
+        processIncarnation: launch?.cwd ?? record.sessionId,
+        botId: bot?.id ?? null
+      })
+      issuedTokenSessions.add(record.sessionId)
+      return { ...env, [ORCA_SESSION_CALLER_TOKEN_ENV]: token }
+    },
     // The agent turned its roots down after launch: its next turn gets the list.
     reportSessionLinkedSkills: (sessionId, linkedSkills) => {
       // Later links reach it as a list with paths; an empty folder left it nothing to resend.
@@ -269,7 +284,13 @@ export function botStructuredSessionWiring(
         turnContext.turnReplied?.(sessionId, turnId, readItems)
         deps.turnReplied(sessionId, turnId, placed)
       },
-      dispose: ownSkills.dispose
+      dispose: () => {
+        for (const sessionId of issuedTokenSessions) {
+          revokeCallerTokensForSession(sessionId)
+        }
+        issuedTokenSessions.clear()
+        ownSkills.dispose()
+      }
     },
     readOnlySession,
     quietTurnEnd: (id, outcome, usageLimited) =>

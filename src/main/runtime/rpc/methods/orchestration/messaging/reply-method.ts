@@ -4,7 +4,10 @@ import type { OrchestrationDb } from '../../../../orchestration/db/orchestration
 import type { MessageRow } from '../../../../orchestration/db/orchestration-records'
 import type { OrcaRuntimeService } from '../../../../orca-runtime'
 import { resolveBareOrchestrationRecipient } from './recipient-routing'
-import { isOrcaSessionId } from '../../../../../../shared/agent-session/identity/orca-session-address'
+import {
+  isOrcaSessionId,
+  parseOrcaSessionAddress
+} from '../../../../../../shared/agent-session/identity/orca-session-address'
 import { ORCA_SESSION_ADDRESS_PREFIX } from '../../../../../../shared/agent-session/identity/orca-session-address-prefix'
 import { rejectUnsupportedReplyArtifacts, stageReplyArtifactsForRecipient } from './reply-artifacts'
 import { answerSenderRelayReport } from '../../../../orchestration/mailbox/senders/answer-sender-relay-report'
@@ -23,10 +26,8 @@ import {
   replayMutationNudge
 } from './mutation-replay-nudge'
 import { botAnswerPayload, groupAnswerTurn } from './bot-request-outcome'
-import {
-  commitCrossBotDispatchStagingOnReply,
-  resolveCrossBotDispatchLeaseOnReply
-} from '../../../../../bots/cross-bot-dispatch-surface-lifecycle'
+import { commitCrossBotDispatchStagingOnReply } from '../../../../../bots/cross-bot-dispatch-surface-lifecycle'
+import { runLiveReplyVerificationPipeline } from '../../../../orchestration/coordinator/verification/reply-verification-lifecycle'
 import { runtimeBotGroups } from '../../../../../bots/bot-group-runtime'
 import { resolveCheckedReplyRecipient } from './reply-follow-up'
 import { replyAccess } from './reply-access'
@@ -223,6 +224,13 @@ export const ORCHESTRATION_REPLY_METHOD = defineOrchestrationMethod({
       orchestrationCaller,
       artifacts: params.artifacts
     })
+    const verifiedReply = await runLiveReplyVerificationPipeline({
+      db,
+      askId: original.id,
+      replyBody: params.body,
+      recipientSessionId: parseOrcaSessionAddress(recipient.to),
+      stagedArtifacts
+    })
     await commitCrossBotDispatchStagingOnReply(db, original.id)
     // The answer's record and its mail commit together, so a crash between them can't keep one alone.
     const reply = runLifecycleWriteTransaction(db.db, 'reply_with_answer', () => {
@@ -233,7 +241,7 @@ export const ORCHESTRATION_REPLY_METHOD = defineOrchestrationMethod({
         senderDispatchId,
         to: recipient.to,
         subject: replySubject(original.subject),
-        body: params.body,
+        body: verifiedReply.body,
         threadId: original.thread_id ?? original.id,
         replyTo: original.id,
         runId: recipient.runId,
@@ -243,12 +251,13 @@ export const ORCHESTRATION_REPLY_METHOD = defineOrchestrationMethod({
       db.markAsRead([original.id], { kind: 'reply' })
       return stored
     })
-    resolveCrossBotDispatchLeaseOnReply(db, original.id)
     // Written only now, so a reply refused above (the room's second answer) never shows in it.
     if (answerTurn) {
-      runtimeBotGroups(runtime).saveAnswer(answerTurn, params.body)
+      runtimeBotGroups(runtime).saveAnswer(answerTurn, verifiedReply.body)
     }
-    await releaseLeaseAfterVerifiedReply({ db, askId: original.id }).catch(() => undefined)
+    await releaseLeaseAfterVerifiedReply({ db, askId: original.id, skipStagingCommit: true }).catch(
+      () => undefined
+    )
 
     const warnings = [recipient.warning, supersededWarning].filter(
       (warning) => warning !== undefined

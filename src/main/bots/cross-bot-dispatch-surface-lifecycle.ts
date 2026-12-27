@@ -22,6 +22,11 @@ import {
   getWatchdogLease,
   type WatchdogLeaseRecord
 } from './execution-surface-provisioner'
+import {
+  armRuntimeWatchdogLease,
+  cancelRuntimeWatchdogLease
+} from '../runtime/orchestration/workers/turn-stops/harness-runtime-lifecycle'
+import { registerAskWatchdogLease } from '../runtime/rpc/methods/bots-asks'
 
 export {
   resolveTurnSenderPrincipal,
@@ -164,7 +169,7 @@ export async function prepareCrossBotDispatchSurface(input: {
       const bareSessionId = targetChatId.startsWith(ORCA_SESSION_ADDRESS_PREFIX)
         ? targetChatId.slice(ORCA_SESSION_ADDRESS_PREFIX.length)
         : targetChatId
-      const lease = provisioner.acquireLease({
+      const lease = registerAskWatchdogLease(input.db, {
         askId: input.askId,
         dispatchId: input.dispatchId ?? null,
         targetBot: input.targetBotId,
@@ -180,8 +185,9 @@ export async function prepareCrossBotDispatchSurface(input: {
         exclusiveResources: targetBundle?.mountsAndLocks.exclusiveResources,
         taintedExternal: input.taintedExternal === true,
         slaTier: targetBundle?.routingCard.slaTier ?? 'routine_ops',
-        slaOverrideMs: targetBundle?.routingCard.slaOverrideMs
+        bundleSlaOverrideMs: targetBundle?.routingCard.slaOverrideMs
       })
+      armRuntimeWatchdogLease(input.db, lease)
       leaseAcquired = true
       return lease
     },
@@ -228,5 +234,6 @@ export function resolveCrossBotDispatchLeaseOnReply(
   if (!lease || (lease.state !== 'active' && lease.state !== 'nudged')) {
     return null
   }
+  cancelRuntimeWatchdogLease(db, askId)
   return new ExecutionSurfaceProvisioner(db).resolveLease(askId, now)
 }

@@ -33,11 +33,16 @@ export async function checkBotItemCloseGuard(args: {
   context.signal?.throwIfAborted()
   const links = await botItems.join.readCloseGuardLinkViews(rawLinks)
   context.signal?.throwIfAborted()
+  const orchestrationDb =
+    typeof context.runtime.getOrchestrationDb === 'function'
+      ? context.runtime.getOrchestrationDb()
+      : null
   const { openWork } = await inspectBotItemCloseGuard(
     links,
     botItems.refreshPrState,
     Date.now,
-    context.signal
+    context.signal,
+    orchestrationDb
   )
   context.signal?.throwIfAborted()
   assertBotItemCloseAllowed(item, to, openWork)

@@ -12,6 +12,7 @@ import { markLeaseTaintedExternal } from '../../../../bots/tool-relay/authorized
 import { transcribePitfallNote } from '../../../../memory/event-note-transcriber'
 import { runLifecycleWriteTransaction } from '../../db/lifecycle-write-transaction-runner'
 import type { OrchestrationDb } from '../../db/orchestration-db'
+import { sessionCallerOf } from '../../addressing/orchestration-caller-identity'
 
 export { markLeaseTaintedExternal as markSessionTaintedExternal }
 
@@ -209,4 +210,50 @@ export async function observeBrowserResponseForHarness(
     now
   })
   return { tainted: true, frozen }
+}
+
+/** Synchronously freezes an active lease when a connector gateway responds with 401/403/429. */
+export async function observeConnectorChallengeForHarness(
+  runtime: { getOrchestrationDb?: () => OrchestrationDb },
+  sessionId: string,
+  statusCode: number | null | undefined,
+  detail?: string
+): Promise<FreezeLeaseForAuthChallengeResult | null> {
+  const detected = detectAuthOrRateLimitChallenge({ statusCode, text: detail })
+  if (!detected.detected || typeof runtime.getOrchestrationDb !== 'function') {
+    return null
+  }
+  const db = runtime.getOrchestrationDb()
+  const activeLease = db.db
+    .prepare(
+      `SELECT ask_id FROM cross_bot_watchdog_leases
+       WHERE orca_session_id = ? AND state IN ('active', 'nudged')
+       ORDER BY updated_at DESC LIMIT 1`
+    )
+    .get(sessionId)
+  if (!activeLease || typeof activeLease.ask_id !== 'string') {
+    return null
+  }
+  return freezeLeaseForAuthChallenge(db, {
+    askId: activeLease.ask_id,
+    reason: detected.reason ?? 'auth_challenge',
+    channel: 'connector_gateway',
+    detail,
+    originSessionId: sessionId
+  })
+}
+
+/** Tracks built-in browser RPC results for external tainting and 2FA/401/403/429 lock freeze. */
+export async function trackBrowserRpcResponse<T>(
+  ctx: {
+    runtime: { getOrchestrationDb?: () => OrchestrationDb }
+    orchestrationCaller?: Parameters<typeof sessionCallerOf>[0]
+  },
+  result: T
+): Promise<T> {
+  const sessionId = sessionCallerOf(ctx.orchestrationCaller)?.sessionId
+  if (sessionId && typeof ctx.runtime.getOrchestrationDb === 'function') {
+    await observeBrowserResponseForHarness(ctx.runtime.getOrchestrationDb(), sessionId, result)
+  }
+  return result
 }

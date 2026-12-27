@@ -18,7 +18,7 @@ import { header, readBody, RelayRefusal } from './bot-tool-relay-requests'
 import * as answers from './bot-tool-relay-sign-in-answer'
 import { streamRelayUpstreamResponse } from './bot-tool-relay-tools-list-response'
 import * as upstreamClient from './bot-tool-relay-upstream'
-import { dispatchRelayHarnessMcp } from './bot-tool-relay-harness-mcp'
+import { dispatchRelayHarnessMcp, writeRelayFailure } from './bot-tool-relay-harness-mcp'
 
 /** Why a call was aborted: the agent hung up, or the tool, its sign-in or the bot went. */
 const AGENT_LEFT = Symbol('agent left')
@@ -238,37 +238,16 @@ export class BotToolRelay {
       const opts = { folder, serverId, req, res, body, signal, normalizeForAntigravity }
       await processes.handle(opts)
     } catch (error) {
-      this.fail(res, call?.abort.signal, error, label)
+      writeRelayFailure(res, call?.abort.signal, error, label, {
+        agentLeft: AGENT_LEFT,
+        credentialEnded: CREDENTIAL_ENDED,
+        sessionEnded: SESSION_ENDED
+      })
     } finally {
       if (call) {
         this.admission.release(call)
       }
     }
-  }
-
-  private fail(
-    res: ServerResponse,
-    signal: AbortSignal | undefined,
-    error: unknown,
-    label: string
-  ) {
-    const reason: unknown = signal?.aborted ? signal.reason : null
-    if (reason === AGENT_LEFT || res.headersSent) {
-      // A stream that started is cut, never replayed: the call may already have run.
-      res.destroy()
-      return
-    }
-    const refusal =
-      reason === CREDENTIAL_ENDED
-        ? new RelayRefusal(404, SESSION_ENDED)
-        : error instanceof RelayRefusal
-          ? error
-          : new RelayRefusal(502, 'Orca couldn’t reach this tool’s server.')
-    if (refusal.status >= 500 && label) {
-      console.warn(`[bot-tool-relay] ${label} failed: ${refusal.message}`)
-    }
-    res.writeHead(refusal.status, { 'content-type': 'application/json' })
-    res.end(JSON.stringify({ error: refusal.message }))
   }
 
   private async forward(

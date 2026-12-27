@@ -111,6 +111,7 @@
 3 src/main/bots/tool-oauth/bot-tool-owned-sign-in.ts # +1 botOwnTool now reads the credential store in its own file; it always did, through botToolSignInState
 3 src/main/bots/tool-oauth/bot-tool-sign-in-attempts.ts
 7 src/main/bots/tool-oauth/bot-tool-sign-in-flows.ts
+1 src/main/bots/tool-relay/authorized-cli-executor.ts # single-transaction SQLite authority write stamping tainted_external=1 on external CLI invocation (SRC-14/18)
 2 src/main/bots/tool-relay/bot-tool-relay.ts
 4 src/main/browser-passwords/browser-password-chromium-import.ts
 3 src/main/browser-passwords/browser-password-store.ts
@@ -1037,6 +1038,7 @@
 4 src/main/runtime/mobile-cloud-relay/region-selection/relay-region-preference.ts
 2 src/main/runtime/orca-runtime-bots.ts
 1 src/main/runtime/orca-runtime.ts
+1 src/main/runtime/orchestration/coordinator/verification/composable-verification-gate.ts # single-transaction SQLite authority write updating tasks.verification_status after Step 1 / blind verifier verdict (SRC-15)
 1 src/main/runtime/orchestration/crew/orchestration-projection-debt.ts # scoped revision and the existing TEMP debt share a read
 16 src/main/runtime/orchestration/db/attach-orchestration-db-methods.ts
 17 src/main/runtime/orchestration/db/cache-revisions/orchestration-cache-revisions.ts # one-time install and scoped cache reads, with the moved TEMP debt query needed separately only on fallback
@@ -1104,6 +1106,8 @@
 1 src/main/runtime/orchestration/mailbox/questions/question-reconcile.ts # one savepoint per agent-question notice, around orchestration DB writes that were already synchronous, so the notice and its record commit together
 1 src/main/runtime/orchestration/mailbox/senders/sender-dispatch-launch.ts # single-row WITHOUT ROWID revision read replacing PRAGMA data_version to skip unrelated external commits
 2 src/main/runtime/orchestration/workers/lifecycle/context-only-dispatch-release.ts
+1 src/main/runtime/orchestration/workers/turn-stops/auth-challenge-guard.ts # single-transaction SQLite authority write freezing lease and inserting desktop-only L2 security_approval_requests row on 2FA/auth challenge (SRC-18)
+4 src/main/runtime/orchestration/workers/turn-stops/cross-bot-ask-watchdog.ts # single-transaction SQLite authority writes for host-derived heartbeat, TDD diff guard failure tracking, progress reset, and SLA expiry (SRC-17)
 1 src/main/runtime/orchestration/workers/turn-stops/worker-presence-report.ts # one savepoint per real worker presence change, around orchestration DB writes that were already synchronous, so the report and its record commit together
 1 src/main/runtime/orchestration/workers/turn-stops/worker-turn-failure-settlement.ts # one savepoint per worker turn that ended on an unrecoverable provider failure, around orchestration DB writes that were already synchronous, so the settlement and its mail commit together
 1 src/main/runtime/orchestration/workers/turn-stops/worker-turn-stop-report.ts # one savepoint per real worker presence change, around orchestration DB writes that were already synchronous, so the report and its record commit together
@@ -1113,6 +1117,7 @@
 1 src/main/runtime/repositories/runtime-repository-issue-command.ts
 2 src/main/runtime/repositories/runtime-repository-registration-controller.ts
 1 src/main/runtime/repositories/runtime-repository-settings-controller.ts
+2 src/main/runtime/rpc/dispatch/m3-capability-grant-store.ts # single-transaction SQLite authority writes issuing and atomically consuming M3 two-phase commit grants backed by security_approval_requests (SRC-14)
 2 src/main/runtime/rpc/dispatcher.ts
 3 src/main/runtime/rpc/methods/accounts/usage-credentials.ts
 1 src/main/runtime/rpc/methods/bots-tools-owned-sign-in.ts

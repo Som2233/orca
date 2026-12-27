@@ -48,6 +48,7 @@ import {
 } from './connector-act-error'
 import { orcaCloudNeedsSignIn } from '../../../../shared/bots/host-orca-sign-in'
 import { enforceActiveLeaseConnectorWriteGuard } from '../dispatch/mandate-gateway-guard'
+import { observeConnectorChallengeForHarness } from '../../orchestration/workers/turn-stops/auth-challenge-guard'
 
 export { actFailure, ConnectorActError } from './connector-act-error'
 
@@ -271,6 +272,12 @@ export async function actAsBot(
     await refusedAcknowledgement?.()
   }
   if (!answer.ok) {
+    await observeConnectorChallengeForHarness(
+      runtime,
+      sessionId,
+      answer.status,
+      answer.error ?? undefined
+    )
     throw actFailure(verb, ref, answer, {
       server: orcaSignInServer(runtime),
       botName: bot.name

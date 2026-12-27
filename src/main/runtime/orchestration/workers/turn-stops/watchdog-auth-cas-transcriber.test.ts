@@ -36,6 +36,13 @@ import {
   resolveEffectiveSlaMs,
   WATCHDOG_LEASE_TTL_MS
 } from './cross-bot-ask-watchdog'
+import {
+  armRuntimeWatchdogLease,
+  cancelRuntimeWatchdogLease,
+  installHarnessRuntimeLifecycle,
+  recordRuntimeRpcActivity
+} from './harness-runtime-lifecycle'
+import { runLiveReplyVerificationPipeline } from '../../coordinator/verification/reply-verification-lifecycle'
 
 type Harness = { db: OrchestrationDb; dir: string; userData: string; memoryRoot: string }
 const harnesses: Harness[] = []
@@ -431,5 +438,56 @@ describe('SRC-19 deliverables-cas dual-anchoring, atomic lease release, 1h/24h c
     expect(wf.scope).toBe('shared')
     expect(wf.trust).toBe('internal')
     expect(readFileSync(wf.notePath, 'utf8')).toContain('kind: workflow-candidate')
+  })
+
+  it('wires live runtime watchdog lifecycle and live reply verification pipeline end-to-end', async () => {
+    const { db, userData, memoryRoot } = createHarness()
+    const t0 = 1_700_000_000_000
+    let now = t0
+    const lifecycle = installHarnessRuntimeLifecycle(db, {
+      now: () => now,
+      mountToolRelay: false,
+      userDataPath: userData,
+      memoryRoot
+    })
+    try {
+      const lease = registerAskWatchdogLease(db, {
+        askId: 'ask-live-1',
+        dispatchId: 'dsp-live-1',
+        targetBot: 'bot-live',
+        targetChatId: 'chat-live',
+        orcaSessionId: 'sess-live-1',
+        primarySurfaceKind: 'chat_only',
+        slaTier: 'light',
+        now: t0
+      })
+      expect(armRuntimeWatchdogLease(db, lease)).toBe(true)
+      now = t0 + 15_000
+      expect(recordRuntimeRpcActivity(db, { orcaSessionId: 'sess-live-1' })).toBe(1)
+      expect(getWatchdogLease(db, 'ask-live-1')?.heartbeatAt).toBe(now)
+
+      await expect(
+        runLiveReplyVerificationPipeline({
+          db,
+          askId: 'ask-live-1',
+          replyBody: `Leaked ${['api', '_key: ', 'synthetic-live-secret-1'].join('')}`,
+          userDataPath: userData,
+          memoryRoot
+        })
+      ).rejects.toMatchObject({ code: 'step1_probe_failed' })
+
+      const clean = await runLiveReplyVerificationPipeline({
+        db,
+        askId: 'ask-live-1',
+        replyBody: 'Clean verified reply output.',
+        userDataPath: userData,
+        memoryRoot
+      })
+      expect(clean.verificationRan).toBe(true)
+      expect(clean.body).toBe('Clean verified reply output.')
+      expect(cancelRuntimeWatchdogLease(db, 'ask-live-1')).toBe(true)
+    } finally {
+      lifecycle.dispose()
+    }
   })
 })

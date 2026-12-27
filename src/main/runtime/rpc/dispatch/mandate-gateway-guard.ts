@@ -10,6 +10,7 @@ import {
   type VerifiedCallerLeaseContext
 } from './caller-session-token-registry'
 import { consumeM3ApiOrUiStep } from './m3-capability-grant-store'
+import { recordRuntimeRpcActivity } from '../../orchestration/workers/turn-stops/harness-runtime-lifecycle'
 import {
   HIGH_IMPACT_M3_METHODS,
   isDirectExternalConnectorWrite,
@@ -131,6 +132,54 @@ function resolveEffectiveMandateTier(
   return null
 }
 
+function enforceM3GrantStep(
+  input: EnforceMandateGatewayInput,
+  mode: MandateGatewayMode,
+  context: {
+    dispatchId: string
+    botId: string
+    resourceKey: string | null
+  }
+): MandateGatewayDecision | null {
+  const needsM3 =
+    input.requireM3Grant === true ||
+    HIGH_IMPACT_M3_METHODS.has(input.method) ||
+    Boolean(input.m3GrantToken)
+  if (!needsM3 || !isM3TwoPhaseGrantEnabled(input.env)) {
+    return null
+  }
+  const grantToken = input.m3GrantToken?.trim()
+  if (!grantToken) {
+    return handleViolation(
+      mode,
+      input.method,
+      new OrchestrationError(
+        'm3_token_required',
+        `RPC "${input.method}" requires an approved M3 capability grant token.`
+      ),
+      input.onAuditViolation
+    )
+  }
+  try {
+    consumeM3ApiOrUiStep(input.db, {
+      grantToken,
+      dispatchId: context.dispatchId,
+      targetBot: context.botId,
+      canonicalParams: input.params,
+      resourceKey: context.resourceKey,
+      currentOrigin: input.currentOrigin,
+      actionClass: input.actionClass,
+      now: input.now
+    })
+  } catch (error) {
+    if (error instanceof OrchestrationError) {
+      return handleViolation(mode, input.method, error, input.onAuditViolation)
+    }
+    throw error
+  }
+  return null
+}
+
 /**
  * Enforces Scheme B mandate gateway: caller token fencing, single-lease resource isolation,
  * direct connector write block, M1 zero-write block, and M3 2PC grant consumption.
@@ -152,20 +201,23 @@ export function enforceMandateGateway(input: EnforceMandateGatewayInput): Mandat
   }
 
   const lease = verified.lease
+  if (lease || verified.binding?.orcaSessionId) {
+    recordRuntimeRpcActivity(input.db, {
+      askId: lease?.askId ?? null,
+      orcaSessionId: verified.binding?.orcaSessionId ?? null
+    })
+  }
   const targetResourceKey = input.targetResourceKey?.trim() || null
-  if (targetResourceKey) {
-    const leasedKey = lease?.surfaceLockKey ?? null
-    if (!leasedKey || leasedKey !== targetResourceKey) {
-      return handleViolation(
-        mode,
-        input.method,
-        new OrchestrationError(
-          'resource_not_leased',
-          `Resource "${targetResourceKey}" is not leased by this dispatch (active lease: ${leasedKey ?? 'none'}).`
-        ),
-        input.onAuditViolation
-      )
-    }
+  if (targetResourceKey && lease?.surfaceLockKey !== targetResourceKey) {
+    return handleViolation(
+      mode,
+      input.method,
+      new OrchestrationError(
+        'resource_not_leased',
+        `Resource "${targetResourceKey}" is not leased by this dispatch (active lease: ${lease?.surfaceLockKey ?? 'none'}).`
+      ),
+      input.onAuditViolation
+    )
   }
 
   const mandateTier = resolveEffectiveMandateTier(input.db, input, verified)
@@ -184,57 +236,29 @@ export function enforceMandateGateway(input: EnforceMandateGatewayInput): Mandat
     )
   }
 
-  if (mandateTier === 'M1_READ_AND_REPORT' && isWriteRpcMethod(input.method, input.params)) {
-    const allowedInM1 = activeBundle?.policyAndProbes.m1AllowedRpcMethods.includes(input.method)
-    if (!allowedInM1) {
-      return handleViolation(
-        mode,
-        input.method,
-        new OrchestrationError(
-          'mandate_denied',
-          `RPC "${input.method}" is denied under M1_READ_AND_REPORT read-only mandate.`
-        ),
-        input.onAuditViolation
-      )
-    }
+  if (
+    mandateTier === 'M1_READ_AND_REPORT' &&
+    isWriteRpcMethod(input.method, input.params) &&
+    !activeBundle?.policyAndProbes.m1AllowedRpcMethods.includes(input.method)
+  ) {
+    return handleViolation(
+      mode,
+      input.method,
+      new OrchestrationError(
+        'mandate_denied',
+        `RPC "${input.method}" is denied under M1_READ_AND_REPORT read-only mandate.`
+      ),
+      input.onAuditViolation
+    )
   }
 
-  const needsM3 =
-    input.requireM3Grant === true ||
-    HIGH_IMPACT_M3_METHODS.has(input.method) ||
-    Boolean(input.m3GrantToken)
-  if (needsM3 && isM3TwoPhaseGrantEnabled(input.env)) {
-    const grantToken = input.m3GrantToken?.trim()
-    if (!grantToken) {
-      return handleViolation(
-        mode,
-        input.method,
-        new OrchestrationError(
-          'm3_token_required',
-          `RPC "${input.method}" requires an approved M3 capability grant token.`
-        ),
-        input.onAuditViolation
-      )
-    }
-    const dispatchId = lease?.dispatchId ?? verified.binding?.dispatchId ?? ''
-    const resolvedBotId = botId ?? ''
-    try {
-      consumeM3ApiOrUiStep(input.db, {
-        grantToken,
-        dispatchId,
-        targetBot: resolvedBotId,
-        canonicalParams: input.params,
-        resourceKey: targetResourceKey ?? lease?.surfaceLockKey ?? null,
-        currentOrigin: input.currentOrigin,
-        actionClass: input.actionClass,
-        now: input.now
-      })
-    } catch (error) {
-      if (error instanceof OrchestrationError) {
-        return handleViolation(mode, input.method, error, input.onAuditViolation)
-      }
-      throw error
-    }
+  const m3Decision = enforceM3GrantStep(input, mode, {
+    dispatchId: lease?.dispatchId ?? verified.binding?.dispatchId ?? '',
+    botId: botId ?? '',
+    resourceKey: targetResourceKey ?? lease?.surfaceLockKey ?? null
+  })
+  if (m3Decision) {
+    return m3Decision
   }
 
   return { allowed: true, mode, auditedViolation: null, verifiedContext: verified }

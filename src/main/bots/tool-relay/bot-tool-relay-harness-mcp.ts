@@ -30,3 +30,28 @@ export async function dispatchRelayHarnessMcp(
   }
   await endpoint.handleHttp(req, res, grant.owner)
 }
+
+export function writeRelayFailure(
+  res: ServerResponse,
+  signal: AbortSignal | undefined,
+  error: unknown,
+  label: string,
+  symbols: { agentLeft: symbol; credentialEnded: symbol; sessionEnded: string }
+): void {
+  const reason: unknown = signal?.aborted ? signal.reason : null
+  if (reason === symbols.agentLeft || res.headersSent) {
+    res.destroy()
+    return
+  }
+  const refusal =
+    reason === symbols.credentialEnded
+      ? new RelayRefusal(404, symbols.sessionEnded)
+      : error instanceof RelayRefusal
+        ? error
+        : new RelayRefusal(502, 'Orca couldn’t reach this tool’s server.')
+  if (refusal.status >= 500 && label) {
+    console.warn(`[bot-tool-relay] ${label} failed: ${refusal.message}`)
+  }
+  res.writeHead(refusal.status, { 'content-type': 'application/json' })
+  res.end(JSON.stringify({ error: refusal.message }))
+}
