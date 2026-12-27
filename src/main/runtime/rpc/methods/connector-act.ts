@@ -47,6 +47,7 @@ import {
   signedOutError
 } from './connector-act-error'
 import { orcaCloudNeedsSignIn } from '../../../../shared/bots/host-orca-sign-in'
+import { enforceActiveLeaseConnectorWriteGuard } from '../dispatch/mandate-gateway-guard'
 
 export { actFailure, ConnectorActError } from './connector-act-error'
 
@@ -98,6 +99,13 @@ export async function actAsBot(
   if (proactiveCard && args.postAt !== undefined) {
     throw new ConnectorActError('connector_invalid_request', 'Cards cannot be scheduled with --at.')
   }
+  enforceActiveLeaseConnectorWriteGuard(runtime, sessionId, bot.id, {
+    sessionId,
+    source,
+    verb,
+    ref,
+    args
+  })
   enforceScopedSource(source, ref, args.workspace)
   const localAnswer = await dispatchLocalConnectorAction(
     { bot, sessionId, source, verb, ref, args },

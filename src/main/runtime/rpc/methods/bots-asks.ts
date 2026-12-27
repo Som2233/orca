@@ -19,10 +19,38 @@ import {
   type AgentSessionRecordReader
 } from '../../orchestration/addressing/session-lineage/structured-session-lineage'
 import { defineMethod, InvalidArgumentError, notShared } from '../core'
+import {
+  acquireFencedResourceLease,
+  type AcquireFencedResourceLeaseInput,
+  type WatchdogLeaseRecord
+} from '../../../bots/execution-surface-provisioner'
+import { resolveEffectiveSlaMs } from '../../orchestration/workers/turn-stops/cross-bot-ask-watchdog'
+import type { OrchestrationDb } from '../../orchestration/db/orchestration-db'
 import type { JournalSqlDatabase } from '../../../native-chat/agent-session-journal/database/journal-sql-database'
 import type { JournalSqlReaderPool } from '../../../native-chat/agent-session-journal/journal-sql-reader-pool'
 
 const BOT_ASKS_LIMIT = 20
+
+/** Registers a fenced watchdog lease for a newly created cross-bot ask, honoring slaOverrideMs. */
+export function registerAskWatchdogLease(
+  db: OrchestrationDb,
+  input: AcquireFencedResourceLeaseInput & {
+    manifestSlaOverrideMs?: number | null
+    bundleSlaOverrideMs?: number | null
+  }
+): WatchdogLeaseRecord {
+  const effectiveSlaMs =
+    input.slaOverrideMs ??
+    resolveEffectiveSlaMs({
+      slaTier: input.slaTier,
+      manifestSlaOverrideMs: input.manifestSlaOverrideMs,
+      bundleSlaOverrideMs: input.bundleSlaOverrideMs
+    })
+  return acquireFencedResourceLease(db, {
+    ...input,
+    slaOverrideMs: effectiveSlaMs
+  })
+}
 
 /** Every conversation in the bot's home, /clear predecessors included, read from the saved journal
  *  without opening it; a chat not yet converted to SQL has no readable asks. */

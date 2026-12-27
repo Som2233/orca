@@ -34,6 +34,10 @@ import {
 } from '../../../memory/three-domain-memory-service'
 import { errorMessage } from '../../../../shared/errors/error-message'
 import { sessionCallerOf } from '../../orchestration/addressing/orchestration-caller-identity'
+import {
+  ORCA_SESSION_CALLER_TOKEN_ENV,
+  resolveSessionCallerToken
+} from '../dispatch/caller-session-token-registry'
 import { namedOrCallerBot } from './bots-caller-bot'
 import { readBotChats } from './bots-chats'
 import { isAgentRpcCaller } from '../callers/rpc-caller-identity'
@@ -175,15 +179,20 @@ export async function executeMemoryNoteRpc(
   options?: { memoryRoot?: string }
 ) {
   const authenticatedSession = sessionCallerOf(context.orchestrationCaller)
+  const tokenBinding = resolveSessionCallerToken(process.env[ORCA_SESSION_CALLER_TOKEN_ENV])
   const authenticatedSessionId =
-    authenticatedSession?.orcaSessionId ?? authenticatedSession?.sessionId ?? null
+    authenticatedSession?.orcaSessionId ??
+    authenticatedSession?.sessionId ??
+    tokenBinding?.orcaSessionId ??
+    null
   const agentCaller = isAgentRpcCaller(context.caller)
   const requestedCallerSessionId = params.callerSessionId?.trim() || null
   if (
     agentCaller &&
     requestedCallerSessionId !== null &&
     requestedCallerSessionId !== authenticatedSession?.orcaSessionId &&
-    requestedCallerSessionId !== authenticatedSession?.sessionId
+    requestedCallerSessionId !== authenticatedSession?.sessionId &&
+    requestedCallerSessionId !== tokenBinding?.orcaSessionId
   ) {
     throw new InvalidArgumentError('Agent callers cannot supply an unverified callerSessionId.')
   }
@@ -191,12 +200,19 @@ export async function executeMemoryNoteRpc(
     ? authenticatedSessionId
     : (authenticatedSessionId ?? requestedCallerSessionId)
   try {
-    return await writeThreeDomainMemoryNote(params, {
-      db: context.runtime.getOrchestrationDb(),
-      callerSessionId,
-      ignoreParamCallerSessionId: agentCaller,
-      memoryRoot: options?.memoryRoot
-    })
+    return await writeThreeDomainMemoryNote(
+      {
+        ...params,
+        dispatchId: params.dispatchId ?? tokenBinding?.dispatchId ?? undefined,
+        askId: params.askId ?? tokenBinding?.askId ?? undefined
+      },
+      {
+        db: context.runtime.getOrchestrationDb(),
+        callerSessionId,
+        ignoreParamCallerSessionId: agentCaller,
+        memoryRoot: options?.memoryRoot
+      }
+    )
   } catch (error) {
     wrapMemoryDomainError(error)
   }

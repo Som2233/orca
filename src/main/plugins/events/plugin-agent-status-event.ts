@@ -5,6 +5,17 @@ import { pluginAgentWorkspaceListId } from './plugin-event-workspace-id'
 import { pluginAgentSessionId } from '../workers/host-api/plugin-workspace-projection'
 import { toWireWorkspaceId } from '../../runtime/session-tabs/person/person-workspace-target'
 
+type HarnessAgentStatusObserver = (payload: PluginAgentStatusChangedPayload) => void
+const harnessStatusObservers = new Set<HarnessAgentStatusObserver>()
+
+/** Registers a host-side observer (e.g. CrossBotAskWatchdog) for agent status change events. */
+export function registerHarnessAgentStatusObserver(
+  observer: HarnessAgentStatusObserver
+): () => void {
+  harnessStatusObservers.add(observer)
+  return () => harnessStatusObservers.delete(observer)
+}
+
 /** Exclude restored rows from live automation triggers; optional mainAgent preserves old-host compatibility.
  *  `store` names each worktree by the id `workspace.list` gives it. */
 export function projectPluginAgentStatusChangedPayload(
@@ -30,7 +41,7 @@ export function projectPluginAgentStatusChangedPayload(
   const listId = worktreeId
     ? pluginAgentWorkspaceListId(store, worktreeId, enriched.connectionId)
     : undefined
-  return {
+  const projected: PluginAgentStatusChangedPayload = {
     workspaceId: worktreeId ?? null,
     ...(listId ? { workspaceListId: listId } : {}),
     paneKey: enriched.paneKey,
@@ -47,4 +58,12 @@ export function projectPluginAgentStatusChangedPayload(
       : {}),
     ...(sessionId ? { sessionId } : {})
   }
+  for (const observer of harnessStatusObservers) {
+    try {
+      observer(projected)
+    } catch {
+      // Never block plugin event projection on observer failures.
+    }
+  }
+  return projected
 }

@@ -27,6 +27,7 @@ import { resolveOrcadFeatureRequirement, rpcMethodFeatureWait } from './startup/
 import { LazyRpcMethodLoader, type LazyRpcMethodGroup } from './lazy-rpc-method-group'
 import { trackOrchestrationRequest } from '../orchestration/pending-orchestration-requests'
 import { traceTrackedRpcCall } from '../../observability/slow-rpc-trace'
+import { enforceRpcDispatcherMandateGateway } from './dispatch/mandate-gateway-guard'
 
 export type DispatcherOptions = {
   runtime: OrcaRuntimeService
@@ -217,6 +218,7 @@ export class RpcDispatcher {
   ): Promise<unknown> {
     const { runtime, pinnedCallerScope: scope } = this
     const context = guardedRpcCallContext(runtime, request, options, scope, caller, params)
+    enforceRpcDispatcherMandateGateway(runtime, request.method, params)
     // Runtime test fakes may omit client-hosted browser routing.
     const clientHostedBrowser = await (runtime.browserRpcRouting?.routeToClientPages(
       request.method,

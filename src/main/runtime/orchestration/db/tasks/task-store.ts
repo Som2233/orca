@@ -5,6 +5,7 @@ import { generateId } from '../generated-id'
 import type { TaskRuntimeLineageRow } from '../run-list-page'
 import type { OrchestrationDb } from '../orchestration-db'
 import { transitionLifecycleWithDb } from '../lifecycle-transition'
+import { evaluateDependentTaskUnlock } from '../../coordinator/dag-verification-gate'
 import { selectColumns, TASK_COLUMNS } from '../row-column-lists'
 import {
   countTasksByStatus,
@@ -213,10 +214,10 @@ export function listTasksWithDispatch(
 
 // Promote children inside the completion transaction so ready work cannot be stranded.
 export function promoteReadyTasks(this: OrchestrationDb, completedTaskId: string): void {
-  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the tasks schema supplies the same TEXT id/deps columns as TaskRow.
+  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the tasks schema supplies the same columns as TaskRow.
   const candidates = this.db
-    .prepare("SELECT id, deps FROM tasks WHERE status = 'pending'")
-    .all() as Pick<TaskRow, 'id' | 'deps'>[]
+    .prepare("SELECT id, deps, is_integration_node FROM tasks WHERE status = 'pending'")
+    .all() as Pick<TaskRow, 'id' | 'deps' | 'is_integration_node'>[]
 
   for (const task of candidates) {
     const deps: string[] = JSON.parse(task.deps)
@@ -224,11 +225,8 @@ export function promoteReadyTasks(this: OrchestrationDb, completedTaskId: string
       continue
     }
 
-    const allDepsCompleted = deps.every((depId) => {
-      const dep = this.getTask(depId)
-      return dep?.status === 'completed'
-    })
-    if (allDepsCompleted) {
+    const unlock = evaluateDependentTaskUnlock(this, task)
+    if (unlock.canUnlock) {
       transitionLifecycleWithDb(this.db, {
         entity: 'task',
         id: task.id,

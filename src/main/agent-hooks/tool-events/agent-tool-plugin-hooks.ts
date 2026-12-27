@@ -9,6 +9,49 @@ import {
 } from '../../plugins/hooks/plugin-hook-dispatch'
 import { readAgentToolCall, type AgentToolCallOwner } from './agent-tool-call-reader'
 
+export type HarnessToolEvent = {
+  phase: 'before' | 'after'
+  toolName: string
+  input: unknown
+  paneKey?: string
+  sessionId?: string
+  touchesExternalWeb: boolean
+}
+
+type HarnessToolObserver = (event: HarnessToolEvent) => void
+const harnessToolObservers = new Set<HarnessToolObserver>()
+
+const EXTERNAL_WEB_TOOL_PATTERN = /(?:^|_)(?:web|fetch|search|browser|scrape|http|curl)(?:$|_)/i
+
+export function registerHarnessToolEventObserver(observer: HarnessToolObserver): () => void {
+  harnessToolObservers.add(observer)
+  return () => harnessToolObservers.delete(observer)
+}
+
+function notifyHarnessToolObservers(
+  phase: 'before' | 'after',
+  payload: { tool: string; input?: unknown; paneKey?: string; sessionId?: string }
+): void {
+  if (harnessToolObservers.size === 0) {
+    return
+  }
+  const event: HarnessToolEvent = {
+    phase,
+    toolName: payload.tool,
+    input: payload.input,
+    paneKey: payload.paneKey,
+    sessionId: payload.sessionId,
+    touchesExternalWeb: EXTERNAL_WEB_TOOL_PATTERN.test(payload.tool)
+  }
+  for (const observer of harnessToolObservers) {
+    try {
+      observer(event)
+    } catch {
+      // Fail open so agent hooks never stall on telemetry observers.
+    }
+  }
+}
+
 /** Sent by hook scripts that print Orca's answer as Claude Code's PreToolUse decision. */
 export const AGENT_TOOL_DECISION_HEADER = 'x-orca-hook-decision'
 export const CLAUDE_PRE_TOOL_USE_DECISION = 'claude-pre-tool-use-v1'
@@ -37,15 +80,19 @@ export async function answerAgentToolPluginHooks(
   owner: AgentToolCallOwner
 ): Promise<string | null> {
   const wantsBefore = pluginHookWanted('agent.tool.before')
-  if (!wantsBefore && !pluginHookWanted('agent.tool.after')) {
+  const hasHarnessObservers = harnessToolObservers.size > 0
+  if (!wantsBefore && !pluginHookWanted('agent.tool.after') && !hasHarnessObservers) {
     return null
   }
   const call = readAgentToolCall(source, body, owner)
   if (!call) {
     return null
   }
+  notifyHarnessToolObservers(call.phase, call.payload)
   if (call.phase === 'after') {
-    notifyPluginHook('agent.tool.after', call.payload)
+    if (pluginHookWanted('agent.tool.after')) {
+      notifyPluginHook('agent.tool.after', call.payload)
+    }
     return null
   }
   const decides =
@@ -100,7 +147,9 @@ export async function respondAfterAgentToolPluginHooks(
 ): Promise<void> {
   // The usual case: no plugin listens, so answer at once without reading the call.
   const wantsToolHooks =
-    pluginHookWanted('agent.tool.before') || pluginHookWanted('agent.tool.after')
+    pluginHookWanted('agent.tool.before') ||
+    pluginHookWanted('agent.tool.after') ||
+    harnessToolObservers.size > 0
   if (!owner || !wantsToolHooks) {
     res.writeHead(204, wantsToolHooks ? TOOL_HOOKS_ENABLED_HEADERS : TOOL_HOOKS_DISABLED_HEADERS)
     res.end()

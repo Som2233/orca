@@ -40,6 +40,10 @@ export function readPayloadDeliverableArtifacts(
       ) {
         continue
       }
+      const sha256 =
+        typeof entry.sha256 === 'string' && /^[a-f0-9]{64}$/.test(entry.sha256)
+          ? entry.sha256
+          : undefined
       results.push({
         file: entry.file,
         name: entry.name,
@@ -50,6 +54,7 @@ export function readPayloadDeliverableArtifacts(
           ? { summary: entry.summary.trim() }
           : {}),
         sizeBytes: entry.sizeBytes,
+        ...(sha256 ? { sha256 } : {}),
         ...(typeof entry.sourceBotName === 'string' && entry.sourceBotName.trim().length > 0
           ? { sourceBotName: entry.sourceBotName.trim() }
           : {})

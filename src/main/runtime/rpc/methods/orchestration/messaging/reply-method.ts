@@ -51,6 +51,7 @@ import {
 } from './legacy-attachment-recipient-refusal'
 import { supersededReplyWarning } from './superseded-reply-warning'
 import { withDeliveryHoldWarning } from './send-delivery-hold'
+import { releaseLeaseAfterVerifiedReply } from './reply-lease-release'
 
 export const ORCHESTRATION_REPLY_METHOD = defineOrchestrationMethod({
   name: 'orchestration.reply',
@@ -247,6 +248,7 @@ export const ORCHESTRATION_REPLY_METHOD = defineOrchestrationMethod({
     if (answerTurn) {
       runtimeBotGroups(runtime).saveAnswer(answerTurn, params.body)
     }
+    await releaseLeaseAfterVerifiedReply({ db, askId: original.id }).catch(() => undefined)
 
     const warnings = [recipient.warning, supersededWarning].filter(
       (warning) => warning !== undefined

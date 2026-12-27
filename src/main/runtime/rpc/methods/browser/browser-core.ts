@@ -38,25 +38,45 @@ import { BROWSER_PAGE_MENU_METHODS } from './browser-page-menu-rpc-methods'
 import { BROWSER_PROFILE_METHODS } from './browser-profile-rpc-methods'
 import { CertificateProceed } from '../../../../../shared/rpc-contract/browser/browser-core-params'
 import { BROWSER_TAB_LIFECYCLE_METHODS } from './browser-tab-lifecycle-rpc-methods'
+import { observeBrowserResponseForHarness } from '../../../orchestration/workers/turn-stops/auth-challenge-guard'
+import { sessionCallerOf } from '../../../orchestration/addressing/orchestration-caller-identity'
+import type { OrcaRuntimeService } from '../../../orca-runtime'
+
+async function trackBrowserResponse<T>(
+  ctx: {
+    runtime: Partial<Pick<OrcaRuntimeService, 'getOrchestrationDb'>>
+    orchestrationCaller?: Parameters<typeof sessionCallerOf>[0]
+  },
+  result: T
+): Promise<T> {
+  const sessionId = sessionCallerOf(ctx.orchestrationCaller)?.sessionId
+  if (sessionId && typeof ctx.runtime.getOrchestrationDb === 'function') {
+    await observeBrowserResponseForHarness(ctx.runtime.getOrchestrationDb(), sessionId, result)
+  }
+  return result
+}
 
 export const BROWSER_CORE_METHODS = [
   defineMethod({
     name: 'browser.snapshot',
     ...notShared('workspace'),
     params: browserObservationParams.Snapshot,
-    handler: async (params, { runtime }) => runtime.browserSnapshot(params)
+    handler: async (params, ctx) =>
+      trackBrowserResponse(ctx, await ctx.runtime.browserSnapshot(params))
   }),
   defineMethod({
     name: 'browser.click',
     ...notShared('workspace'),
     params: Element,
-    handler: async (params, { runtime }) => runtime.browserClick(params)
+    handler: async (params, ctx) =>
+      trackBrowserResponse(ctx, await ctx.runtime.browserClick(params))
   }),
   defineMethod({
     name: 'browser.goto',
     ...notShared('workspace'),
     params: Goto,
-    handler: async (params, ctx) => ctx.runtime.browserGoto(params, ctx)
+    handler: async (params, ctx) =>
+      trackBrowserResponse(ctx, await ctx.runtime.browserGoto(params, ctx))
   }),
   defineMethod({
     name: 'browser.certificate.proceed',
@@ -247,7 +267,8 @@ export const BROWSER_CORE_METHODS = [
     name: 'browser.network',
     ...notShared('workspace'),
     params: LimitParam,
-    handler: async (params, { runtime }) => runtime.browserNetworkLog(params)
+    handler: async (params, ctx) =>
+      trackBrowserResponse(ctx, await ctx.runtime.browserNetworkLog(params))
   }),
   defineMethod({
     name: 'browser.exec',
