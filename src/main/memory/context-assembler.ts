@@ -58,6 +58,83 @@ export function formatFencedMemoryBlock(bundle: ContextBundle): string | null {
   return `${SCOPE_SHARED_MEMORY_FENCE_LABEL}\n${fenceQuotedText(body)}`
 }
 
+function selectRoleSections(
+  roleView: ContextBundleRole,
+  scopeContent: string | null,
+  sharedIndexContent: string | null,
+  explicitPointers: readonly string[] | undefined
+): {
+  rawRedlines: string | null
+  rawOverview: string | null
+  rawPointers: string[]
+  rawSharedIndex: string | null
+} {
+  const rawRedlines = extractScopeRedlines(scopeContent)
+  if (roleView === 'verifier') {
+    return { rawRedlines, rawOverview: null, rawPointers: [], rawSharedIndex: null }
+  }
+  const rawOverview = extractScopeNonRedlineBody(scopeContent)
+  if (roleView === 'worker') {
+    return {
+      rawRedlines,
+      rawOverview,
+      rawPointers: extractWikiPointers(null, explicitPointers),
+      rawSharedIndex: null
+    }
+  }
+  return {
+    rawRedlines,
+    rawOverview,
+    rawPointers: extractWikiPointers(scopeContent, explicitPointers),
+    rawSharedIndex: sharedIndexContent
+  }
+}
+
+function fitPointersToBudget(
+  pointers: readonly string[],
+  budget: number
+): { kept: string[]; remaining: number; truncated: boolean } {
+  const kept: string[] = []
+  let remaining = budget
+  let truncated = false
+  for (const pointer of pointers) {
+    const cost = estimateCjkSafeTokens(`- [[${pointer}]]\n`)
+    if (cost > remaining) {
+      truncated = true
+      break
+    }
+    kept.push(pointer)
+    remaining = Math.max(0, remaining - cost)
+  }
+  return { kept, remaining, truncated }
+}
+
+function trimFieldByExcess(text: string, excess: number): string | null {
+  const target = Math.max(0, estimateCjkSafeTokens(text) - excess - 4)
+  return target > 0 ? trimLinesToTokenBudget(text, target).text || null : null
+}
+
+function enforceMaxTokenBudget(bundle: ContextBundle, maxTokens: number): void {
+  let rendered = formatFencedMemoryBlock(bundle)
+  while (rendered && estimateCjkSafeTokens(rendered) > maxTokens) {
+    bundle.truncated = true
+    const excess = estimateCjkSafeTokens(rendered) - maxTokens
+    if (bundle.sharedWorkflowIndex) {
+      bundle.sharedWorkflowIndex = trimFieldByExcess(bundle.sharedWorkflowIndex, excess)
+    } else if (bundle.wikiPointers.length > 0) {
+      bundle.wikiPointers = bundle.wikiPointers.slice(0, -1)
+    } else if (bundle.scopeOverview) {
+      bundle.scopeOverview = trimFieldByExcess(bundle.scopeOverview, excess)
+    } else if (bundle.scopeRedlines) {
+      bundle.scopeRedlines = trimFieldByExcess(bundle.scopeRedlines, excess)
+    } else {
+      break
+    }
+    rendered = formatFencedMemoryBlock(bundle)
+  }
+  bundle.estimatedTokens = rendered ? estimateCjkSafeTokens(rendered) : 0
+}
+
 /**
  * Assembles a launch-frozen, role-trimmed three-domain ContextBundle capped at <= 2,000 tokens
  * (preserving `[pinned]` red lines first when truncating).
@@ -83,22 +160,12 @@ export async function assembleFrozenContextBundle(
     rawSharedContent,
     MEMORY_CAPACITY_LIMITS.SHARED_INDEX_MAX_LINES
   )
-
-  const fingerprints = {
-    scope: sha256(scopeContent),
-    sharedIndex: sha256(sharedIndexContent)
-  }
-
-  const rawRedlines = extractScopeRedlines(scopeContent)
-  const rawOverview =
-    options.roleView === 'verifier' ? null : extractScopeNonRedlineBody(scopeContent)
-  const rawPointers =
-    options.roleView === 'verifier'
-      ? []
-      : options.roleView === 'worker'
-        ? extractWikiPointers(null, options.explicitPointers)
-        : extractWikiPointers(scopeContent, options.explicitPointers)
-  const rawSharedIndex = options.roleView === 'primary' ? sharedIndexContent : null
+  const { rawRedlines, rawOverview, rawPointers, rawSharedIndex } = selectRoleSections(
+    options.roleView,
+    scopeContent,
+    sharedIndexContent,
+    options.explicitPointers
+  )
 
   const fenceOverhead = estimateCjkSafeTokens(`${SCOPE_SHARED_MEMORY_FENCE_LABEL}\n<<<\n\n>>>`)
   let remainingBudget = Math.max(0, maxTokens - fenceOverhead - 30)
@@ -115,7 +182,7 @@ export async function assembleFrozenContextBundle(
 
   // Priority 2: Non-redline SCOPE.md content (primary & worker only; strictly null for verifier).
   let scopeOverview: string | null = null
-  if (rawOverview && options.roleView !== 'verifier') {
+  if (rawOverview) {
     const trimmed = trimLinesToTokenBudget(rawOverview, remainingBudget)
     scopeOverview = trimmed.text || null
     truncated ||= trimmed.truncated
@@ -123,25 +190,16 @@ export async function assembleFrozenContextBundle(
   }
 
   // Priority 3: Explicitly cited pointers (worker) or shared/index.md (primary).
-  let wikiPointers: string[] = []
+  let wikiPointers: string[] = rawPointers
   if (options.roleView === 'worker' && rawPointers.length > 0) {
-    const keptPointers: string[] = []
-    for (const pointer of rawPointers) {
-      const cost = estimateCjkSafeTokens(`- [[${pointer}]]\n`)
-      if (cost > remainingBudget) {
-        truncated = true
-        break
-      }
-      keptPointers.push(pointer)
-      remainingBudget = Math.max(0, remainingBudget - cost)
-    }
-    wikiPointers = keptPointers
-  } else if (options.roleView === 'primary') {
-    wikiPointers = rawPointers
+    const fitted = fitPointersToBudget(rawPointers, remainingBudget)
+    wikiPointers = fitted.kept
+    remainingBudget = fitted.remaining
+    truncated ||= fitted.truncated
   }
 
   let sharedWorkflowIndex: string | null = null
-  if (options.roleView === 'primary' && rawSharedIndex) {
+  if (rawSharedIndex) {
     const trimmed = trimLinesToTokenBudget(rawSharedIndex, remainingBudget)
     sharedWorkflowIndex = trimmed.text || null
     truncated ||= trimmed.truncated
@@ -156,37 +214,13 @@ export async function assembleFrozenContextBundle(
     sharedWorkflowIndex,
     scopeContent,
     sharedIndexContent,
-    fingerprints,
+    fingerprints: { scope: sha256(scopeContent), sharedIndex: sha256(sharedIndexContent) },
     assembledAt: (options.now ?? new Date()).toISOString(),
     estimatedTokens: 0,
     truncated
   }
 
-  let rendered = formatFencedMemoryBlock(bundle)
-  while (rendered && estimateCjkSafeTokens(rendered) > maxTokens) {
-    bundle.truncated = true
-    const excess = estimateCjkSafeTokens(rendered) - maxTokens
-    if (bundle.sharedWorkflowIndex) {
-      const target = Math.max(0, estimateCjkSafeTokens(bundle.sharedWorkflowIndex) - excess - 4)
-      bundle.sharedWorkflowIndex =
-        target > 0 ? trimLinesToTokenBudget(bundle.sharedWorkflowIndex, target).text || null : null
-    } else if (bundle.wikiPointers.length > 0) {
-      bundle.wikiPointers = bundle.wikiPointers.slice(0, -1)
-    } else if (bundle.scopeOverview) {
-      const target = Math.max(0, estimateCjkSafeTokens(bundle.scopeOverview) - excess - 4)
-      bundle.scopeOverview =
-        target > 0 ? trimLinesToTokenBudget(bundle.scopeOverview, target).text || null : null
-    } else if (bundle.scopeRedlines) {
-      const target = Math.max(0, estimateCjkSafeTokens(bundle.scopeRedlines) - excess - 4)
-      bundle.scopeRedlines =
-        target > 0 ? trimLinesToTokenBudget(bundle.scopeRedlines, target).text || null : null
-    } else {
-      break
-    }
-    rendered = formatFencedMemoryBlock(bundle)
-  }
-
-  bundle.estimatedTokens = rendered ? estimateCjkSafeTokens(rendered) : 0
+  enforceMaxTokenBudget(bundle, maxTokens)
   return bundle
 }
 

@@ -26,6 +26,80 @@ import {
   type CasDeliverableReadResponse
 } from './deliverables-cas-client'
 
+function CasDeliverablePreviewPanel({
+  item,
+  loadingPreview,
+  preview,
+  showRawSource,
+  onToggleRawSource,
+  onCopy
+}: {
+  item: CasDeliverableItemView
+  loadingPreview: boolean
+  preview: CasDeliverableReadResponse | null
+  showRawSource: boolean
+  onToggleRawSource: () => void
+  onCopy: () => void
+}): React.JSX.Element {
+  const t = useTranslate()
+
+  return (
+    <div className="border-t border-border/60 bg-muted/15 px-3 py-2.5">
+      {loadingPreview ? (
+        <p className="text-xs text-muted-foreground">
+          {t('components.native-chat.deliverableArtifact.loadingPreview', 'Loading preview…')}
+        </p>
+      ) : preview?.previewText !== undefined ? (
+        <>
+          <div className="mb-2 flex items-center justify-end gap-1.5">
+            {item.mimeKind === 'markdown' ? (
+              <Button type="button" variant="ghost" size="xs" onClick={onToggleRawSource}>
+                {showRawSource ? (
+                  <>
+                    <Eye className="mr-1 size-3" aria-hidden />
+                    {t('artifacts.casLibrary.formattedView', 'Formatted')}
+                  </>
+                ) : (
+                  <>
+                    <Code className="mr-1 size-3" aria-hidden />
+                    {t('artifacts.casLibrary.sourceView', 'Source')}
+                  </>
+                )}
+              </Button>
+            ) : null}
+            <Button type="button" variant="ghost" size="xs" onClick={onCopy}>
+              <Copy className="mr-1 size-3" aria-hidden />
+              {t('components.native-chat.deliverableArtifact.copyFullText', 'Copy full text')}
+            </Button>
+          </div>
+          <div className="scrollbar-sleek max-h-80 overflow-y-auto pr-1 text-xs leading-relaxed">
+            {item.mimeKind === 'markdown' && !showRawSource ? (
+              <CommentMarkdown
+                content={preview.previewText}
+                variant="document"
+                renderMermaid={false}
+                unknownHtmlAsText
+                singleTildeStrikethrough={false}
+              />
+            ) : (
+              <pre className="whitespace-pre-wrap break-words font-mono text-2xs text-foreground">
+                {preview.previewText}
+              </pre>
+            )}
+          </div>
+        </>
+      ) : (
+        <p className="text-xs text-muted-foreground">
+          {t(
+            'components.native-chat.deliverableArtifact.previewUnavailable',
+            'Inline preview unavailable.'
+          )}
+        </p>
+      )}
+    </div>
+  )
+}
+
 function CasDeliverableRow({ item }: { item: CasDeliverableItemView }): React.JSX.Element {
   const t = useTranslate()
   const [expanded, setExpanded] = useState(false)
@@ -177,64 +251,14 @@ function CasDeliverableRow({ item }: { item: CasDeliverableItemView }): React.JS
       ) : null}
 
       {expanded && item.previewable ? (
-        <div className="border-t border-border/60 bg-muted/15 px-3 py-2.5">
-          {loadingPreview ? (
-            <p className="text-xs text-muted-foreground">
-              {t('components.native-chat.deliverableArtifact.loadingPreview', 'Loading preview…')}
-            </p>
-          ) : preview?.previewText !== undefined ? (
-            <>
-              <div className="mb-2 flex items-center justify-end gap-1.5">
-                {item.mimeKind === 'markdown' ? (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="xs"
-                    onClick={() => setShowRawSource((prev) => !prev)}
-                  >
-                    {showRawSource ? (
-                      <>
-                        <Eye className="mr-1 size-3" aria-hidden />
-                        {t('artifacts.casLibrary.formattedView', 'Formatted')}
-                      </>
-                    ) : (
-                      <>
-                        <Code className="mr-1 size-3" aria-hidden />
-                        {t('artifacts.casLibrary.sourceView', 'Source')}
-                      </>
-                    )}
-                  </Button>
-                ) : null}
-                <Button type="button" variant="ghost" size="xs" onClick={handleCopy}>
-                  <Copy className="mr-1 size-3" aria-hidden />
-                  {t('components.native-chat.deliverableArtifact.copyFullText', 'Copy full text')}
-                </Button>
-              </div>
-              <div className="scrollbar-sleek max-h-80 overflow-y-auto pr-1 text-xs leading-relaxed">
-                {item.mimeKind === 'markdown' && !showRawSource ? (
-                  <CommentMarkdown
-                    content={preview.previewText}
-                    variant="document"
-                    renderMermaid={false}
-                    unknownHtmlAsText
-                    singleTildeStrikethrough={false}
-                  />
-                ) : (
-                  <pre className="whitespace-pre-wrap break-words font-mono text-2xs text-foreground">
-                    {preview.previewText}
-                  </pre>
-                )}
-              </div>
-            </>
-          ) : (
-            <p className="text-xs text-muted-foreground">
-              {t(
-                'components.native-chat.deliverableArtifact.previewUnavailable',
-                'Inline preview unavailable.'
-              )}
-            </p>
-          )}
-        </div>
+        <CasDeliverablePreviewPanel
+          item={item}
+          loadingPreview={loadingPreview}
+          preview={preview}
+          showRawSource={showRawSource}
+          onToggleRawSource={() => setShowRawSource((prev) => !prev)}
+          onCopy={handleCopy}
+        />
       ) : null}
     </div>
   )

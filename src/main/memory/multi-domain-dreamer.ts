@@ -5,6 +5,7 @@ import type { DreamerMode, DreamReport } from '../../shared/memory/three-domain-
 import { durableWriteTempPath, writeFileDurable } from '../filesystem/durable-file-write'
 import { getProfileUserDataPath } from '../orca-profiles/profile-storage-paths'
 import type { BotTidyUpSlots } from '../bots/bot-tidy-up-slots'
+import type { OrchestrationDb } from '../runtime/orchestration/db/orchestration-db'
 import {
   appendDomainMemorySnapshot,
   listDomainMemoryHistory,
@@ -22,6 +23,7 @@ import {
   reconcileAndRouteNotes
 } from './dreamer-reconciler'
 import { formatDreamReportMarkdown, tryCommitMemoryBatch } from './dreamer-report-commit'
+import { proposeEligibleWorkflowSkillsFromDreamer } from './dreamer-workflow-skill-proposer'
 import { memoryMetaDirectory, resolveMemoryRoot } from './three-domain-memory-root'
 import { buildDecayedLfuScoreMap, readMemoryHits } from './workflow-hit-tracker'
 
@@ -36,6 +38,7 @@ export type RunMultiDomainDreamerOptions = {
   repoRootsByScope?: Readonly<Record<string, string>>
   existingItemNumbers?: ReadonlySet<number>
   slots?: BotTidyUpSlots
+  db?: OrchestrationDb | null
   lockStaleMs?: number
   gitCommit?: boolean
 }
@@ -49,6 +52,7 @@ export type RunMultiDomainDreamerResult =
       reportPath: string
       committedGit: boolean
       snapshotIdsByScope: Record<string, string>
+      proposedSkillSlugs?: string[]
     }
   | {
       status: 'skipped_precheck' | 'skipped_locked' | 'skipped_disabled'
@@ -181,6 +185,7 @@ export async function runMultiDomainDreamer(
     }
 
     const snapshotIdsByScope: Record<string, string> = {}
+    const proposedSkillSlugs: string[] = []
     let committedGit = false
 
     // Step 7: Two-phase atomic commit (auto mode only; observe mode performs zero L2/L3/inbox disk mutations)
@@ -244,6 +249,16 @@ export async function runMultiDomainDreamer(
         )
         snapshotIdsByScope[scopeKey] = entry.snapshotId
       }
+      if (options.db) {
+        const proposals = await proposeEligibleWorkflowSkillsFromDreamer({
+          db: options.db,
+          memoryRoot,
+          userDataPath,
+          now: nowFn
+        })
+        proposedSkillSlugs.push(...proposals.proposedSlugs)
+        report.needsYouItems.push(...proposals.needsYouItems)
+      }
     }
 
     // Write DreamReport & update last-dream.txt
@@ -274,7 +289,8 @@ export async function runMultiDomainDreamer(
       report,
       reportPath,
       committedGit,
-      snapshotIdsByScope
+      snapshotIdsByScope,
+      ...(proposedSkillSlugs.length > 0 ? { proposedSkillSlugs } : {})
     }
   } finally {
     await lockResult.handle.release()

@@ -1,6 +1,6 @@
 // Live Step 1 probe input derivation, SCOPE.md redline loader, and blind verifier resolution (SRC-15/B-03).
 import * as fsp from 'node:fs/promises'
-import { extname, join } from 'node:path'
+import { extname } from 'node:path'
 import type {
   BotCapabilityBundle,
   BotCapabilityMandateTier
@@ -18,6 +18,11 @@ import type {
   VerifierReadOnlyPlan,
   VerifierVerdict
 } from './composable-verification-gate'
+
+export {
+  extractReferencedMemoryPaths,
+  resolveApprovedVaultCheckScript
+} from './composable-script-probes'
 
 export type LiveBlindVerifierRunner = (args: {
   bundle: BlindEvidenceBundle
@@ -170,32 +175,6 @@ export async function extractStatefulReceiptInput(
     receiptData,
     evidenceArtifactPaths: artifacts.map((artifact) => artifact.absolutePath)
   }
-}
-
-const SCRIPT_INTERPRETER_BY_EXT: Readonly<Record<string, string>> = {
-  '.mjs': 'node',
-  '.js': 'node',
-  '.sh': 'bash',
-  '.ps1': 'pwsh',
-  '.py': 'python3'
-}
-
-export async function resolveApprovedVaultCheckScript(
-  userDataPath: string,
-  targetBot: string
-): Promise<{ scriptPath: string; program?: string } | undefined> {
-  const scriptsDir = join(userDataPath, 'control-plane', 'scripts')
-  const entries = await fsp.readdir(scriptsDir).catch(() => [])
-  const exactPrefix = `check.${targetBot}.`
-  const match =
-    entries.find((name) => name.startsWith(exactPrefix)) ??
-    entries.find((name) => name.startsWith('check.'))
-  if (!match) {
-    return undefined
-  }
-  const ext = extname(match).toLowerCase()
-  const program = SCRIPT_INTERPRETER_BY_EXT[ext]
-  return { scriptPath: join(scriptsDir, match), ...(program ? { program } : {}) }
 }
 
 export function extractWorkflowCandidateFromReply(

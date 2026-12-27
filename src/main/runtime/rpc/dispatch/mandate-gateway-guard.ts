@@ -14,6 +14,7 @@ import {
   HIGH_IMPACT_M3_METHODS,
   isDirectExternalConnectorWrite,
   isM3TwoPhaseGrantEnabled,
+  isStandingProgramInObservePhase,
   isWriteRpcMethod,
   resolveMandateGatewayMode,
   type MandateGatewayMode
@@ -51,6 +52,8 @@ export type EnforceMandateGatewayInput = {
   method: string
   params: unknown
   botId?: string | null
+  programId?: string | null
+  scopeKey?: string | null
   mandateTier?: BotCapabilityMandateTier | null
   targetResourceKey?: string | null
   currentOrigin?: string | null
@@ -104,6 +107,15 @@ function resolveEffectiveMandateTier(
   input: EnforceMandateGatewayInput,
   verified: VerifiedCallerLeaseContext
 ): BotCapabilityMandateTier | null {
+  if (
+    isStandingProgramInObservePhase(db, {
+      programId: input.programId,
+      scopeKey: input.scopeKey,
+      targetChatId: verified.lease?.targetChatId ?? verified.binding?.orcaSessionId ?? null
+    })
+  ) {
+    return 'M1_READ_AND_REPORT'
+  }
   if (input.mandateTier) {
     return input.mandateTier
   }

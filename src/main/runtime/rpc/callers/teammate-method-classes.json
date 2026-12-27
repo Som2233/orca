@@ -1163,6 +1163,7 @@
     "memory.search",
     "memory.show",
     "memory.status",
+    "memory.workflow.proposeSkill",
     "mobileRelay.hosts.list",
     "mobileRelay.hosts.unwatchRows",
     "mobileRelay.hosts.worktrees",

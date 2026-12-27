@@ -1,4 +1,5 @@
 // Feature flags and RPC write/connector classification for Scheme B mandate gateway (SRC-14).
+import type { OrchestrationDb } from '../../orchestration/db/orchestration-db'
 
 export type MandateGatewayMode = 'enforce' | 'audit_only' | 'off'
 
@@ -160,4 +161,46 @@ export function isWriteRpcMethod(method: string, params: unknown): boolean {
     method.includes('.send') ||
     HIGH_IMPACT_M3_METHODS.has(method)
   )
+}
+
+/** Returns true when a standing program bound to this call is in read-only `observe` phase. */
+export function isStandingProgramInObservePhase(
+  db: OrchestrationDb,
+  lookup: { programId?: string | null; scopeKey?: string | null; targetChatId?: string | null }
+): boolean {
+  const directProgramId = lookup.programId?.trim()
+  if (directProgramId) {
+    const row = db.db
+      .prepare('SELECT phase FROM program_manifests WHERE program_id = ? LIMIT 1')
+      .get(directProgramId)
+    if (row?.phase === 'observe') {
+      return true
+    }
+  }
+  const directScopeKey = lookup.scopeKey?.trim()
+  if (directScopeKey) {
+    const row = db.db
+      .prepare(
+        `SELECT phase FROM program_manifests WHERE scope_key = ? AND phase = 'observe' LIMIT 1`
+      )
+      .get(directScopeKey)
+    if (row?.phase === 'observe') {
+      return true
+    }
+  }
+  const targetChatId = lookup.targetChatId?.trim()
+  if (targetChatId) {
+    const row = db.db
+      .prepare(
+        `SELECT pm.phase FROM scope_anchor_bindings sab
+         JOIN program_manifests pm ON pm.program_id = sab.program_id
+         WHERE sab.target_chat_id = ? AND sab.status = 'active' AND pm.phase = 'observe'
+         LIMIT 1`
+      )
+      .get(targetChatId)
+    if (row?.phase === 'observe') {
+      return true
+    }
+  }
+  return false
 }

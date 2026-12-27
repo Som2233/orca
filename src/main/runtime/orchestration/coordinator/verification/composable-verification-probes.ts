@@ -1,5 +1,6 @@
 // Composable zero-token 6-probe verification resolver and orchestrator (SRC-15).
 import { execFile as nodeExecFile } from 'node:child_process'
+import { errorMessage } from '#shared/errors/error-message'
 import type {
   BotCapabilityBundle,
   ComposableProbeKind
@@ -81,28 +82,32 @@ function defaultCommandRunner(
   options: { cwd?: string; timeoutMs: number }
 ): Promise<{ exitCode: number; stdout: string; stderr: string }> {
   return new Promise((resolvePromise) => {
-    nodeExecFile(
-      program,
-      [...args],
-      { shell: false, cwd: options.cwd, timeout: options.timeoutMs, windowsHide: true },
-      (error, stdout, stderr) => {
-        if (!error) {
+    try {
+      nodeExecFile(
+        program,
+        [...args],
+        { shell: false, cwd: options.cwd, timeout: options.timeoutMs, windowsHide: true },
+        (error, stdout, stderr) => {
+          if (!error) {
+            resolvePromise({
+              exitCode: 0,
+              stdout: String(stdout ?? ''),
+              stderr: String(stderr ?? '')
+            })
+            return
+          }
+          const rawCode = 'code' in error ? Reflect.get(error, 'code') : undefined
+          const code = typeof rawCode === 'number' ? rawCode : 1
           resolvePromise({
-            exitCode: 0,
+            exitCode: code,
             stdout: String(stdout ?? ''),
-            stderr: String(stderr ?? '')
+            stderr: String(stderr ?? error.message)
           })
-          return
         }
-        const rawCode = 'code' in error ? Reflect.get(error, 'code') : undefined
-        const code = typeof rawCode === 'number' ? rawCode : 1
-        resolvePromise({
-          exitCode: code,
-          stdout: String(stdout ?? ''),
-          stderr: String(stderr ?? error.message)
-        })
-      }
-    )
+      )
+    } catch (error) {
+      resolvePromise({ exitCode: 1, stdout: '', stderr: errorMessage(error) })
+    }
   })
 }
 

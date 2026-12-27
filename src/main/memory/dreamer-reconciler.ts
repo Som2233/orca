@@ -1,6 +1,7 @@
 // Dreamer Steps 1b-3: atomic snapshot freeze, source reconciliation, and 3-domain routing (SRC-33).
 import * as fsp from 'node:fs/promises'
 import { basename, isAbsolute, join, resolve } from 'node:path'
+import { containsSecretText } from '../../shared/bots/bot-text-scan'
 import type { DreamReportDrop, MemoryNote } from '../../shared/memory/three-domain-memory-types'
 import { listInboxFiles, parseMemoryNoteMarkdown } from './dreamer-precheck'
 import {
@@ -152,6 +153,18 @@ export async function reconcileAndRouteNotes(options: {
   const drops: DreamReportDrop[] = []
 
   for (const item of options.notes) {
+    if (
+      containsSecretText(item.rawContent) ||
+      containsSecretText(item.note.body) ||
+      item.note.source.some((src) => containsSecretText(src))
+    ) {
+      drops.push({
+        noteFile: item.fileName,
+        reason: 'Dropped secret-bearing note before L2/L3 merge (content redacted)'
+      })
+      continue
+    }
+
     if (item.note.expires) {
       const expiresMs = Date.parse(item.note.expires)
       if (Number.isFinite(expiresMs) && expiresMs < options.nowMs) {

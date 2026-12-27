@@ -139,8 +139,10 @@ export const HARNESS_RPC_METHODS = [
     name: 'harness.supervisor.snapshot',
     ...notShared('workspace'),
     params: HarnessSupervisorSnapshotParams,
-    handler: async (_params, context) =>
-      readQuietSupervisorSnapshot(context.runtime.getOrchestrationDb())
+    handler: async (_params, context) => {
+      assertHighAssuranceApprovalCaller(context)
+      return readQuietSupervisorSnapshot(context.runtime.getOrchestrationDb())
+    }
   }),
   defineMethod({
     name: 'harness.deliverables.list',

@@ -87,12 +87,14 @@ export function registerE2e01And02(): void {
       expect(observed.manifest.parentItemNumber).toBe(101)
       expect(await fsp.readFile(scopeFile, 'utf8')).toContain('[pinned]')
 
+      // n-01: Live program_manifests.phase === 'observe' clamps even an explicit M2 write to M1 read-only.
       expect(() =>
         enforceMandateGateway({
           db: env.db,
           method: 'files.write',
           params: { path: join(env.workspaceDir, 'x.txt') },
-          mandateTier: 'M1_READ_AND_REPORT'
+          programId: 'prog_cloud_15',
+          mandateTier: 'M2_REVERSIBLE_ROUTINE'
         })
       ).toThrow(/mandate_denied|M1_READ_AND_REPORT/)
     } finally {

@@ -158,3 +158,59 @@ export function buildDecayedLfuScoreMap(
   }
   return totals
 }
+
+const MAX_OBSERVED_KEYS = 256
+const MAX_PATHS_PER_KEY = 64
+const observedMemoryReadsByKey = new Map<string, Set<string>>()
+
+/** Records memory paths read in PostToolUse hooks so settled completions can log `used: true` hits. */
+export function recordObservedMemoryRead(
+  keys: readonly (string | null | undefined)[],
+  path: string
+): void {
+  const trimmed = path.trim()
+  if (!trimmed) {
+    return
+  }
+  for (const rawKey of keys) {
+    const key = rawKey?.trim()
+    if (!key) {
+      continue
+    }
+    let bucket = observedMemoryReadsByKey.get(key)
+    if (!bucket) {
+      if (observedMemoryReadsByKey.size >= MAX_OBSERVED_KEYS) {
+        const oldest = observedMemoryReadsByKey.keys().next().value
+        if (oldest !== undefined) {
+          observedMemoryReadsByKey.delete(oldest)
+        }
+      }
+      bucket = new Set<string>()
+      observedMemoryReadsByKey.set(key, bucket)
+    }
+    if (bucket.size < MAX_PATHS_PER_KEY) {
+      bucket.add(trimmed)
+    }
+  }
+}
+
+/** Consumes and returns observed memory paths read during an ask/session. */
+export function consumeObservedMemoryReadPaths(
+  keys: readonly (string | null | undefined)[]
+): string[] {
+  const merged = new Set<string>()
+  for (const rawKey of keys) {
+    const key = rawKey?.trim()
+    if (!key) {
+      continue
+    }
+    const bucket = observedMemoryReadsByKey.get(key)
+    if (bucket) {
+      for (const p of bucket) {
+        merged.add(p)
+      }
+      observedMemoryReadsByKey.delete(key)
+    }
+  }
+  return [...merged]
+}

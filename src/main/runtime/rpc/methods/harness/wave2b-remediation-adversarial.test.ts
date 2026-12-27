@@ -282,6 +282,36 @@ describe('Wave 2B blind-audit remediation adversarial tests', () => {
       )
       expect(desktopListed).toEqual({ approvals: [] })
 
+      // M-03: harness.supervisor.snapshot must enforce the same high-assurance caller guard as harness.approvals.list.
+      const snapshotMethod = HARNESS_RPC_METHODS.find(
+        (m) => m.name === 'harness.supervisor.snapshot'
+      )!
+      await expect(
+        snapshotMethod.handler(
+          {},
+          // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: minimal local-cli RPC context stub.
+          { runtime: runtimeStub, caller: LOCAL_CLI_RPC_CALLER } as never
+        )
+      ).rejects.toMatchObject({ code: 'approval_caller_forbidden' })
+      await expect(
+        snapshotMethod.handler(
+          {},
+          // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: minimal bot-share RPC context stub.
+          {
+            runtime: runtimeStub,
+            caller: { kind: 'paired-device', deviceId: 'dev-mate' },
+            clientKind: 'mobile',
+            callerScope: { kind: 'bot-share', accountId: 'acct-mate', botId: 'bot-1' }
+          } as never
+        )
+      ).rejects.toMatchObject({ code: 'approval_caller_forbidden' })
+      const desktopSnapshot = await snapshotMethod.handler(
+        {},
+        // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: minimal desktop RPC context stub.
+        { runtime: runtimeStub, caller: DESKTOP_RPC_CALLER } as never
+      )
+      expect(desktopSnapshot.pendingApprovals).toEqual([])
+
       await expect(
         outboxMethod.handler(
           {

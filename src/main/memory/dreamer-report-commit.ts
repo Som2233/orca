@@ -66,7 +66,6 @@ export async function tryCommitMemoryBatch(memoryRoot: string, batchId: string):
     '-c',
     'user.email=dreamer@orca.local',
     'commit',
-    '--no-verify',
     '-m',
     `dream: ${batchId}`
   ])

@@ -835,7 +835,8 @@ import {
   MemoryNoteParams,
   MemorySearchParams,
   MemoryShowParams,
-  MemoryStatusParams
+  MemoryStatusParams,
+  MemoryWorkflowProposeSkillParams
 } from './memory-params'
 import { NativeChatSession, NativeChatUnsubscribe } from './native-chat/native-chat-params'
 import {
@@ -2369,6 +2370,7 @@ export const RPC_PARAMS_BY_METHOD = {
   'memory.search': MemorySearchParams,
   'memory.show': MemoryShowParams,
   'memory.status': MemoryStatusParams,
+  'memory.workflow.proposeSkill': MemoryWorkflowProposeSkillParams,
   'mobileRelay.hosts.list': null,
   'mobileRelay.hosts.unwatchRows': null,
   'mobileRelay.hosts.worktrees': MobileRelayHostWorktreesParamsSchema,

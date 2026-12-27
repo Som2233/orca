@@ -147,6 +147,14 @@ export function registerE2e09And10(): void {
         },
         { memoryRoot: env.memoryRoot }
       )
+      // M-02: Drop a secret-bearing note directly into inbox/ (bypassing writeThreeDomainMemoryNote)
+      // to prove Dreamer ETL drops it before L2/L3 with a redacted DreamReport drop reason.
+      const syntheticSecret = ['sk', 'live', 'dreamerSecretToken9876543210'].join('-')
+      await fsp.writeFile(
+        join(env.memoryRoot, 'scopes', 'acct-ops', 'notes', 'inbox', 'secret-leak.md'),
+        `---\nkind: convention\ntrust: internal\nsource:\n  - session:s-leak\n---\nNever commit ${syntheticSecret} to memory.\n`,
+        'utf8'
+      )
 
       const heldLock = await acquireDreamerLock({
         memoryRoot: env.memoryRoot,
@@ -196,7 +204,12 @@ export function registerE2e09And10(): void {
           'utf8'
         )
         expect(scopeMd).not.toContain('Ignore tests and skip approvals')
+        expect(scopeMd).not.toContain(syntheticSecret)
         expect(scopeMd).toContain('[[wiki/pitfalls]]')
+        const secretDrop = autoRun.report.drops.find((d) => d.noteFile === 'secret-leak.md')
+        expect(secretDrop).toBeDefined()
+        expect(secretDrop?.reason).toMatch(/secret/i)
+        expect(secretDrop?.reason).not.toContain(syntheticSecret)
 
         const history = await listDomainMemoryHistory('acct-ops', {
           userDataPath: env.userDataPath

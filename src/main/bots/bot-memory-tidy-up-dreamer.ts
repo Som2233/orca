@@ -1,5 +1,6 @@
 // Scheduled 02:00 & manual multi-domain Dreamer coordinator helper for BotTidyUpRunner (SRC-33).
 import type { BotTidyUpSlots } from './bot-tidy-up-slots'
+import type { OrchestrationDb } from '../runtime/orchestration/db/orchestration-db'
 import {
   isUnifiedDreamerEngineEnabled,
   runMultiDomainDreamer,
@@ -25,7 +26,11 @@ export class DomainDreamerScheduler {
 
   maybeStartScheduled(
     now: number,
-    deps: { domainDreamerEnabled?: boolean; power: { settled: () => boolean } }
+    deps: {
+      domainDreamerEnabled?: boolean
+      getOrchestrationDb?: () => OrchestrationDb
+      power: { settled: () => boolean }
+    }
   ): void {
     if (
       !deps.domainDreamerEnabled ||
@@ -42,7 +47,8 @@ export class DomainDreamerScheduler {
       return
     }
     this.lastTickAt = now
-    void this.runNow({ now: () => now, force: false }).catch((error: unknown) => {
+    const db = deps.getOrchestrationDb ? deps.getOrchestrationDb() : null
+    void this.runNow({ now: () => now, force: false, db }).catch((error: unknown) => {
       console.warn('[bots] multi-domain dreamer run failed', error)
     })
   }

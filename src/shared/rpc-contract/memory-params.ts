@@ -108,6 +108,38 @@ export const MemoryHistoryUndoParams = lazyZodSchema(() =>
   })
 )
 
+const WorkflowSelfTestFixtureSchema = lazyZodSchema(() =>
+  z.strictObject({
+    files: z.record(z.string(), z.string()).optional(),
+    args: z.array(z.string().max(256)).max(32).optional(),
+    env: z.record(z.string(), z.string()).optional()
+  })
+)
+
+export const MemoryWorkflowProposeSkillParams = lazyZodSchema(() =>
+  z.strictObject({
+    slug: z
+      .string()
+      .trim()
+      .min(1)
+      .max(64)
+      .regex(/^[a-z0-9][a-z0-9-]{0,63}$/, 'Invalid workflow skill slug'),
+    trigger: z.string().trim().min(1).max(200),
+    roles: z.array(BoundedTagSchema).max(16).optional(),
+    projects: z.array(BoundedTagSchema).max(32).optional(),
+    stepsMd: z.string().trim().min(1).max(16_000),
+    evidence: z.array(BoundedTagSchema).max(64).optional(),
+    distinctItems: z.number().int().min(0),
+    success: z.number().int().min(0),
+    fail: z.number().int().min(0),
+    trust: MemoryTrustLevelSchema.optional(),
+    scriptLanguage: z.enum(['node', 'powershell', 'sh']).optional(),
+    checkScriptContent: z.string().min(1).max(64_000),
+    positiveFixture: WorkflowSelfTestFixtureSchema,
+    negativeFixture: WorkflowSelfTestFixtureSchema
+  })
+)
+
 export type MemoryShowInput = z.infer<typeof MemoryShowParams>
 export type MemorySearchInput = z.infer<typeof MemorySearchParams>
 export type MemoryNoteInput = z.infer<typeof MemoryNoteParams>
@@ -116,3 +148,4 @@ export type MemoryDreamerRunInput = z.infer<typeof MemoryDreamerRunParams>
 export type MemoryDreamerModeSetInput = z.infer<typeof MemoryDreamerModeSetParams>
 export type MemoryHistoryListInput = z.infer<typeof MemoryHistoryListParams>
 export type MemoryHistoryUndoInput = z.infer<typeof MemoryHistoryUndoParams>
+export type MemoryWorkflowProposeSkillInput = z.infer<typeof MemoryWorkflowProposeSkillParams>

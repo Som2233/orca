@@ -1,14 +1,17 @@
-// SSOT Ch.5 E2E-11 & E2E-12 (counterexample self-test -> skill-vault + demotion; Outbox policy + composing guard + frozen prefix).
+// SSOT Ch.5 E2E-11 & E2E-12 (Dreamer/counterexample -> skill-vault -> live auto-demotion & hits; Outbox + composing + frozen prefix).
 import * as fsp from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
+import { BotCapabilityBundleStore } from '../../bot-capabilities/bot-capability-bundle-store'
 import { listVaultSkills } from '../../bot-capabilities/skill-vault-store'
+import { acquireFencedResourceLease } from '../execution-surface-provisioner'
 import { assembleFrozenContextBundle } from '../../memory/context-assembler'
+import { runMultiDomainDreamer } from '../../memory/multi-domain-dreamer'
 import { buildScopeMemoryTurnDelta } from '../../memory/scope-memory-turn-delta'
 import {
   computeDecayedLfuScore,
+  readMemoryHits,
   recordMemoryHit,
-  recordWorkflowSkillProbeOutcome,
   selfTestAndProposeSkillExport
 } from '../../memory/workflow-skill-exporter'
 import {
@@ -16,56 +19,46 @@ import {
   updateGlobalComposingState
 } from '../../notifications/global-composing-focus-state'
 import { submitOutboxSendIntent } from '../../notifications/host-outbox-dispatcher'
+import { runLiveReplyVerificationPipeline } from '../../runtime/orchestration/coordinator/verification/reply-verification-lifecycle'
+import { listSecurityApprovalsRpc } from '../../runtime/rpc/methods/harness/security-approval-caller-guard'
 import { decideSecurityApprovalRpc } from '../../runtime/rpc/methods/harness/security-approval-methods'
-import { createHarnessE2eEnv, DESKTOP_CALLER_CONTEXT } from './harness-e2e-fixtures'
+import {
+  createHarnessE2eEnv,
+  createSeedRunAndTask,
+  DESKTOP_CALLER_CONTEXT,
+  makeCompositeBundle
+} from './harness-e2e-fixtures'
 
 export function registerE2e11And12(): void {
-  it('E2E-11: dummy always-exit-0 check blocked by counterexample self-test; valid SOP passes self-test + desktop approval into skill-vault; runtime failure auto-demotes', async () => {
+  it('E2E-11: dummy always-exit-0 check blocked by counterexample self-test; valid SOP passes Dreamer self-test + desktop approval into skill-vault; live verification logs used=true hit and auto-demotes on failure', async () => {
     const env = await createHarnessE2eEnv('e2e-11-')
     try {
       const nowMs = Date.UTC(2026, 11, 27, 0, 0, 0)
       const thirtyDaysAgo = new Date(nowMs - 30 * 24 * 60 * 60 * 1000).toISOString()
-      await recordMemoryHit(
-        {
-          ts: thirtyDaysAgo,
-          path: 'shared/workflows/verify-report.md',
-          scope: 'shared',
-          actor: 'coder',
-          used: true
-        },
-        { memoryRoot: env.memoryRoot }
-      )
-      const score = computeDecayedLfuScore(
-        [
-          {
-            ts: thirtyDaysAgo,
-            path: 'shared/workflows/verify-report.md',
-            scope: 'shared',
-            actor: 'coder',
-            used: true
-          }
-        ],
-        'shared/workflows/verify-report.md',
-        nowMs
-      )
-      expect(score).toBeCloseTo(0.5, 4)
-
-      const workflow = {
-        slug: 'verify-report',
-        status: 'verified' as const,
-        trigger: 'Verify generated report contains non-empty summary',
-        roles: ['worker'],
-        projects: ['proj-a'],
-        stepsMd: '## Steps\n1. Generate report.txt\n2. Run check script.',
-        evidence: ['item:1', 'item:2', 'run:r3'],
-        distinctItems: 2,
-        success: 3,
-        fail: 0
+      const hitSeed = {
+        ts: thirtyDaysAgo,
+        path: 'shared/workflows/verify-report.md',
+        scope: 'shared',
+        actor: 'coder',
+        used: true
       }
+      await recordMemoryHit(hitSeed, { memoryRoot: env.memoryRoot })
+      expect(computeDecayedLfuScore([hitSeed], hitSeed.path, nowMs)).toBeCloseTo(0.5, 4)
 
       const dummyRes = await selfTestAndProposeSkillExport({
         db: env.db,
-        workflow,
+        workflow: {
+          slug: 'verify-report',
+          status: 'verified',
+          trigger: 'Verify generated report contains non-empty summary',
+          roles: ['worker'],
+          projects: ['proj-a'],
+          stepsMd: '## Steps\n1. Generate report.txt\n2. Run check script.',
+          evidence: ['item:1', 'item:2', 'run:r3'],
+          distinctItems: 2,
+          success: 3,
+          fail: 0
+        },
         checkScriptContent: 'process.exit(0);\n',
         scriptLanguage: 'node',
         positiveFixture: { files: { 'report.txt': 'OK: summary complete' } },
@@ -76,48 +69,159 @@ export function registerE2e11And12(): void {
         expect(dummyRes.reason).toBe('negative_fixture_not_rejected')
       }
 
+      // M-01: Live Dreamer Step 6/7 auto-proposes verified workflow skill with positive + negative fixtures.
       const validScript =
-        "import fs from 'node:fs';\nconst text = fs.readFileSync('report.txt', 'utf8');\nif (!text.includes('OK:')) process.exit(1);\n"
-      const validRes = await selfTestAndProposeSkillExport({
+        "import fs from 'node:fs';\nif (!fs.readFileSync('report.txt', 'utf8').includes('OK:')) process.exit(1);\n"
+      const workflowsDir = join(env.memoryRoot, 'shared', 'workflows')
+      await fsp.mkdir(workflowsDir, { recursive: true })
+      await fsp.writeFile(
+        join(workflowsDir, 'verify-report.md'),
+        '---\nslug: verify-report\nstatus: verified\ntrigger: Verify generated report\ndistinct_items: 2\nsuccess: 3\nfail: 0\nroles:\n  - worker\n---\n## Steps\n1. Generate report.txt\n2. Run check script.\n',
+        'utf8'
+      )
+      await fsp.writeFile(
+        join(workflowsDir, 'verify-report.check.json'),
+        JSON.stringify({
+          scriptLanguage: 'node',
+          checkScriptContent: validScript,
+          positiveFixture: { files: { 'report.txt': 'OK: summary complete' } },
+          negativeFixture: { files: { 'report.txt': 'BROKEN' } }
+        }),
+        'utf8'
+      )
+
+      const dreamRes = await runMultiDomainDreamer({
+        memoryRoot: env.memoryRoot,
+        userDataPath: env.userDataPath,
         db: env.db,
-        workflow,
-        checkScriptContent: validScript,
-        scriptLanguage: 'node',
-        positiveFixture: { files: { 'report.txt': 'OK: summary complete' } },
-        negativeFixture: { files: { 'report.txt': 'BROKEN' } }
+        mode: 'auto',
+        force: true,
+        gitCommit: false
       })
-      expect(validRes.accepted).toBe(true)
-      if (validRes.accepted) {
-        const decided = await decideSecurityApprovalRpc(
-          env.db,
-          {
-            approvalId: validRes.approvalId,
-            decision: 'approve',
-            payloadDigest: validRes.payloadDigest
-          },
-          DESKTOP_CALLER_CONTEXT,
-          { userDataPath: env.userDataPath, memoryRoot: env.memoryRoot }
-        )
-        expect(decided.status).toBe('approved')
-        expect(decided.activation.kind).toBe('skill_script_promotion')
+      expect(dreamRes.status).toBe('completed')
+      if (dreamRes.status === 'completed') {
+        expect(dreamRes.proposedSkillSlugs).toContain('verify-report')
+      }
 
-        const vault = await listVaultSkills({ userDataPath: env.userDataPath })
-        expect(vault.skills.some((s) => s.id === 'verify-report')).toBe(true)
-
-        await fsp.mkdir(join(env.memoryRoot, 'shared', 'workflows'), { recursive: true })
-        await fsp.writeFile(
-          join(env.memoryRoot, 'shared', 'workflows', 'verify-report.md'),
-          '---\nstatus: skill\nsuccess: 3\nfail: 0\n---\n## Steps\nCheck report.\n',
-          'utf8'
+      const proposal = listSecurityApprovalsRpc(env.db, { status: 'pending' }).find(
+        (row) =>
+          row.approvalKind === 'skill_script_promotion' && row.targetRefId === 'verify-report'
+      )
+      expect(proposal).toBeDefined()
+      const decided = await decideSecurityApprovalRpc(
+        env.db,
+        {
+          approvalId: proposal!.approvalId,
+          decision: 'approve',
+          payloadDigest: proposal!.payloadDigest
+        },
+        DESKTOP_CALLER_CONTEXT,
+        { userDataPath: env.userDataPath, memoryRoot: env.memoryRoot }
+      )
+      expect(decided.status).toBe('approved')
+      expect(decided.activation.kind).toBe('skill_script_promotion')
+      expect(
+        (await listVaultSkills({ userDataPath: env.userDataPath })).skills.some(
+          (s) => s.id === 'verify-report'
         )
-        const demoted = await recordWorkflowSkillProbeOutcome({
-          slug: 'verify-report',
-          passed: false,
+      ).toBe(true)
+      expect(await fsp.readFile(join(workflowsDir, 'verify-report.md'), 'utf8')).toMatch(
+        /^status:\s*skill$/m
+      )
+
+      const bundleStore = new BotCapabilityBundleStore(env.db, {
+        userDataPath: env.userDataPath,
+        homeDir: env.homeDir
+      })
+      const bundleProposal = await bundleStore.proposeCapabilityBundle({
+        bundle: makeCompositeBundle('bot-skill-worker', {
+          writablePaths: [env.workspaceDir],
+          vaultSkillIds: ['verify-report']
+        }),
+        originSessionId: null
+      })
+      await decideSecurityApprovalRpc(
+        env.db,
+        {
+          approvalId: bundleProposal.approvalId,
+          decision: 'approve',
+          payloadDigest: bundleProposal.payloadDigest
+        },
+        DESKTOP_CALLER_CONTEXT,
+        { userDataPath: env.userDataPath, homeDir: env.homeDir }
+      )
+
+      // Live runLiveReplyVerificationPipeline #1: passing check + citation logs { used: true } (w = 1.0).
+      const scriptFile = join(
+        env.userDataPath,
+        'control-plane',
+        'scripts',
+        'check.verify-report.mjs'
+      )
+      await fsp.writeFile(scriptFile, 'process.exit(0);\n', 'utf8')
+      const seeded = createSeedRunAndTask(env.db, {
+        taskId: 'task_skill_11',
+        mandateTier: 'M1_READ_AND_REPORT'
+      })
+      const dsp = env.db.createDispatchContext({
+        taskId: seeded.taskId,
+        assigneeHandle: 'orca_session_id:sess-worker-11',
+        creator: { kind: 'system' },
+        maxDepth: Number.MAX_SAFE_INTEGER
+      })
+      acquireFencedResourceLease(env.db, {
+        askId: 'ask_skill_pass',
+        dispatchId: dsp.id,
+        targetBot: 'bot-skill-worker',
+        targetChatId: 'chat-skill-worker',
+        orcaSessionId: 'sess-worker-11',
+        primarySurfaceKind: 'chat_only',
+        slaTier: 'light'
+      })
+      const passRes = await runLiveReplyVerificationPipeline({
+        db: env.db,
+        askId: 'ask_skill_pass',
+        replyBody: 'Completed report using [[shared/workflows/verify-report]].',
+        userDataPath: env.userDataPath,
+        memoryRoot: env.memoryRoot
+      })
+      expect(passRes.verificationRan).toBe(true)
+      const hitsAfterSettle = await readMemoryHits(env.memoryRoot)
+      expect(
+        hitsAfterSettle.some(
+          (h) =>
+            h.path === 'shared/workflows/verify-report.md' && h.used === true && h.runId === dsp.id
+        )
+      ).toBe(true)
+
+      // Live runLiveReplyVerificationPipeline #2: failing check script triggers automatic
+      // skill demotion (skill -> verified, fail=1) AND SQLite bundle unmount.
+      await fsp.writeFile(scriptFile, 'console.error("broken check"); process.exit(1);\n', 'utf8')
+      acquireFencedResourceLease(env.db, {
+        askId: 'ask_skill_fail',
+        dispatchId: dsp.id,
+        targetBot: 'bot-skill-worker',
+        targetChatId: 'chat-skill-worker',
+        orcaSessionId: 'sess-worker-11',
+        primarySurfaceKind: 'chat_only',
+        slaTier: 'light'
+      })
+      await expect(
+        runLiveReplyVerificationPipeline({
+          db: env.db,
+          askId: 'ask_skill_fail',
+          replyBody: 'Attempted run with broken skill.',
+          userDataPath: env.userDataPath,
           memoryRoot: env.memoryRoot
         })
-        expect(demoted.newFailCount).toBe(1)
-        expect(demoted.demotedTo).toBe('verified')
-      }
+      ).rejects.toMatchObject({ code: 'step1_probe_failed' })
+
+      const demotedWfMd = await fsp.readFile(join(workflowsDir, 'verify-report.md'), 'utf8')
+      expect(demotedWfMd).toMatch(/^status:\s*verified$/m)
+      expect(demotedWfMd).toMatch(/^fail:\s*1$/m)
+      expect(bundleStore.getActiveBundle('bot-skill-worker')?.toolkit.vaultSkillIds).not.toContain(
+        'verify-report'
+      )
     } finally {
       await env.cleanup()
     }
@@ -160,21 +264,16 @@ export function registerE2e11And12(): void {
           severity: 'L2',
           renderedBody: 'Background task finished'
         },
-        {
-          anchoredChannels: new Set(['orca:owner:home']),
-          now: () => nowMs + 500
-        }
+        { anchoredChannels: new Set(['orca:owner:home']), now: () => nowMs + 500 }
       )
       expect(deferred.deferredForComposing).toBe(true)
       expect(deferred.delivered).toBe(false)
 
       const scopeDir = join(env.memoryRoot, 'scopes', 'proj-quarterly')
       await fsp.mkdir(scopeDir, { recursive: true })
-      await fsp.writeFile(
-        join(scopeDir, 'SCOPE.md'),
-        '# SCOPE: proj-quarterly\n## Redlines\n- [pinned] Freeze quarterly numbers before signoff\n',
-        'utf8'
-      )
+      const baseScope =
+        '# SCOPE: proj-quarterly\n## Redlines\n- [pinned] Freeze quarterly numbers before signoff\n'
+      await fsp.writeFile(join(scopeDir, 'SCOPE.md'), baseScope, 'utf8')
       const initialBundle = await assembleFrozenContextBundle({
         roleView: 'worker',
         scopeKey: 'proj-quarterly',
@@ -183,19 +282,12 @@ export function registerE2e11And12(): void {
       const frozenPrefixSnapshot = initialBundle.scopeContent
       expect(frozenPrefixSnapshot).toContain('Freeze quarterly numbers before signoff')
 
-      const updatedScope =
-        '# SCOPE: proj-quarterly\n## Redlines\n- [pinned] Freeze quarterly numbers before signoff\n- [pinned] Include Q4 tax footnote\n'
+      const updatedScope = `${baseScope}- [pinned] Include Q4 tax footnote\n`
       await fsp.writeFile(join(scopeDir, 'SCOPE.md'), updatedScope, 'utf8')
-      const delta = buildScopeMemoryTurnDelta(
-        {
-          roleView: initialBundle.roleView,
-          scopeKey: initialBundle.scopeKey,
-          fingerprints: initialBundle.fingerprints,
-          scopeContent: initialBundle.scopeContent,
-          sharedIndexContent: initialBundle.sharedIndexContent
-        },
-        { scopeContent: updatedScope, sharedIndexContent: initialBundle.sharedIndexContent }
-      )
+      const delta = buildScopeMemoryTurnDelta(initialBundle, {
+        scopeContent: updatedScope,
+        sharedIndexContent: initialBundle.sharedIndexContent
+      })
       expect(delta.changed).toBe(true)
       expect(delta.deltaText).toContain('Include Q4 tax footnote')
       expect(initialBundle.scopeContent).toBe(frozenPrefixSnapshot)

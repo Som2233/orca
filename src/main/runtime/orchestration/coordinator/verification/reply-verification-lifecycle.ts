@@ -20,6 +20,7 @@ import {
 } from './composable-verification-gate'
 import {
   deriveHasStateMutation,
+  extractReferencedMemoryPaths,
   extractStatefulReceiptInput,
   extractWorkflowCandidateFromReply,
   loadLiveScopeRedlines,
@@ -28,6 +29,7 @@ import {
   resolveLiveBlindVerifierRunner
 } from './reply-verification-inputs'
 import { resolveLiveObjectiveDiff, resolveLiveWorktreeCheck } from './live-objective-diff'
+import { consumeObservedMemoryReadPaths } from '../../../../memory/workflow-hit-tracker'
 
 export type LiveReplyVerificationInput = {
   db: OrchestrationDb
@@ -37,6 +39,7 @@ export type LiveReplyVerificationInput = {
   stagedArtifacts?: readonly DeliverableArtifactMetadata[]
   userDataPath?: string
   memoryRoot?: string
+  botHome?: string
   jsonSchema?: z.ZodTypeAny
   verifierProviderKind?: VerifierProviderKind
   runVerifier?: Parameters<typeof dispatchBlindVerifier>[0]['runVerifier']
@@ -103,7 +106,14 @@ export async function runLiveReplyVerificationPipeline(
     userDataPath
   )
   const hasStateMutation = deriveHasStateMutation(lease, task?.mandate_tier ?? null, bundle)
-  const vaultSkillCheckScript = await resolveApprovedVaultCheckScript(userDataPath, lease.targetBot)
+  const vaultSkillCheckScript = await resolveApprovedVaultCheckScript({
+    userDataPath,
+    targetBot: lease.targetBot,
+    bundle,
+    db: input.db,
+    memoryRoot: input.memoryRoot,
+    botHome: input.botHome
+  })
   const activeProbes = resolveActiveProbesForDispatch({
     bundle,
     hasDocumentArtifacts: artifacts.length > 0,
@@ -169,6 +179,16 @@ export async function runLiveReplyVerificationPipeline(
       task.spec,
       lease.askId
     )
+    const observedMemoryReads = consumeObservedMemoryReadPaths([
+      lease.askId,
+      lease.orcaSessionId,
+      lease.targetChatId
+    ])
+    const referencedMemoryPaths = extractReferencedMemoryPaths(
+      input.replyBody,
+      scopeKey,
+      observedMemoryReads
+    )
     const verified = await dispatchBlindVerifier({
       db: input.db,
       taskId: task.id,
@@ -186,6 +206,7 @@ export async function runLiveReplyVerificationPipeline(
       verifierProviderKind,
       runVerifier,
       workflowCandidate,
+      referencedMemoryPaths,
       dispatchId: lease.dispatchId,
       askId: lease.askId,
       callerSessionId: lease.orcaSessionId,

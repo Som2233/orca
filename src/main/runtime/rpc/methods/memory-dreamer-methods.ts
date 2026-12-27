@@ -5,7 +5,8 @@ import {
   MemoryDreamerModeSetParams,
   MemoryDreamerRunParams,
   MemoryHistoryListParams,
-  MemoryHistoryUndoParams
+  MemoryHistoryUndoParams,
+  MemoryWorkflowProposeSkillParams
 } from '../../../../shared/rpc-contract/memory-params'
 import { runtimeTidyUpRunner } from '../../../bots/bot-memory-tidy-up-runtime'
 import {
@@ -17,6 +18,7 @@ import {
 import { discoverMemoryScopes } from '../../../memory/dreamer-reconciler'
 import { resolveMemoryRoot } from '../../../memory/three-domain-memory-root'
 import { getThreeDomainMemoryStatus } from '../../../memory/three-domain-memory-service'
+import { selfTestAndProposeSkillExport } from '../../../memory/workflow-skill-exporter'
 import { defineMethod, InvalidArgumentError } from '../core'
 import { assertHighAssuranceApprovalCaller } from './harness/security-approval-caller-guard'
 
@@ -70,7 +72,8 @@ export const MEMORY_DREAMER_RPC_METHODS = [
         return await runner.runDomainDreamer({
           mode: params?.mode,
           scopes: params?.scopes,
-          force: params?.force ?? true
+          force: params?.force ?? true,
+          db: context.runtime.getOrchestrationDb()
         })
       } catch (error) {
         wrapDreamerRpcError(error)
@@ -115,6 +118,39 @@ export const MEMORY_DREAMER_RPC_METHODS = [
         return await undoDomainMemorySnapshot({
           scopeKey: params.scope,
           snapshotId: params.snapshotId
+        })
+      } catch (error) {
+        wrapDreamerRpcError(error)
+      }
+    }
+  }),
+  defineMethod({
+    name: 'memory.workflow.proposeSkill',
+    permission: 'workspace',
+    share: 'not-shared',
+    params: MemoryWorkflowProposeSkillParams,
+    handler: async (params, context) => {
+      assertHighAssuranceApprovalCaller(context)
+      try {
+        return await selfTestAndProposeSkillExport({
+          db: context.runtime.getOrchestrationDb(),
+          workflow: {
+            slug: params.slug,
+            status: 'verified',
+            trigger: params.trigger,
+            roles: params.roles ?? ['worker'],
+            projects: params.projects ?? [],
+            stepsMd: params.stepsMd,
+            evidence: params.evidence ?? [],
+            distinctItems: params.distinctItems,
+            success: params.success,
+            fail: params.fail
+          },
+          trust: params.trust,
+          scriptLanguage: params.scriptLanguage,
+          checkScriptContent: params.checkScriptContent,
+          positiveFixture: params.positiveFixture,
+          negativeFixture: params.negativeFixture
         })
       } catch (error) {
         wrapDreamerRpcError(error)

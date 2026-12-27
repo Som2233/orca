@@ -1,20 +1,14 @@
 // Transport-isolated security_approval_requests decision & m-03 live activation handlers (SRC-24 + m-03).
-import type { M3FinalCommitGate, M3GrantMode } from '#shared/programs/standing-program-types'
 import type { HarnessApprovalsDecideInput } from '#shared/rpc-contract/harness-params'
-import { BotCapabilityBundleStore } from '../../../../bot-capabilities/bot-capability-bundle-store'
-import { promoteApprovedSkillScript } from '../../../../bot-capabilities/skill-script-promotion'
 import type { SecurityApprovalKind } from '../../../../bot-capabilities/security-approval-verification'
-import { StandingProgramStore } from '../../../../bots/standing-program-store'
-import {
-  installApprovedWorkflowSkillToVault,
-  type ApprovedSkillVaultInstallPayload,
-  type CheckScriptLanguage
-} from '../../../../memory/workflow-skill-exporter'
 import { runLifecycleWriteTransaction } from '../../../orchestration/db/lifecycle-write-transaction-runner'
 import type { OrchestrationDb } from '../../../orchestration/db/orchestration-db'
 import { OrchestrationError } from '../../../orchestration/orchestration-error'
-import { resumeLeaseAfterAuthChallenge } from '../../../orchestration/workers/turn-stops/auth-challenge-guard'
-import { issueM3Grant } from '../../dispatch/m3-capability-grant-store'
+import {
+  activateAsyncApprovalKind,
+  activateTransactionalApprovalKind,
+  type SecurityApprovalActivation
+} from './security-approval-activation'
 import {
   assertHighAssuranceApprovalCaller,
   parseDecisionCardObject,
@@ -39,62 +33,7 @@ export type DecideSecurityApprovalResult = {
   decidedByCallerKind: HighAssuranceCallerKind
   decidedAt: number
   mirrorToExternalIm: 0
-  activation:
-    | { kind: 'none' }
-    | { kind: 'capability_bundle_apply'; botId: string }
-    | { kind: 'standing_program_activate'; programId: string }
-    | { kind: 'auth_challenge_resume'; askId: string; leaseEpoch: number }
-    | { kind: 'm3_action_grant'; grantToken: string }
-    | {
-        kind: 'skill_script_promotion'
-        targetRefId: string
-        slug?: string
-        vaultSkillDir?: string
-        checkScriptPath?: string | null
-      }
-}
-
-function parseStringArray(value: unknown): string[] | undefined {
-  if (!Array.isArray(value)) {
-    return undefined
-  }
-  const strings = value.filter((entry): entry is string => typeof entry === 'string')
-  return strings.length > 0 ? strings : undefined
-}
-
-function parseGrantMode(value: unknown): M3GrantMode {
-  return value === 'bounded_ui_lease' ? 'bounded_ui_lease' : 'single_api'
-}
-
-function parseFinalCommitGate(value: unknown): M3FinalCommitGate {
-  return value === 'bounded_lease_only' ? 'bounded_lease_only' : 'checkout_handoff_to_human'
-}
-
-function parseScriptLanguage(value: unknown): CheckScriptLanguage {
-  if (value === 'powershell' || value === 'sh') {
-    return value
-  }
-  return 'node'
-}
-
-function parseSkillVaultInstallPayload(
-  card: Record<string, unknown>,
-  fallbackSlug: string
-): ApprovedSkillVaultInstallPayload | null {
-  const slug = typeof card.slug === 'string' && card.slug.trim() ? card.slug.trim() : fallbackSlug
-  const checkScriptContent =
-    typeof card.checkScriptContent === 'string' ? card.checkScriptContent : null
-  if (!checkScriptContent) {
-    return null
-  }
-  return {
-    slug,
-    trigger: typeof card.trigger === 'string' ? card.trigger : `Workflow ${slug}`,
-    roles: parseStringArray(card.roles) ?? ['worker'],
-    stepsMd: typeof card.stepsMd === 'string' ? card.stepsMd : '',
-    scriptLanguage: parseScriptLanguage(card.scriptLanguage),
-    checkScriptContent
-  }
+  activation: SecurityApprovalActivation
 }
 
 /**
@@ -170,45 +109,19 @@ export async function decideSecurityApprovalRpc(
       .run(nextStatus, decidedByCallerKind, now, params.approvalId)
 
     const card = parseDecisionCardObject(String(row.decision_card_json ?? '{}'))
-    let activation: DecideSecurityApprovalResult['activation'] = { kind: 'none' }
-
-    if (nextStatus === 'approved') {
-      if (kind === 'm3_action_grant') {
-        if (card.kind === 'auth_challenge_resume') {
-          const askId = typeof card.askId === 'string' ? card.askId : row.target_ref_id
-          const resumed = resumeLeaseAfterAuthChallenge(db, {
-            askId,
-            newTurnId: params.resumeTurnId ?? `resume_${now}`,
-            now
-          })
-          activation = { kind: 'auth_challenge_resume', askId, leaseEpoch: resumed.leaseEpoch }
-        } else {
-          const grant = issueM3Grant(db, {
+    const activation: SecurityApprovalActivation =
+      nextStatus === 'approved'
+        ? activateTransactionalApprovalKind({
+            db,
             approvalId: params.approvalId,
-            grantMode: parseGrantMode(card.grantMode),
-            dispatchId: typeof card.dispatchId === 'string' ? card.dispatchId : row.target_ref_id,
-            askId: typeof card.askId === 'string' ? card.askId : row.target_ref_id,
-            targetBot: typeof card.targetBot === 'string' ? card.targetBot : 'unknown-bot',
-            canonicalParams: 'canonicalParams' in card ? card.canonicalParams : card,
-            actionSummary:
-              typeof card.actionSummary === 'string'
-                ? card.actionSummary
-                : 'Approved M3 capability grant',
+            kind,
+            targetRefId: row.target_ref_id,
+            card,
             approvedByPrincipal,
-            allowedResourceKey:
-              typeof card.allowedResourceKey === 'string' ? card.allowedResourceKey : null,
-            allowedOrigins: parseStringArray(card.allowedOrigins),
-            allowedActionClasses: parseStringArray(card.allowedActionClasses),
-            maxWriteOps: typeof card.maxWriteOps === 'number' ? card.maxWriteOps : 1,
-            finalCommitGate: parseFinalCommitGate(card.finalCommitGate),
+            resumeTurnId: params.resumeTurnId,
             now
           })
-          activation = { kind: 'm3_action_grant', grantToken: grant.grantToken }
-        }
-      } else if (kind === 'skill_script_promotion') {
-        activation = { kind: 'skill_script_promotion', targetRefId: row.target_ref_id }
-      }
-    }
+        : { kind: 'none' }
 
     return {
       approvalKind: kind,
@@ -219,82 +132,27 @@ export async function decideSecurityApprovalRpc(
     }
   })
 
-  let finalActivation: DecideSecurityApprovalResult['activation'] = decided.activation
+  let finalActivation: SecurityApprovalActivation = decided.activation
   if (
     decided.status === 'approved' &&
     (decided.approvalKind === 'capability_bundle_apply' ||
       decided.approvalKind === 'standing_program_activate' ||
       decided.approvalKind === 'skill_script_promotion')
   ) {
-    const storeOptions = {
-      now: () => now,
-      ...(options.userDataPath ? { userDataPath: options.userDataPath } : {}),
-      ...(options.homeDir ? { homeDir: options.homeDir } : {})
-    }
     try {
-      if (decided.approvalKind === 'capability_bundle_apply') {
-        const activated = await new BotCapabilityBundleStore(
-          db,
-          storeOptions
-        ).activateApprovedBundle({ approvalId: params.approvalId, approvedByPrincipal })
-        finalActivation = { kind: 'capability_bundle_apply', botId: activated.botId }
-      } else if (decided.approvalKind === 'standing_program_activate') {
-        const activated = await new StandingProgramStore(db, storeOptions).activateApprovedProgram({
-          approvalId: params.approvalId
-        })
-        finalActivation = {
-          kind: 'standing_program_activate',
-          programId: activated.manifest.programId
-        }
-      } else {
-        const card = decided.card
-        const hasDirectSource =
-          (typeof card.sourceDir === 'string' && card.sourceDir.trim().length > 0) ||
-          (typeof card.skillMarkdown === 'string' && card.skillMarkdown.trim().length > 0)
-        const workflowPayload = hasDirectSource
-          ? null
-          : parseSkillVaultInstallPayload(card, decided.targetRefId)
-        if (workflowPayload) {
-          const installed = await installApprovedWorkflowSkillToVault(workflowPayload, {
-            userDataPath: options.userDataPath,
-            memoryRoot: options.memoryRoot
-          })
-          finalActivation = {
-            kind: 'skill_script_promotion',
-            targetRefId: decided.targetRefId,
-            slug: installed.slug,
-            vaultSkillDir: installed.skillDir,
-            checkScriptPath: installed.checkScriptPath
-          }
-        } else {
-          const slug =
-            typeof card.slug === 'string' && card.slug.trim()
-              ? card.slug.trim()
-              : decided.targetRefId
-          const promoted = await promoteApprovedSkillScript({
-            slug,
-            sourceDir: typeof card.sourceDir === 'string' ? card.sourceDir : undefined,
-            skillMarkdown: typeof card.skillMarkdown === 'string' ? card.skillMarkdown : undefined,
-            checkScriptPath:
-              typeof card.checkScriptPath === 'string' ? card.checkScriptPath : undefined,
-            checkScriptName:
-              typeof card.checkScriptName === 'string' ? card.checkScriptName : undefined,
-            checkScriptContent:
-              typeof card.checkScriptContent === 'string' ? card.checkScriptContent : undefined,
-            interpreter: typeof card.interpreter === 'string' ? card.interpreter : undefined,
-            ...(options.userDataPath ? { userDataPath: options.userDataPath } : {})
-          })
-          finalActivation = {
-            kind: 'skill_script_promotion',
-            targetRefId: decided.targetRefId,
-            slug: promoted.slug,
-            vaultSkillDir: promoted.vaultSkillDir,
-            checkScriptPath: promoted.checkScriptPath
-          }
-        }
-      }
+      finalActivation = await activateAsyncApprovalKind({
+        db,
+        approvalId: params.approvalId,
+        approvalKind: decided.approvalKind,
+        targetRefId: decided.targetRefId,
+        card: decided.card,
+        approvedByPrincipal,
+        now,
+        userDataPath: options.userDataPath,
+        homeDir: options.homeDir,
+        memoryRoot: options.memoryRoot
+      })
     } catch (error) {
-      // Revert approval to pending so failed async mount/mirror activation leaves no half-approved row.
       runLifecycleWriteTransaction(db.db, 'revert_failed_security_approval', () => {
         db.db
           .prepare(

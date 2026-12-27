@@ -1,6 +1,10 @@
 // Live runtime lifecycle wiring for CrossBotAskWatchdog, orca-harness-mcp, and host taint/heartbeat observers.
 import { registerHarnessToolEventObserver } from '../../../../agent-hooks/tool-events/agent-tool-plugin-hooks'
-import { inferScopeFromMemoryPath, recordMemoryHit } from '../../../../memory/workflow-hit-tracker'
+import {
+  inferScopeFromMemoryPath,
+  recordMemoryHit,
+  recordObservedMemoryRead
+} from '../../../../memory/workflow-hit-tracker'
 import { stampSessionTaintedExternal } from '../../../../bots/external-taint-lease-stamp'
 import {
   getWatchdogLease,
@@ -146,6 +150,10 @@ export function installHarnessRuntimeLifecycle(
     }
     if (event.phase === 'after' && event.memoryReadPath) {
       const readLease = findActiveLeaseForToolEvent(db, event.sessionId, event.paneKey)
+      recordObservedMemoryRead(
+        [readLease?.askId, readLease?.orcaSessionId, readLease?.targetChatId, event.sessionId],
+        event.memoryReadPath
+      )
       void recordMemoryHit(
         {
           path: event.memoryReadPath,
