@@ -1,0 +1,82 @@
+import * as z from 'zod'
+import { lazyZodSchema } from '../schema/lazy-zod-schema'
+import {
+  MemoryNoteKindSchema,
+  MemoryScopeKeySchema,
+  MemoryTrustLevelSchema
+} from '../memory/three-domain-memory-types'
+import { OptionalString } from './rpc-param-primitives'
+
+const BoundedRelativePageSchema = lazyZodSchema(() =>
+  z
+    .string()
+    .trim()
+    .min(1)
+    .max(256)
+    .refine(
+      (value) =>
+        !value.startsWith('/') &&
+        !value.startsWith('\\') &&
+        !/^[A-Za-z]:/.test(value) &&
+        !value.includes('..') &&
+        !value.includes('\0'),
+      'Page path must be a safe relative path without traversal'
+    )
+)
+
+const BoundedTagSchema = lazyZodSchema(() => z.string().trim().min(1).max(128))
+
+export const MemoryShowParams = lazyZodSchema(() =>
+  z.strictObject({
+    scope: MemoryScopeKeySchema,
+    page: BoundedRelativePageSchema.optional(),
+    callerSessionId: OptionalString
+  })
+)
+
+export const MemorySearchParams = lazyZodSchema(() =>
+  z.strictObject({
+    scope: MemoryScopeKeySchema,
+    query: z.string().trim().min(1).max(256),
+    includeShared: z.boolean().optional(),
+    maxMatches: z.number().int().min(1).max(200).optional(),
+    callerSessionId: OptionalString
+  })
+)
+
+export const MemoryNoteParams = lazyZodSchema(() =>
+  z.strictObject({
+    scope: MemoryScopeKeySchema,
+    kind: MemoryNoteKindSchema,
+    body: z.string().trim().min(1).max(16_000),
+    trust: MemoryTrustLevelSchema.optional(),
+    pinned: z.boolean().optional(),
+    expires: z.string().trim().min(1).max(64).optional(),
+    roles: z.array(BoundedTagSchema).max(32).optional(),
+    source: z.array(BoundedTagSchema).max(32).optional(),
+    actor: z
+      .string()
+      .trim()
+      .min(1)
+      .max(64)
+      .regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/, 'Invalid actor slug')
+      .optional(),
+    callerSessionId: OptionalString,
+    dispatchId: OptionalString,
+    askId: OptionalString,
+    runId: OptionalString,
+    itemNumber: z.number().int().positive().optional()
+  })
+)
+
+export const MemoryStatusParams = lazyZodSchema(() =>
+  z.strictObject({
+    scope: MemoryScopeKeySchema.optional(),
+    callerSessionId: OptionalString
+  })
+)
+
+export type MemoryShowInput = z.infer<typeof MemoryShowParams>
+export type MemorySearchInput = z.infer<typeof MemorySearchParams>
+export type MemoryNoteInput = z.infer<typeof MemoryNoteParams>
+export type MemoryStatusInput = z.infer<typeof MemoryStatusParams>

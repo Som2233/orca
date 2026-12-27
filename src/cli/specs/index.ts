@@ -45,6 +45,7 @@ import { VM_ENV_COMMAND_SPECS } from './vm-env'
 import { SKILL_COMMAND_SPECS } from './skills'
 import { ARTIFACT_COMMAND_SPECS } from './artifacts'
 import { SEARCH_COMMAND_SPECS } from './search'
+import { MEMORY_COMMAND_SPECS } from './memory'
 import { PROFILE_STATE_COMMAND_SPECS } from './profile-state'
 import { REFERENCE_COMMAND_SPECS } from './reference'
 import { PORTS_COMMAND_SPECS } from './ports'
@@ -106,6 +107,7 @@ export const COMMAND_SPECS: CommandSpec[] = [
   ...EMULATOR_COMMAND_SPECS,
   ...SKILL_COMMAND_SPECS,
   ...SEARCH_COMMAND_SPECS,
+  ...MEMORY_COMMAND_SPECS,
   ...PROFILE_STATE_COMMAND_SPECS,
   ...PORTS_COMMAND_SPECS,
   ...PLUGIN_AUTHORING_COMMAND_SPECS,

@@ -42,6 +42,7 @@ import {
   recordWorkerLaunchObservation,
   workerLaunchAgent
 } from '../workers/launch/worker-launch-observation'
+import { resolveRemoteWorkerScopeMemoryBlock } from '../../../memory/context-assembler'
 
 export async function startFederatedWorker(args: FederatedWorkerStartRequest): Promise<unknown> {
   const { params, runtime, db, task, orchestrationMutation } = args
@@ -166,6 +167,7 @@ export async function startFederatedWorker(args: FederatedWorkerStartRequest): P
   let warning = joinWorkerStartWarnings(launchPlan.warning, childWarning)
   let readyResult: unknown
   let launch = requestedLaunch
+  const remoteScopeMemoryBlock = await resolveRemoteWorkerScopeMemoryBlock(params.repo)
   try {
     const called = await callRemoteStartWithRetryLaunchFallback({
       ...launchPlan,
@@ -204,7 +206,8 @@ export async function startFederatedWorker(args: FederatedWorkerStartRequest): P
             model,
             effort,
             timeoutMs: budgets.readinessTimeoutMs,
-            devMode: params.devMode
+            devMode: params.devMode,
+            ...(remoteScopeMemoryBlock ? { scopeMemoryBlock: remoteScopeMemoryBlock } : {})
           },
           budgets.attachDeadlineMs,
           { orchestrationRequestId: orchestrationMutation.requestId },

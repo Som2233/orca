@@ -275,6 +275,11 @@ export const HANDLER_GROUPS: readonly HandlerGroup[] = [
     load: async () => (await import('../session-search/search.js')).SEARCH_HANDLERS
   },
   {
+    name: 'memory',
+    keys: ['memory show', 'memory search', 'memory note', 'memory status'],
+    load: async () => (await import('../memory/memory-cli.js')).MEMORY_HANDLERS
+  },
+  {
     name: 'ports',
     keys: ['ports'],
     load: async () => (await import('../workspace-ports/ports.js')).PORTS_HANDLERS

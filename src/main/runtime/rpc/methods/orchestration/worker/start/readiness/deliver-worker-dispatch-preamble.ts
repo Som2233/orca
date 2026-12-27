@@ -58,6 +58,10 @@ export async function deliverWorkerDispatchPreamble(args: {
   launchedAgent?: string | null
   /** The caller's readiness budget; a structured worker's start counts against it. */
   readinessTimeoutMs?: number
+  /** Frozen, role-trimmed three-domain memory block carried in-band (SRC-30). */
+  scopeMemoryBlock?: string | null
+  /** Active capability bundle CLI execution mode (SRC-30). */
+  cliMode?: PreambleParams['cliMode']
 }): Promise<{
   prompt?: RuntimeTerminalSend['prompt']
   structuredTurnStart?: WorkerTurnStartObservation
@@ -89,6 +93,8 @@ export async function deliverWorkerDispatchPreamble(args: {
           : terminalHandle,
     devMode: args.devMode,
     ...cliTarget,
+    ...(args.scopeMemoryBlock ? { scopeMemoryBlock: args.scopeMemoryBlock } : {}),
+    ...(args.cliMode ? { cliMode: args.cliMode } : {}),
     unreadMail: args.db.getLatestUnreadMessageSequence(`dispatch:${args.dispatchId}`) !== undefined
   })
   if (chat) {
@@ -143,9 +149,18 @@ export async function deliverWorkerDispatchPreamble(args: {
   const usesBriefPointer = shouldUseWindowsDispatchBriefPointer({
     runsOnNativeWindows: cliTarget.runsOnNativeWindows
   })
-  if (usesBriefPointer && cliTarget.runsInAntigravity !== undefined) {
+  if (
+    usesBriefPointer &&
+    (cliTarget.runsInAntigravity !== undefined ||
+      args.scopeMemoryBlock ||
+      args.cliMode !== undefined)
+  ) {
     args.db.recordDispatchBriefContext(args.dispatchId, {
-      runsInAntigravity: cliTarget.runsInAntigravity
+      ...(cliTarget.runsInAntigravity !== undefined
+        ? { runsInAntigravity: cliTarget.runsInAntigravity }
+        : {}),
+      ...(args.scopeMemoryBlock ? { scopeMemoryBlock: args.scopeMemoryBlock } : {}),
+      ...(args.cliMode !== undefined ? { cliMode: args.cliMode } : {})
     })
   }
   const turn = usesBriefPointer

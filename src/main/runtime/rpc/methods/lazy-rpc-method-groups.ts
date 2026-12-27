@@ -94,6 +94,13 @@ const SERVICE_GROUPS = [
       ...MOBILE_WEB_BUNDLE_METHODS
     ]
   }),
+  group(['memory.'], async () => {
+    const [{ MEMORY_DOMAIN_RPC_METHODS }] = await Promise.all([
+      import('./bots-memory'),
+      loadOrchestrationDbClass()
+    ])
+    return MEMORY_DOMAIN_RPC_METHODS
+  }),
   group(
     ['orchestration.'],
     async () => {

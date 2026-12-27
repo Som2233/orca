@@ -14,12 +14,26 @@ import {
   BotMemoryForget,
   BotMemoryUndo
 } from '../../../../shared/rpc-contract/bots-params'
+import {
+  MemoryNoteParams,
+  MemorySearchParams,
+  MemoryShowParams,
+  MemoryStatusParams
+} from '../../../../shared/rpc-contract/memory-params'
 import type {
   BotMemoryAuthor,
   BotMemoryHistoryRow,
   BotMemoryHistoryView
 } from '../../../../shared/bots/bot-memory-history'
 import { botHomeFolder } from '../../../bots/bot-home'
+import {
+  getThreeDomainMemoryStatus,
+  searchThreeDomainMemory,
+  showThreeDomainMemory,
+  writeThreeDomainMemoryNote
+} from '../../../memory/three-domain-memory-service'
+import { errorMessage } from '../../../../shared/errors/error-message'
+import { sessionCallerOf } from '../../orchestration/addressing/orchestration-caller-identity'
 import { namedOrCallerBot } from './bots-caller-bot'
 import { readBotChats } from './bots-chats'
 import { isAgentRpcCaller } from '../callers/rpc-caller-identity'
@@ -147,3 +161,72 @@ export const BOT_MEMORY_METHODS = [
     }
   })
 ]
+
+function wrapMemoryDomainError(error: unknown): never {
+  if (error instanceof InvalidArgumentError) {
+    throw error
+  }
+  throw new InvalidArgumentError(errorMessage(error))
+}
+
+export const MEMORY_DOMAIN_RPC_METHODS = [
+  defineMethod({
+    name: 'memory.show',
+    permission: 'workspace',
+    share: 'not-shared',
+    params: MemoryShowParams,
+    handler: async (params) => {
+      try {
+        return await showThreeDomainMemory(params)
+      } catch (error) {
+        wrapMemoryDomainError(error)
+      }
+    }
+  }),
+  defineMethod({
+    name: 'memory.search',
+    permission: 'workspace',
+    share: 'not-shared',
+    params: MemorySearchParams,
+    handler: async (params) => {
+      try {
+        return await searchThreeDomainMemory(params)
+      } catch (error) {
+        wrapMemoryDomainError(error)
+      }
+    }
+  }),
+  defineMethod({
+    name: 'memory.note',
+    permission: 'workspace',
+    share: 'not-shared',
+    params: MemoryNoteParams,
+    handler: async (params, context) => {
+      const callerSessionId =
+        sessionCallerOf(context.orchestrationCaller)?.orcaSessionId ??
+        params.callerSessionId ??
+        null
+      try {
+        return await writeThreeDomainMemoryNote(params, {
+          db: context.runtime.getOrchestrationDb(),
+          callerSessionId
+        })
+      } catch (error) {
+        wrapMemoryDomainError(error)
+      }
+    }
+  }),
+  defineMethod({
+    name: 'memory.status',
+    permission: 'workspace',
+    share: 'not-shared',
+    params: MemoryStatusParams,
+    handler: async (params) => {
+      try {
+        return await getThreeDomainMemoryStatus(params)
+      } catch (error) {
+        wrapMemoryDomainError(error)
+      }
+    }
+  })
+] as const

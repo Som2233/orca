@@ -1,3 +1,5 @@
+import type { CliExecutionMode } from '../../../../../shared/bot-capabilities/bot-capabilities-types'
+
 export type DispatchBriefRowFields = {
   /** First UTC timestamp when `orchestration brief` stamped receipt for this Dispatch. */
   brief_fetched_at: string | null
@@ -19,4 +21,8 @@ export type DispatchBriefContext = {
   coordinatorHandle?: string
   /** Preserves live-observed Antigravity status for existing-terminal briefs when cached PTY fields are empty. */
   runsInAntigravity?: boolean
+  /** Frozen, role-trimmed three-domain memory block carried in-band across brief delivery (SRC-30). */
+  scopeMemoryBlock?: string
+  /** Active capability bundle CLI execution mode (SRC-30). */
+  cliMode?: CliExecutionMode
 }

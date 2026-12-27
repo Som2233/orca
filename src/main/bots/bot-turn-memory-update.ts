@@ -19,6 +19,14 @@ import { fenceQuotedText } from '../../shared/quoted-text-fence'
 import type { BotHomeFilesystem } from './bot-home'
 import { quotedBotMemory } from './bot-preamble'
 
+export {
+  buildScopeMemoryTurnDelta,
+  readCurrentScopeMemoryContents,
+  scopeMemorySnapshotFromBundle,
+  type ScopeMemoryTurnDeltaResult,
+  type ScopeMemoryTurnSnapshot
+} from '../memory/scope-memory-turn-delta'
+
 /** Bounds on the topic files read each turn and on what is said of them. */
 export const BOT_MEMORY_TOPICS = {
   /** Files read; the rest of memory/ goes unwatched. */

@@ -2,7 +2,6 @@
 import type { Bot } from '../../shared/bot-types'
 import { createBotProviderSwitchWiring } from './bot-provider-switch-sync'
 import { BoundedMap } from '../../shared/collections/bounded-map'
-import type { StructuredAgentSessionRuntimeDeps } from '../runtime/agent-session/installation/structured-agent-session-runtime-contract'
 import { botHomeFolder, localBotHomeFilesystem } from './bot-home'
 import { createBotContextClearedHook } from './bot-home-clear'
 import { createBotLookupIndex } from '../../shared/bots/bot-lookup-index'
@@ -32,14 +31,15 @@ import {
   mergeBotEffectiveSkillRepoIds,
   resolveBotSessionEnv
 } from './bot-project-runtime-env'
-import {
-  appendBotBoundProjectInstructions,
-  getBotMcpWorkspaceKey
-} from './bot-project-session-context'
+import { getBotMcpWorkspaceKey } from './bot-project-session-context'
 import {
   createBotStructuredSessionHarness,
   type BotStructuredSessionWiringDeps
 } from './bot-structured-session-harness'
+import {
+  composeBotHarnessSessionInstructions,
+  type BotStructuredSessionWiringReturn
+} from '../memory/bot-scope-memory-context'
 
 /** The agents that reload a watched skills folder mid-chat (checked on Claude 2.1.319, Codex 0.163). */
 const LIVE_SKILLS_PROVIDERS = new Set(['claude', 'codex'])
@@ -49,28 +49,7 @@ export type WiredBot = Bot
 
 export function botStructuredSessionWiring(
   deps: BotStructuredSessionWiringDeps
-): Required<
-  Pick<
-    StructuredAgentSessionRuntimeDeps,
-    | 'resolveSessionInstructions'
-    | 'resolveSessionEnv'
-    | 'resolveSessionToolServers'
-    | 'launchTools'
-    | 'resolveSessionLinkedSkills'
-    | 'resolveSessionOwnSkills'
-    | 'prepareSessionLinkedSkills'
-    | 'reportSessionLinkedSkills'
-    | 'prepareSessionLaunch'
-    | 'onProviderSwitched'
-    | 'onContextCleared'
-    | 'resolveDefaultTargetSelection'
-    | 'configuredPermissionMode'
-    | 'turnContext'
-    | 'readOnlySession'
-    | 'quietTurnEnd'
-    | 'isBotHome'
-  >
-> {
+): BotStructuredSessionWiringReturn {
   const lookup = createBotLookupIndex(() => deps.store().getBots?.() ?? [])
   const botById = (botId: string) => lookup.byId(botId)
   const botOfRecord = (r: Pick<AgentSessionRecord, 'location'>) =>
@@ -176,8 +155,15 @@ export function botStructuredSessionWiring(
       const bot = ownSkills.noteSession(record)
       await harness.prepareSession(bot, record.sessionId, launchDirectory)
       const base = await baseInstructions(bot, record, launchDirectory, linkedSkills, eachStart)
-      const withProject = await appendBotBoundProjectInstructions(base, bot, deps.store())
-      return harness.appendAuthorizedClis(withProject, bot)
+      return composeBotHarnessSessionInstructions({
+        base,
+        bot,
+        store: deps.store(),
+        memoryRoot: deps.memoryRoot,
+        capabilityBundles: deps.capabilityBundles,
+        onBundleAssembled: (bundle) =>
+          turnContext.scopeMemoryLaunched?.(record.sessionId, bundle, deps.memoryRoot)
+      })
     },
     resolveSessionEnv: (record, launch) =>
       resolveBotSessionEnv(botOfRecord(record), deps.store(), record.provider, launch),

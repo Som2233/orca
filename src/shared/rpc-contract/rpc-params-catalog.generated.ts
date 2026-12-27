@@ -817,6 +817,12 @@ import {
   McpServerUpdate,
   McpServersList
 } from './mcp-servers-params'
+import {
+  MemoryNoteParams,
+  MemorySearchParams,
+  MemoryShowParams,
+  MemoryStatusParams
+} from './memory-params'
 import { NativeChatSession, NativeChatUnsubscribe } from './native-chat/native-chat-params'
 import {
   NotificationGetMissedSinceParams,
@@ -2333,6 +2339,10 @@ export const RPC_PARAMS_BY_METHOD = {
   'mcpServers.signIn.wait': McpServerSignInWait,
   'mcpServers.signOut': McpServerTarget,
   'mcpServers.update': McpServerUpdate,
+  'memory.note': MemoryNoteParams,
+  'memory.search': MemorySearchParams,
+  'memory.show': MemoryShowParams,
+  'memory.status': MemoryStatusParams,
   'mobileRelay.hosts.list': null,
   'mobileRelay.hosts.unwatchRows': null,
   'mobileRelay.hosts.worktrees': MobileRelayHostWorktreesParamsSchema,

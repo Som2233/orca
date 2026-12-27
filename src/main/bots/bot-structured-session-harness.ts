@@ -47,6 +47,8 @@ export type BotStructuredSessionWiringDeps = BotProviderSwitchSyncOptions & {
   clientName?: (installationId: string) => string | null
   scrubToolSecrets?: (bot: Bot, agent?: BotAgent) => Promise<void>
   imessageBotId?: () => string | null
+  /** Optional override for the three-domain memory root (defaults to ~/.orca/memory). */
+  memoryRoot?: string
 } & Omit<BotStructuredSessionHarnessDeps, 'readUiPrimaryBotId'>
 
 export type SoulBaselineTamperEvent = {

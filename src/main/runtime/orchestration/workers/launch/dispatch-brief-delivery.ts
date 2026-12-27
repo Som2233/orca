@@ -115,6 +115,8 @@ export function buildStoredDispatchBriefPreamble(args: {
     devMode: args.devMode,
     ...cliTarget,
     ...(briefContext?.baseDrift ? { baseDrift: briefContext.baseDrift } : {}),
+    ...(briefContext?.scopeMemoryBlock ? { scopeMemoryBlock: briefContext.scopeMemoryBlock } : {}),
+    ...(briefContext?.cliMode ? { cliMode: briefContext.cliMode } : {}),
     unreadMail: db.getLatestUnreadMessageSequence(`dispatch:${dispatch.id}`) !== undefined
   })
   return briefContext?.gateContext ? `${preamble}${briefContext.gateContext}` : preamble

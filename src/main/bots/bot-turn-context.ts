@@ -1,13 +1,9 @@
 // A running bot chat hears of outside memory changes and receipts its own committed writes.
 import type { AgentJournalMessageItem } from '../../shared/agent-session/journal/agent-session-journal-types'
 import { type BotMemoryTopics, readBotMemoryTopics } from './bot-turn-memory-update'
+import { createScopeMemoryTurnTracker } from '../memory/scope-memory-turn-delta'
 import { botListKey, botTurnListsUpdate, unknownBotLists } from './bot-turn-lists'
-import {
-  type BotTurnCarried,
-  carriedBotTurn,
-  unrunBotTurn,
-  withBotTurnCarried
-} from './bot-turn-carried'
+import { carriedBotTurn, createBotTurnStore, unrunBotTurn } from './bot-turn-carried'
 import type { BotTurnNotes } from './bot-turn-notes'
 import { type BotTurnNoteRead, withNoteGiven } from './bot-idle-items-note'
 import {
@@ -18,7 +14,17 @@ import {
   NO_BOT_TURN_LINKED_SKILLS,
   relinkedSkills
 } from './bot-turn-linked-skills'
-import type { BotTurnContext, BotFirstRun, Held } from './bot-turn-context-types'
+import {
+  NO_BOT_FIRST_RUN,
+  type BotFirstRun,
+  type BotTurnChatAppsLookup,
+  type BotTurnContext,
+  type BotTurnContextFs,
+  type BotTurnContextRecord,
+  type BotTurnCurrentBotLookup,
+  type BotTurnWorkNote,
+  type Held
+} from './bot-turn-context-types'
 import type { StructuredAgentSessionTurnContextPlan as TurnPlan } from '../native-chat/agent-session-wire/structured-agent-session-turn-context'
 import {
   botLaunchedInstructions,
@@ -37,52 +43,41 @@ import {
 } from './bot-turn-given'
 import { NO_BOT_CHAT_JOURNAL } from './bot-turn-rows'
 import { endBotTurnMemory } from './bot-turn-end-memory'
-import type { BotAgent } from '../../shared/bot-types'
 import type { AgentSessionBotContextKeys } from '../../shared/agent-session/lifecycle/agent-session-record'
-import type { ChatAppSource } from '../../shared/connectors/chat-app-registry'
-import type { BotPreambleHarnessOptions, BotRulesOwner } from './bot-preamble'
+import type { BotPreambleHarnessOptions } from './bot-preamble'
 import { botTurnFirstRunRules, carriesBotFirstRunRules } from './bot-turn-first-run'
-import type { BotHomeFilesystem } from './bot-home'
-import { type BotMemoryRecord, createBotMemoryRecord } from './bot-memory-record'
+import { createBotMemoryRecord } from './bot-memory-record'
 
 export { BOT_MEMORY_UPDATED_NOTE } from '../../shared/bots/bot-memory-updated-note'
 
 export type { BotTurnContext, BotFirstRun } from './bot-turn-context-types'
 
-const NO_FIRST_RUN: BotFirstRun = { active: () => false, turnReplied: () => null }
-
 export function createBotTurnContext(
-  fs: Pick<BotHomeFilesystem, 'readText' | 'replaceText' | 'writeText'> &
-    Partial<Pick<BotHomeFilesystem, 'listNames' | 'statFile' | 'makeDirectory' | 'fileMissing'>>,
+  fs: BotTurnContextFs,
   /** A new bot's first run in a session: its rules ride each turn there, until the owner's turn ends. */
-  firstRun: BotFirstRun = NO_FIRST_RUN,
+  firstRun: BotFirstRun = NO_BOT_FIRST_RUN,
   /** Any conversation's rows, so a turn end hears of outside turns still running beside it. */
   chats = NO_BOT_CHAT_JOURNAL,
   /** Which worker a turn's conversation handed its code work to. */
-  workNote: (
-    sessionId: string,
-    message: AgentJournalMessageItem
-  ) => Promise<string | null> = async () => null,
+  workNote: BotTurnWorkNote = async () => null,
   /** Each bot's MEMORY.md as Orca last recorded it, which Forget also updates. */
-  record: Pick<
-    BotMemoryRecord,
-    'started' | 'version' | 'changedBesides' | 'removedSince' | 'after' | 'noted' | 'history'
-  > = createBotMemoryRecord(fs),
+  record: BotTurnContextRecord = createBotMemoryRecord(fs),
   linkedSkills: BotTurnLinkedSkills = NO_BOT_TURN_LINKED_SKILLS,
   /** The chats and live work visible to this turn. */
   recentChats: BotTurnNotes['recentChats'] = async () => null,
   /** Idle work for this chat and, outside automation runs, its owner-question reminders. */
   turnNote: BotTurnNoteRead = async () => null,
-  currentBot: (botId: string) => BotRulesOwner | null = () => null,
+  currentBot: BotTurnCurrentBotLookup = () => null,
   turnEndWaitMs?: number,
   /** Current connected chat apps, so connection changes refresh an already-running chat on its next turn. */
-  currentBotChatApps?: (botId: string, agent: BotAgent) => readonly ChatAppSource[] | null,
+  currentBotChatApps?: BotTurnChatAppsLookup,
   /** Current harness trimming options (`isPrimary`, `cliMode`), refreshed on each turn. */
   currentBotHarness?: (botId: string) => BotPreambleHarnessOptions | undefined
 ): BotTurnContext {
   const readTopics = (folder: string): Promise<BotMemoryTopics> => readBotMemoryTopics(fs, folder)
   // Per session, in memory: after a host restart, `launched` says what the relaunched agent read.
   const given = new Map<string, Given>()
+  const scopeMemory = createScopeMemoryTurnTracker()
   const compactions = new Map<string, number>()
   /** What a chat compacted before its first launch here held, so its resend isn't called an edit. */
   const heldAtRest = new Map<string, AgentSessionBotContextKeys>()
@@ -93,29 +88,7 @@ export function createBotTurnContext(
     await Promise.all([turnEnd.stored(sessionId), firstRunEnd.stored(sessionId)])
     return given.get(sessionId)
   }
-  const update = (sessionId: string, fields: Partial<Omit<Given, 'botId' | 'folder'>>): void => {
-    const entry = given.get(sessionId)
-    if (entry) {
-      given.set(sessionId, { ...entry, ...fields })
-    }
-  }
-  /** Remembers what a send gave, so `unrun` can take it back. */
-  const carry = (
-    sessionId: string,
-    id: string | undefined,
-    sent: Omit<BotTurnCarried, 'id'>
-  ): void => {
-    const entry = given.get(sessionId)
-    if (entry && id !== undefined && Object.values(sent).some(Boolean)) {
-      update(sessionId, { carried: withBotTurnCarried(entry.carried, { id, ...sent }) })
-    }
-  }
-  const markTurnActive = (sessionId: string, extra?: Partial<Omit<Given, 'botId' | 'folder'>>) => {
-    const entry = given.get(sessionId)
-    if (entry) {
-      update(sessionId, { ...extra, turnEpoch: entry.turnEpoch + 1, turnActive: true })
-    }
-  }
+  const { update, carry, markTurnActive } = createBotTurnStore(given)
   /** A project linked or unlinked since launch makes the list the agent should have now. */
   const relinked = async (sessionId: string, entry: Given): Promise<Given> => {
     const next = await relinkedSkills(linkedSkills, sessionId, entry)
@@ -166,13 +139,14 @@ export function createBotTurnContext(
     const recorded = given.get(sessionId) ?? stored
     const receiptVersion = record.version(stored.botId)
     const noteId = personTurn ? id : undefined
-    const [entry, files, topics, work, recent, unanswered] = await Promise.all([
+    const [entry, files, topics, work, recent, unanswered, scopeDelta] = await Promise.all([
       relinked(sessionId, stored),
       readBotTurnHomeFiles(fs, stored.folder),
       readTopics(stored.folder),
       personTurn ? workNote(sessionId, message).catch(() => null) : null,
       personTurn ? recentChats(stored.botId, sessionId).catch(() => null) : null,
-      turnNote(sessionId, stored.botId, message, noteId, recorded).catch(() => null)
+      turnNote(sessionId, stored.botId, message, noteId, recorded).catch(() => null),
+      scopeMemory.planDelta(sessionId)
     ])
     const home = botTurnHomeUpdate(entry, files, topics, receiptVersion, personTurn)
     update(sessionId, home.atStart)
@@ -191,8 +165,15 @@ export function createBotTurnContext(
         current.lists === entry.lists
       )
     }
-    const text = [rules, ...home.updates, skillsNow?.text, lists?.text, work, unanswered?.text]
-    const said = text.filter(Boolean)
+    const said = [
+      rules,
+      ...home.updates,
+      skillsNow?.text,
+      lists?.text,
+      work,
+      unanswered?.text,
+      scopeDelta?.deltaText
+    ].filter(Boolean)
     if (said.length === 0 && !unanswered) {
       return withOrcaRules(sessionId, entry, held, null, id)
     }
@@ -213,6 +194,7 @@ export function createBotTurnContext(
         if (!isCurrent()) {
           return
         }
+        scopeMemory.commitDelta(sessionId, scopeDelta)
         update(sessionId, {
           ...home.given(),
           ...(rules ? { firstRunRulesGiven: true } : {}),
@@ -265,6 +247,7 @@ export function createBotTurnContext(
     },
     linkedSkillsLaunched: (sessionId, section, delivered) =>
       update(sessionId, launchedLinkedSkills(section, delivered)),
+    scopeMemoryLaunched: scopeMemory.recordLaunch,
     // A worker's report or an attachment starts turns too; outside changes to the bot's files and the
     // skills replacement must not wait for a person's words.
     launchedInstructions: (sessionId) => {

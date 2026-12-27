@@ -101,25 +101,35 @@ export async function removeBotCliAuthorization(
   return { command: trimmed, removed }
 }
 
+export type BotAuthorizedCliResolutionOptions = {
+  botId?: string
+  activeBundle?: BotCapabilityBundle | null
+  bundleRecord?: BotCapabilityBundleRecord | null
+  bundleStore?: { getBundleRecord: (botId: string) => BotCapabilityBundleRecord | null }
+}
+
 /**
  * Resolves authorized CLI commands with SQLite capability bundle authority taking strict
  * precedence. Once a bot has a SQLite capability bundle record (migrated), legacy
  * `<botHome>/.orca/bot-cli.json` fallback is disabled completely.
  */
-export async function resolveBotAuthorizedCliCommands(options: {
-  botId?: string
-  botHome: string
-  activeBundle?: BotCapabilityBundle | null
-  bundleRecord?: BotCapabilityBundleRecord | null
-}): Promise<string[]> {
+export async function resolveBotAuthorizedCliCommands(
+  options: BotAuthorizedCliResolutionOptions & { botHome: string }
+): Promise<string[]> {
   const record =
     options.bundleRecord !== undefined
       ? options.bundleRecord
-      : options.botId
-        ? getRuntimeCapabilityBundleRecord(options.botId)
-        : null
+      : options.bundleStore && options.botId
+        ? options.bundleStore.getBundleRecord(options.botId)
+        : options.botId
+          ? getRuntimeCapabilityBundleRecord(options.botId)
+          : null
   if (record !== null) {
-    if (!record.enabled || !record.activeBundle) {
+    if (
+      !record.enabled ||
+      !record.activeBundle ||
+      record.activeBundle.toolkit.cliMode === 'none'
+    ) {
       return []
     }
     return [...new Set(record.activeBundle.toolkit.authorizedCliCommands)].sort((a, b) =>
@@ -133,6 +143,9 @@ export async function resolveBotAuthorizedCliCommands(options: {
         ? getRuntimeActiveCapabilityBundle(options.botId)
         : null
   if (bundle) {
+    if (bundle.toolkit.cliMode === 'none') {
+      return []
+    }
     return [...new Set(bundle.toolkit.authorizedCliCommands)].sort((a, b) => a.localeCompare(b))
   }
   const allowlist = await readBotCliAllowlist(options.botHome)
@@ -143,17 +156,14 @@ export async function resolveBotAuthorizedCliCommands(options: {
 export async function buildBotAuthorizedCliInstructions(
   botHome: string,
   userDataPath: string = getProfileUserDataPath(),
-  options?: {
-    botId?: string
-    activeBundle?: BotCapabilityBundle | null
-    bundleRecord?: BotCapabilityBundleRecord | null
-  }
+  options?: BotAuthorizedCliResolutionOptions
 ): Promise<string | null> {
   const commands = await resolveBotAuthorizedCliCommands({
     botHome,
     botId: options?.botId,
     activeBundle: options?.activeBundle,
-    bundleRecord: options?.bundleRecord
+    bundleRecord: options?.bundleRecord,
+    bundleStore: options?.bundleStore
   })
   if (commands.length === 0) {
     return null
@@ -186,11 +196,7 @@ export async function appendBotAuthorizedCliInstructions(
   base: string | null,
   botHome: string | null | undefined,
   userDataPath: string = getProfileUserDataPath(),
-  options?: {
-    botId?: string
-    activeBundle?: BotCapabilityBundle | null
-    bundleRecord?: BotCapabilityBundleRecord | null
-  }
+  options?: BotAuthorizedCliResolutionOptions
 ): Promise<string | null> {
   if (!base || !botHome) {
     return base
