@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useBotNeedsYouItems } from '@/components/activity/inbox/use-bot-needs-you-items'
+import { useAppStoreKey } from '@/store/use-app-store-keys'
 import type { Bot } from '../../../../../../shared/bot-types'
 import type { BotItem } from '../../../../../../shared/bots/bot-items'
 import type { NativeChatTranscriptSlot } from '../../conversation/slots/native-chat-transcript-slots'
@@ -8,7 +9,7 @@ import {
   filterUnanchoredNeedsYouItems,
   isDecisionItemAnchored
 } from './decision-card-state'
-import { filterSessionSecurityApprovals } from './decision-card-slots'
+import { filterVisibleSessionSecurityApprovals, isPrimaryBotHomeChat } from './decision-card-slots'
 import { NativeChatDecisionCard } from './NativeChatDecisionCard'
 import { NativeChatSecurityApprovalCards } from './NativeChatSecurityApprovalCards'
 import { useSessionSecurityApprovals } from './security-approval-client'
@@ -28,11 +29,14 @@ export function NativeChatUnanchoredDecisionCards({
   hasMoreHistory: boolean
 }): React.JSX.Element | null {
   const needsYou = useBotNeedsYouItems(bot)
+  const primaryBotId = useAppStoreKey('primaryBotId')
+  const includeChatless = isPrimaryBotHomeChat(bot, sessionId, primaryBotId)
   const { approvals: sessionSecurityApprovals, refresh: refreshSecurityApprovals } =
-    useSessionSecurityApprovals(sessionId)
+    useSessionSecurityApprovals(sessionId, { includeChatless })
   const pendingSecurityApprovals = useMemo(
-    () => filterSessionSecurityApprovals(sessionSecurityApprovals, sessionId),
-    [sessionId, sessionSecurityApprovals]
+    () =>
+      filterVisibleSessionSecurityApprovals(sessionSecurityApprovals, sessionId, includeChatless),
+    [includeChatless, sessionId, sessionSecurityApprovals]
   )
   const [recentlyResolved, setRecentlyResolved] = useState<ReadonlyMap<string, BotItem>>(
     () => new Map()

@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, mkdirSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -27,7 +27,10 @@ import {
   installHarnessRuntimeLifecycle
 } from '../../../orchestration/workers/turn-stops/harness-runtime-lifecycle'
 import { DESKTOP_RPC_CALLER, LOCAL_CLI_RPC_CALLER } from '../../callers/rpc-caller-identity'
-import { ORCA_SESSION_CALLER_TOKEN_ENV } from '../../dispatch/caller-session-token-registry'
+import {
+  clearSessionCallerTokenRegistry,
+  ORCA_SESSION_CALLER_TOKEN_ENV
+} from '../../dispatch/caller-session-token-registry'
 import { getM3Grant } from '../../dispatch/m3-capability-grant-store'
 import { LazyRpcMethodLoader } from '../../lazy-rpc-method-group'
 import { BOT_CAPABILITIES_SKILL_METHODS } from '../bot-capabilities/bot-capabilities-skill-methods'
@@ -50,6 +53,7 @@ function makeTestDb() {
 
 afterEach(() => {
   resetGlobalComposingState()
+  clearSessionCallerTokenRegistry()
   for (const dir of tempDirs.splice(0)) {
     rmSync(dir, { recursive: true, force: true })
   }
@@ -69,8 +73,14 @@ describe('SRC-24 + m-03: harness.approvals.decide transport guard, TOCTOU, zero 
   })
 
   it('rejects local-cli (even with ORCA_SESSION_CALLER_TOKEN_ENV stripped), bot-share, and plugins; allows desktop and host_own_phone', async () => {
-    const { db } = makeTestDb()
-    const payload = { kind: 'skill_script_promotion', slug: 'deploy-check' }
+    const { dir, db } = makeTestDb()
+    const userDataPath = join(dir, 'user-data')
+    const sourceDir = join(dir, 'staged-deploy-check')
+    mkdirSync(userDataPath, { recursive: true })
+    mkdirSync(sourceDir, { recursive: true })
+    writeFileSync(join(sourceDir, 'SKILL.md'), '# Deploy Check\nVerify deploy health.\n', 'utf8')
+    writeFileSync(join(sourceDir, 'check.mjs'), 'console.log("ok")\n', 'utf8')
+    const payload = { kind: 'skill_script_promotion', slug: 'deploy-check', sourceDir }
     const digest = computeCanonicalPayloadDigest(payload)
     const now = 1_700_000_000_000
 
@@ -129,7 +139,7 @@ describe('SRC-24 + m-03: harness.approvals.decide transport guard, TOCTOU, zero 
         )
       ).rejects.toMatchObject({ code: 'approval_digest_mismatch' })
 
-      // Host own phone (owner scope) succeeds and activates skill_script_promotion
+      // Host own phone (owner scope) succeeds and activates skill_script_promotion into skill-vault + control-plane/scripts
       const phoneResult = await decideSecurityApprovalRpc(
         db,
         { approvalId: 'apr_guard_1', decision: 'approve', payloadDigest: digest },
@@ -139,15 +149,21 @@ describe('SRC-24 + m-03: harness.approvals.decide transport guard, TOCTOU, zero 
           pairedDeviceParentId: undefined,
           callerScope: { kind: 'owner' }
         },
-        { now: () => now }
+        { now: () => now, userDataPath }
       )
       expect(phoneResult.status).toBe('approved')
       expect(phoneResult.decidedByCallerKind).toBe('host_own_phone')
       expect(phoneResult.mirrorToExternalIm).toBe(0)
-      expect(phoneResult.activation).toEqual({
+      expect(phoneResult.activation).toMatchObject({
         kind: 'skill_script_promotion',
-        targetRefId: 'deploy-check'
+        targetRefId: 'deploy-check',
+        slug: 'deploy-check'
       })
+      const promotedSkillMd = join(userDataPath, 'skill-vault', 'deploy-check', 'SKILL.md')
+      const promotedCheck = join(userDataPath, 'control-plane', 'scripts', 'check.deploy-check.mjs')
+      expect(existsSync(promotedSkillMd)).toBe(true)
+      expect(readFileSync(promotedSkillMd, 'utf8')).toContain('Deploy Check')
+      expect(existsSync(promotedCheck)).toBe(true)
       expect(botItemQuestionOriginEnabled({ enabled: true, isSecurityApproval: true })).toBe(false)
     } finally {
       if (savedTokenEnv !== undefined) {

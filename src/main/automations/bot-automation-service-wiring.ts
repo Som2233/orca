@@ -52,7 +52,11 @@ export function botAutomationServiceOptions(runtime: OrcaRuntimeService) {
               },
               release: (conversation) =>
                 runtime.getExternalConversationSeam()?.goneChats.release(conversation)
-            }
+            },
+            () =>
+              typeof runtime.requireStore === 'function'
+                ? (runtime.requireStore().getUI?.()?.primaryBotId ?? null)
+                : null
           )
           return loadedDispatcher
         })

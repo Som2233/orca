@@ -10,12 +10,16 @@ import { deliverAgentAttentionNotification } from '../attention/agent-attention-
 import {
   filterChatlessSecurityApprovals,
   filterSessionSecurityApprovals,
+  filterVisibleSessionSecurityApprovals,
+  isPrimaryBotHomeChat,
   toSecurityApprovalStickyCandidate
 } from '../components/native-chat/bot-items/decision-card/decision-card-slots'
 import {
   buildSecurityApprovalDecisions,
   resolveSecurityApprovalChoice,
+  securityApprovalCardSummary,
   submitSecurityApprovalDecision,
+  subscribeSecurityApprovalsChanged,
   type SecurityApprovalCardItem
 } from '../components/native-chat/bot-items/decision-card/security-approval-client'
 
@@ -228,5 +232,79 @@ describe('Scheme A UI reuse: decision-card-slots & security-approval-client', ()
       payloadDigest: digest,
       note: 'Verified'
     })
+  })
+
+  it('M-02 & n-01: surfaces chatless approvals on primary Home Chat, broadcasts decision sync to subscribers, and localizes fallback approvalKind headings', async () => {
+    const digest = 'b'.repeat(64)
+    const approvals: SecurityApprovalCardItem[] = [
+      {
+        approvalId: 'apr_session',
+        approvalKind: 'm3_action_grant',
+        targetRefId: 'ask-9',
+        payloadDigest: digest,
+        decisionCard: {},
+        mirrorToExternalIm: 0,
+        originSessionId: 'home-1',
+        originMessageId: null,
+        status: 'pending',
+        decidedByCallerKind: null,
+        decidedAt: null,
+        expiresAt: 9_999_999_999,
+        createdAt: 100
+      },
+      {
+        approvalId: 'apr_cli_proposal',
+        approvalKind: 'standing_program_activate',
+        targetRefId: 'prog-1',
+        payloadDigest: digest,
+        decisionCard: {},
+        mirrorToExternalIm: 0,
+        originSessionId: null,
+        originMessageId: null,
+        status: 'pending',
+        decidedByCallerKind: null,
+        decidedAt: null,
+        expiresAt: 9_999_999_999,
+        createdAt: 200
+      }
+    ]
+
+    expect(isPrimaryBotHomeChat({ id: 'chief', chatSessionId: 'home-1' }, 'home-1', 'chief')).toBe(
+      true
+    )
+    expect(isPrimaryBotHomeChat({ id: 'chief', chatSessionId: 'home-1' }, 'side-2', 'chief')).toBe(
+      false
+    )
+    expect(isPrimaryBotHomeChat({ id: 'worker', chatSessionId: 'home-w' }, 'home-w', 'chief')).toBe(
+      false
+    )
+
+    // Primary Home Chat includes BOTH session-scoped AND chatless approvals
+    const primaryVisible = filterVisibleSessionSecurityApprovals(approvals, 'home-1', true)
+    expect(primaryVisible.map((a) => a.approvalId)).toEqual(['apr_session', 'apr_cli_proposal'])
+    const nonPrimaryVisible = filterVisibleSessionSecurityApprovals(approvals, 'home-1', false)
+    expect(nonPrimaryVisible.map((a) => a.approvalId)).toEqual(['apr_session'])
+
+    // Shared renderer subscription store notifies listeners on submitSecurityApprovalDecision
+    let syncNotifications = 0
+    const unsubscribe = subscribeSecurityApprovalsChanged(() => {
+      syncNotifications += 1
+    })
+    await submitSecurityApprovalDecision({
+      approvalId: 'apr_cli_proposal',
+      decision: 'approve',
+      payloadDigest: digest
+    })
+    unsubscribe()
+    expect(syncNotifications).toBe(1)
+
+    // n-01: fallback headings NEVER expose raw snake_case approvalKind
+    const localized = securityApprovalCardSummary(approvals[1]!, {
+      standing_program_activate: '常駐專案啟用'
+    })
+    expect(localized).toBe('常駐專案啟用 · prog-1')
+    const defaultFallback = securityApprovalCardSummary(approvals[0]!)
+    expect(defaultFallback).toBe('High-impact action grant · ask-9')
+    expect(defaultFallback).not.toContain('m3_action_grant')
   })
 })

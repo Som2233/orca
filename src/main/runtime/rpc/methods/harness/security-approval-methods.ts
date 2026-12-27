@@ -2,6 +2,7 @@
 import type { M3FinalCommitGate, M3GrantMode } from '#shared/programs/standing-program-types'
 import type { HarnessApprovalsDecideInput } from '#shared/rpc-contract/harness-params'
 import { BotCapabilityBundleStore } from '../../../../bot-capabilities/bot-capability-bundle-store'
+import { promoteApprovedSkillScript } from '../../../../bot-capabilities/skill-script-promotion'
 import type { SecurityApprovalKind } from '../../../../bot-capabilities/security-approval-verification'
 import { StandingProgramStore } from '../../../../bots/standing-program-store'
 import { runLifecycleWriteTransaction } from '../../../orchestration/db/lifecycle-write-transaction-runner'
@@ -39,7 +40,13 @@ export type DecideSecurityApprovalResult = {
     | { kind: 'standing_program_activate'; programId: string }
     | { kind: 'auth_challenge_resume'; askId: string; leaseEpoch: number }
     | { kind: 'm3_action_grant'; grantToken: string }
-    | { kind: 'skill_script_promotion'; targetRefId: string }
+    | {
+        kind: 'skill_script_promotion'
+        targetRefId: string
+        slug?: string
+        vaultSkillDir?: string
+        checkScriptPath?: string | null
+      }
 }
 
 function parseStringArray(value: unknown): string[] | undefined {
@@ -175,7 +182,8 @@ export async function decideSecurityApprovalRpc(
       approvalKind: kind,
       targetRefId: row.target_ref_id,
       status: nextStatus,
-      activation
+      activation,
+      card
     }
   })
 
@@ -183,7 +191,8 @@ export async function decideSecurityApprovalRpc(
   if (
     decided.status === 'approved' &&
     (decided.approvalKind === 'capability_bundle_apply' ||
-      decided.approvalKind === 'standing_program_activate')
+      decided.approvalKind === 'standing_program_activate' ||
+      decided.approvalKind === 'skill_script_promotion')
   ) {
     const storeOptions = {
       now: () => now,
@@ -197,13 +206,37 @@ export async function decideSecurityApprovalRpc(
           storeOptions
         ).activateApprovedBundle({ approvalId: params.approvalId, approvedByPrincipal })
         finalActivation = { kind: 'capability_bundle_apply', botId: activated.botId }
-      } else {
+      } else if (decided.approvalKind === 'standing_program_activate') {
         const activated = await new StandingProgramStore(db, storeOptions).activateApprovedProgram({
           approvalId: params.approvalId
         })
         finalActivation = {
           kind: 'standing_program_activate',
           programId: activated.manifest.programId
+        }
+      } else {
+        const card = decided.card
+        const slug =
+          typeof card.slug === 'string' && card.slug.trim() ? card.slug.trim() : decided.targetRefId
+        const promoted = await promoteApprovedSkillScript({
+          slug,
+          sourceDir: typeof card.sourceDir === 'string' ? card.sourceDir : undefined,
+          skillMarkdown: typeof card.skillMarkdown === 'string' ? card.skillMarkdown : undefined,
+          checkScriptPath:
+            typeof card.checkScriptPath === 'string' ? card.checkScriptPath : undefined,
+          checkScriptName:
+            typeof card.checkScriptName === 'string' ? card.checkScriptName : undefined,
+          checkScriptContent:
+            typeof card.checkScriptContent === 'string' ? card.checkScriptContent : undefined,
+          interpreter: typeof card.interpreter === 'string' ? card.interpreter : undefined,
+          ...(options.userDataPath ? { userDataPath: options.userDataPath } : {})
+        })
+        finalActivation = {
+          kind: 'skill_script_promotion',
+          targetRefId: decided.targetRefId,
+          slug: promoted.slug,
+          vaultSkillDir: promoted.vaultSkillDir,
+          checkScriptPath: promoted.checkScriptPath
         }
       }
     } catch (error) {

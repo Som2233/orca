@@ -1,5 +1,6 @@
 // Live idle/maintenance scheduler driving ContextWaterlineGuard serial /clear lineage rotation (SRC-21).
 import { randomUUID } from 'node:crypto'
+import type { TurnEndedRows } from '../native-chat/agent-session-wire/structured-agent-session-turn-context'
 import type { ConversationCommandParams } from '../native-chat/agent-session-wire/operations/structured-conversation-command'
 import type { StructuredAgentSessionCaller } from '../native-chat/agent-session-wire/host/structured-agent-session-host-types'
 import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
@@ -34,16 +35,65 @@ export type PrimaryContextWaterlineSchedulerDeps = {
   getDb: () => OrchestrationDb
   isPrimarySession: (sessionId: string) => boolean
   resolveCanonicalSessionId: (sessionId: string) => string
+  getFrozenPrefix?: (sessionId: string) => string
   onRotated?: (seedText: string, childSessionId: string) => void
   getHost?: () => WaterlineClearHostHandle | null
   idleDelayMs?: number
 }
 
+/** Extracts assistant reply text from a turn's journal rows for live waterline token tracking (M-04). */
+export function extractAssistantTurnText(rows: Pick<TurnEndedRows, 'items'>): string {
+  const parts: string[] = []
+  for (const item of rows.items) {
+    if (item.body.kind !== 'message' || item.body.role !== 'assistant') {
+      continue
+    }
+    for (const block of item.body.blocks) {
+      if (block.type === 'text' && block.text.trim()) {
+        parts.push(block.text)
+      }
+    }
+  }
+  return parts.join('\n')
+}
+
 export class PrimaryContextWaterlineScheduler {
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>()
+  private readonly recordedTurns = new Set<string>()
   private disposed = false
 
   constructor(private readonly deps: PrimaryContextWaterlineSchedulerDeps) {}
+
+  /** Records live assistant output tokens once per `(sessionId, turnId)` and arms idle rotation check (M-04). */
+  recordTurnAssistantOutput(
+    sessionId: string,
+    turnId: string,
+    readItems: (since: number | null) => Promise<TurnEndedRows>
+  ): void {
+    if (this.disposed || !this.deps.isPrimarySession(sessionId)) {
+      return
+    }
+    const key = `${sessionId}:${turnId}`
+    if (this.recordedTurns.has(key)) {
+      return
+    }
+    if (this.recordedTurns.size >= 500) {
+      const oldest = this.recordedTurns.values().next().value
+      if (oldest !== undefined) {
+        this.recordedTurns.delete(oldest)
+      }
+    }
+    this.recordedTurns.add(key)
+    void readItems(null)
+      .then((rows) => {
+        const text = extractAssistantTurnText(rows)
+        if (text) {
+          this.deps.guard.recordAssistantOutput(sessionId, text)
+        }
+        this.scheduleIdleCheck(sessionId)
+      })
+      .catch(() => undefined)
+  }
 
   scheduleIdleCheck(sessionId: string): void {
     if (this.disposed || !this.deps.isPrimarySession(sessionId)) {
@@ -79,7 +129,7 @@ export class PrimaryContextWaterlineScheduler {
       sessionId,
       db: this.deps.getDb(),
       supportsCompact,
-      frozenPrefix: '',
+      frozenPrefix: this.deps.getFrozenPrefix?.(sessionId) ?? '',
       resolveCanonicalSessionId: this.deps.resolveCanonicalSessionId,
       nowMs,
       onSeedPrepared: this.deps.onRotated,

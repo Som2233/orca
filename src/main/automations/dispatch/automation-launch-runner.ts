@@ -6,7 +6,8 @@ import type {
 } from '../../../shared/automations/history/automation-run'
 import {
   didAutomationPrecheckPass,
-  formatAutomationPrecheckFailure
+  formatAutomationPrecheckFailure,
+  isSkippedPrecheckOutcome
 } from '../../../shared/automations/launch/automation-precheck'
 import type { AutomationMainLauncher, AutomationLaunch } from '../launch/automation-launch'
 import {
@@ -25,7 +26,6 @@ import { parseWslDistroHold } from '../../../shared/remote-runtime/wsl-hosts/wsl
 import { errorMessage } from '../../../shared/errors/error-message'
 import { AwakeDeadlineError, withinAwakeDeadline } from '../../power/awake-deadline'
 import { dispatchStep, precheckStep, type AutomationLaunchStep } from './automation-launch-steps'
-import { isSkippedPrecheckOutcome } from './precheck-runner'
 import { createAutomationLaunchGate } from '../launch/automation-launch-gate'
 import type { TrackRunCompletion } from '../run-history/run-writer'
 

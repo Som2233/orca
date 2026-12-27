@@ -6,6 +6,7 @@ import {
   buildSecurityApprovalDecisions,
   securityApprovalCardSummary,
   submitSecurityApprovalDecision,
+  useSecurityApprovalKindLabels,
   type SecurityApprovalCardItem
 } from './security-approval-client'
 
@@ -17,6 +18,7 @@ export function NativeChatSecurityApprovalCards({
   onDecided?: (approvalId: string) => void
 }): React.JSX.Element | null {
   const t = useTranslate()
+  const kindLabels = useSecurityApprovalKindLabels()
   const [decidedIds, setDecidedIds] = useState<ReadonlySet<string>>(() => new Set())
   const visible = approvals.filter((item) => !decidedIds.has(item.approvalId))
   if (visible.length === 0) {
@@ -49,7 +51,7 @@ export function NativeChatSecurityApprovalCards({
   return (
     <div data-security-approval-card-list="" className="mt-3 flex flex-col gap-2">
       {visible.map((item) => {
-        const heading = securityApprovalCardSummary(item)
+        const heading = securityApprovalCardSummary(item, kindLabels)
         return (
           <div
             key={item.approvalId}

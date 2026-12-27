@@ -26,7 +26,7 @@ import {
   replayMutationNudge
 } from './mutation-replay-nudge'
 import { botAnswerPayload, groupAnswerTurn } from './bot-request-outcome'
-import { maybeBypassTrack34ReplyOnHost } from '../../../../../bots/four-track-session-router'
+import { tryBypassVerifiedTrack34Reply } from '../../../../../bots/four-track-session-router'
 import { runtimeBotGroups } from '../../../../../bots/bot-group-runtime'
 import { resolveCheckedReplyRecipient } from './reply-follow-up'
 import { replyAccess } from './reply-access'
@@ -227,16 +227,22 @@ export const ORCHESTRATION_REPLY_METHOD = defineOrchestrationMethod({
       replyBody: params.body,
       artifacts: params.artifacts
     })
-    if (verifiedReply.verdict?.verdict === 'REJECT') {
-      throw new OrchestrationError(
-        'verifier_rejected',
-        verifiedReply.verdict.reasons.join(' ').trim() || 'Blind verifier rejected reply.',
-        { effectsApplied: false, reasons: verifiedReply.verdict.reasons }
-      )
-    }
-    const bypass = maybeBypassTrack34ReplyOnHost({ db, recipientSessionId: parseOrcaSessionAddress(recipient.to), askId: original.id, verificationPassed: true, hasAnomaly: false, artifacts: stagedArtifacts })
+    const releaseLease = () =>
+      releaseLeaseAfterVerifiedReply({
+        db,
+        askId: original.id,
+        verdict: verifiedReply.verdict,
+        skipStagingCommit: false
+      })
+    const bypass = await tryBypassVerifiedTrack34Reply({
+      db,
+      recipientSessionId: parseOrcaSessionAddress(recipient.to),
+      askId: original.id,
+      verifiedReply,
+      artifacts: stagedArtifacts,
+      releaseLease
+    })
     if (bypass) {
-      await releaseLeaseAfterVerifiedReply({ db, askId: original.id, verdict: verifiedReply.verdict, skipStagingCommit: false }).catch(() => undefined)
       return bypass
     }
     // The answer's record and its mail commit together, so a crash between them can't keep one alone.
@@ -262,12 +268,7 @@ export const ORCHESTRATION_REPLY_METHOD = defineOrchestrationMethod({
     if (answerTurn) {
       runtimeBotGroups(runtime).saveAnswer(answerTurn, verifiedReply.body)
     }
-    await releaseLeaseAfterVerifiedReply({
-      db,
-      askId: original.id,
-      verdict: verifiedReply.verdict,
-      skipStagingCommit: false
-    }).catch(() => undefined)
+    await releaseLease().catch(() => undefined)
 
     const warnings = [recipient.warning, supersededWarning].filter(
       (warning) => warning !== undefined

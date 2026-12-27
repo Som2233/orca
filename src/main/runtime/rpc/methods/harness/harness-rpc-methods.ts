@@ -7,22 +7,90 @@ import {
 } from '#shared/rpc-contract/harness-params'
 import { submitOutboxSendIntent } from '../../../../notifications/host-outbox-dispatcher'
 import { updateGlobalComposingState } from '../../../../notifications/global-composing-focus-state'
+import { sessionCallerOf } from '../../../orchestration/addressing/orchestration-caller-identity'
+import type { OrchestrationDb } from '../../../orchestration/db/orchestration-db'
+import { OrchestrationError } from '../../../orchestration/orchestration-error'
 import { getInstalledHostOutboxDispatcher } from '../../../orchestration/workers/turn-stops/harness-runtime-lifecycle'
-import { defineMethod, notShared } from '../../core'
+import { isAgentRpcCaller } from '../../callers/rpc-caller-identity'
+import { defineMethod, notShared, type RpcContext } from '../../core'
+import { resolveSessionCallerToken } from '../../dispatch/caller-session-token-registry'
 import {
   assertHighAssuranceApprovalCaller,
   decideSecurityApprovalRpc,
   listSecurityApprovalsRpc
 } from './security-approval-methods'
 
+function isLeaseTaintedExternal(
+  db: OrchestrationDb,
+  proposerSessionId: string,
+  dispatchId?: string | null
+): boolean {
+  const row = db.db
+    .prepare(
+      `SELECT 1 AS tainted FROM cross_bot_watchdog_leases
+       WHERE tainted_external = 1
+         AND state IN ('active', 'nudged', 'paused_auth_challenge')
+         AND (
+           orca_session_id = ?
+           OR target_chat_id = ?
+           OR (? IS NOT NULL AND dispatch_id = ?)
+         )
+       LIMIT 1`
+    )
+    .get(proposerSessionId, proposerSessionId, dispatchId ?? null, dispatchId ?? null)
+  return Boolean(row)
+}
+
+export function resolveAuthenticatedOutboxCaller(
+  db: OrchestrationDb,
+  params: {
+    proposerSessionId: string
+    taintedExternal?: boolean
+    dispatchId?: string
+    targetBot?: string
+  },
+  context: Pick<RpcContext, 'caller' | 'orchestrationCaller' | 'sessionCallerToken'>
+): {
+  proposerSessionId: string
+  taintedExternal: boolean
+  dispatchId: string | undefined
+  targetBot: string | undefined
+} {
+  const rawToken = context.sessionCallerToken?.trim()
+  const tokenBinding = rawToken ? resolveSessionCallerToken(rawToken) : null
+  if (rawToken && !tokenBinding) {
+    throw new OrchestrationError(
+      'invalid_caller_token',
+      'Orca session caller token is invalid or has been revoked.'
+    )
+  }
+  const authenticatedSessionId =
+    tokenBinding?.orcaSessionId ?? sessionCallerOf(context.orchestrationCaller)?.sessionId ?? null
+  if (isAgentRpcCaller(context.caller) && !authenticatedSessionId) {
+    throw new OrchestrationError(
+      'invalid_caller_token',
+      'Authenticated caller session token or orchestration caller is required for harness.outbox.submit.'
+    )
+  }
+  const proposerSessionId = authenticatedSessionId ?? params.proposerSessionId
+  const dispatchId = tokenBinding?.dispatchId ?? params.dispatchId
+  const targetBot = tokenBinding?.botId ?? params.targetBot
+  const taintedExternal =
+    isLeaseTaintedExternal(db, proposerSessionId, dispatchId) || params.taintedExternal === true
+  return { proposerSessionId, taintedExternal, dispatchId, targetBot }
+}
+
 export const HARNESS_RPC_METHODS = [
   defineMethod({
     name: 'harness.approvals.list',
     ...notShared('workspace'),
     params: HarnessApprovalsListParams,
-    handler: async (params, context) => ({
-      approvals: listSecurityApprovalsRpc(context.runtime.getOrchestrationDb(), params)
-    })
+    handler: async (params, context) => {
+      assertHighAssuranceApprovalCaller(context)
+      return {
+        approvals: listSecurityApprovalsRpc(context.runtime.getOrchestrationDb(), params)
+      }
+    }
   }),
   defineMethod({
     name: 'harness.approvals.decide',
@@ -37,15 +105,16 @@ export const HARNESS_RPC_METHODS = [
     params: HarnessOutboxSubmitParams,
     handler: async (params, context) => {
       const db = context.runtime.getOrchestrationDb()
+      const caller = resolveAuthenticatedOutboxCaller(db, params, context)
       const input = {
-        proposerSessionId: params.proposerSessionId,
+        proposerSessionId: caller.proposerSessionId,
         targetChannelAnchor: params.targetChannelAnchor,
         severity: params.severity,
         renderedBody: params.renderedBody,
-        taintedExternal: params.taintedExternal,
+        taintedExternal: caller.taintedExternal,
         m3GrantToken: params.m3GrantToken,
-        dispatchId: params.dispatchId,
-        targetBot: params.targetBot
+        dispatchId: caller.dispatchId,
+        targetBot: caller.targetBot
       }
       const installed = getInstalledHostOutboxDispatcher(db)
       return installed ? installed.submit(input) : submitOutboxSendIntent(db, input)

@@ -130,3 +130,10 @@ export class PrimaryInboxPriorityScheduler {
 }
 
 export const primaryInboxPriorityScheduler = new PrimaryInboxPriorityScheduler()
+
+export function enqueueBackgroundSessionSend<T>(
+  sessionId: string,
+  run: () => Promise<T>
+): Promise<T> {
+  return primaryInboxPriorityScheduler.enqueue({ sessionId, priority: 'background', run })
+}

@@ -25749,7 +25749,13 @@
         "securityApprove": "核准",
         "securityApproveDetail": "驗證載荷摘要並啟用此項安全審批。",
         "securityReject": "拒絕",
-        "securityRejectDetail": "拒絕此請求且不套用任何變更。"
+        "securityRejectDetail": "拒絕此請求且不套用任何變更。",
+        "securityApprovalKind": {
+          "capability_bundle_apply": "能力包更新",
+          "m3_action_grant": "高影響操作授權",
+          "skill_script_promotion": "技能與腳本晉升",
+          "standing_program_activate": "常駐專案啟用"
+        }
       },
       "decisionDock": {
         "singleLabel": "待拍板：{{summary}}",

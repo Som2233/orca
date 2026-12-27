@@ -5,6 +5,7 @@ import type { VirtualItem } from '@tanstack/react-virtual'
 import { Button } from '@/components/ui/button'
 import { useTranslate } from '@/i18n/use-translate'
 import { recomputeOn } from '@/lib/recompute-on'
+import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { useBotNeedsYouItems } from '@/components/activity/inbox/use-bot-needs-you-items'
 import { resolveDecisionCardChatTarget } from '@/components/bots/items/decision-card-chat-target'
 import type { BotDecisionCardTarget } from '@/lib/agent-session/open/bot-link-item-target'
@@ -27,10 +28,14 @@ import {
   type StickyDockCandidate
 } from './decision-sticky-dock-model'
 import {
-  filterSessionSecurityApprovals,
+  filterVisibleSessionSecurityApprovals,
+  isPrimaryBotHomeChat,
   toSecurityApprovalStickyCandidate
 } from './decision-card-slots'
-import { useSessionSecurityApprovals } from './security-approval-client'
+import {
+  useSecurityApprovalKindLabels,
+  useSessionSecurityApprovals
+} from './security-approval-client'
 
 export {
   computeOffscreenDecisionCards,
@@ -173,7 +178,12 @@ export function NativeChatDecisionStickyDock({
 }): React.JSX.Element | null {
   const traySlot = useNativeChatComposerDecisionDockSlot()
   const needsYou = useBotNeedsYouItems(bot)
-  const { approvals: sessionSecurityApprovals } = useSessionSecurityApprovals(sessionId)
+  const primaryBotId = useAppStoreKey('primaryBotId')
+  const includeChatless = isPrimaryBotHomeChat(bot, sessionId, primaryBotId)
+  const { approvals: sessionSecurityApprovals } = useSessionSecurityApprovals(sessionId, {
+    includeChatless
+  })
+  const securityKindLabels = useSecurityApprovalKindLabels()
   const liveVersion = useLiveReadVersion()
   const [offscreenCards, setOffscreenCards] = useState<OffscreenDecisionCard[]>([])
   const [cursorIndex, setCursorIndex] = useState<number | null>(null)
@@ -248,18 +258,31 @@ export function NativeChatDecisionStickyDock({
           }
         }
 
-        for (const approval of filterSessionSecurityApprovals(
+        for (const approval of filterVisibleSessionSecurityApprovals(
           sessionSecurityApprovals,
-          sessionId
+          sessionId,
+          includeChatless
         )) {
           if (!byUid.has(approval.approvalId)) {
-            byUid.set(approval.approvalId, toSecurityApprovalStickyCandidate(approval))
+            byUid.set(
+              approval.approvalId,
+              toSecurityApprovalStickyCandidate(approval, securityKindLabels)
+            )
           }
         }
 
         return [...byUid.values()]
       }),
-    [bot, liveVersion, needsYou.read?.items, sessionId, sessionSecurityApprovals, slots]
+    [
+      bot,
+      includeChatless,
+      liveVersion,
+      needsYou.read?.items,
+      securityKindLabels,
+      sessionId,
+      sessionSecurityApprovals,
+      slots
+    ]
   )
 
   // Compute offscreen decision cards from scroll geometry inside an effect (never during render).

@@ -4,6 +4,7 @@ import type {
 } from '../../shared/automations/automation-definition'
 import type { AutomationRun } from '../../shared/automations/history/automation-run'
 import type { Bot } from '../../shared/bot-types'
+import { isBotPrimary } from '../../shared/bots/bot-primary'
 import { resolveHarnessAutomationTargetPolicy } from '../../shared/automation-bot-target'
 import type { BotRunCompletion } from '../bots/bot-run-results'
 import type { BotRunSend, BotTurnWatch } from '../bots/bot-run-turn-watch'
@@ -19,6 +20,7 @@ export type WatchBotRunDelivery = {
   automation: Automation
   run: AutomationRun
   bot: Bot
+  primaryBotId?: string | null
   runsIn: 'new' | 'chat'
   resultsTo: AutomationBotResultsTo
   threadPost?: ConversationKey
@@ -36,6 +38,7 @@ export async function watchAndDeliverBotRun({
   automation,
   run,
   bot,
+  primaryBotId,
   runsIn,
   resultsTo,
   threadPost,
@@ -63,7 +66,10 @@ export async function watchAndDeliverBotRun({
     const trigger = run.event ? 'event' : run.trigger === 'manual' ? 'manual' : 'schedule'
     const policy = resolveHarnessAutomationTargetPolicy(
       { runsIn, letBotReact: automation.bot?.letBotReact },
-      { isPrimaryOrHarnessBot: bot.harnessRole !== undefined, trigger }
+      {
+        isPrimaryOrHarnessBot: isBotPrimary(primaryBotId, bot) || bot.harnessRole !== undefined,
+        trigger
+      }
     )
     const delivered = await results.deliver({
       automation,

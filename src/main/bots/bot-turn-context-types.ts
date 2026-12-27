@@ -49,6 +49,8 @@ export type BotTurnContext = StructuredAgentSessionTurnContext & {
   linkedSkillsLaunched: (sessionId: string, section: string | null, delivered: boolean) => void
   /** Records the launch-frozen scope/shared memory snapshot for cross-turn delta tails (SRC-29). */
   scopeMemoryLaunched?: (sessionId: string, bundle: ContextBundle, memoryRoot?: string) => void
+  /** Queues a `/clear` rotation seed (`[frozen prefix + situation block + last-5-human-turn excerpt]`) for the child's first turn (SRC-21). */
+  seedAfterClear?: (sessionId: string, seedText: string) => void
 }
 
 export type BotFirstRun = {

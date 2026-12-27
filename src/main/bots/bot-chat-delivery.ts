@@ -64,6 +64,25 @@ function readHostSessionCapabilities(
   return caps && typeof caps === 'object' && 'steering' in caps ? caps : null
 }
 
+function readHostSessionTurnRunning(host: Pick<BotChatHost, 'deps'>, sessionId: string): boolean {
+  const publishedWork = Reflect.get(host, 'publishedWork')
+  if (typeof publishedWork === 'function') {
+    const work: unknown = publishedWork.call(host, sessionId)
+    if (work && typeof work === 'object') {
+      if (Reflect.get(work, 'working') === true) {
+        return true
+      }
+      const activeTurn = Reflect.get(work, 'activeTurn')
+      if (activeTurn !== null && activeTurn !== undefined) {
+        return true
+      }
+      return false
+    }
+  }
+  const conversation = host.deps.store.getConversation(sessionId)
+  return Boolean(conversation && Reflect.get(conversation, 'status') === 'working')
+}
+
 /** Sends one bot chat turn into `sessionId`, scheduled via PrimaryInboxPriorityScheduler (SRC-20). */
 export const deliver = async (
   host: Pick<BotChatHost, 'deps'>,
@@ -98,11 +117,16 @@ export const deliver = async (
       ? priorityOptions.capabilities
       : readHostSessionCapabilities(host, sessionId)
 
+  const isTurnRunning =
+    priorityOptions?.isTurnRunning !== undefined
+      ? priorityOptions.isTurnRunning
+      : readHostSessionTurnRunning(host, sessionId)
+
   const outcome = await scheduler.enqueue({
     sessionId,
     priority: isOwnerMessage ? 'owner' : 'background',
     capabilities,
-    isTurnRunning: priorityOptions?.isTurnRunning,
+    isTurnRunning,
     emergencyStop: priorityOptions?.emergencyStop,
     interruptTurn: priorityOptions?.interruptTurn,
     run: (deliveryMode) =>

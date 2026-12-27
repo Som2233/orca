@@ -1109,7 +1109,6 @@
 2 src/main/runtime/orchestration/workers/lifecycle/context-only-dispatch-release.ts
 1 src/main/runtime/orchestration/workers/turn-stops/auth-challenge-guard.ts # single-transaction SQLite authority write freezing lease and inserting desktop-only L2 security_approval_requests row on 2FA/auth challenge (SRC-18)
 4 src/main/runtime/orchestration/workers/turn-stops/cross-bot-ask-watchdog.ts # single-transaction SQLite authority writes for host-derived heartbeat, TDD diff guard failure tracking, progress reset, and SLA expiry (SRC-17)
-1 src/main/runtime/orchestration/workers/turn-stops/harness-mcp-live-callbacks.ts # single-transaction SQLite authority write for live loopback MCP orchestration reply (SRC-14)
 1 src/main/runtime/orchestration/workers/turn-stops/worker-presence-report.ts # one savepoint per real worker presence change, around orchestration DB writes that were already synchronous, so the report and its record commit together
 1 src/main/runtime/orchestration/workers/turn-stops/worker-turn-failure-settlement.ts # one savepoint per worker turn that ended on an unrecoverable provider failure, around orchestration DB writes that were already synchronous, so the settlement and its mail commit together
 1 src/main/runtime/orchestration/workers/turn-stops/worker-turn-stop-report.ts # one savepoint per real worker presence change, around orchestration DB writes that were already synchronous, so the report and its record commit together

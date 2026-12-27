@@ -68,7 +68,8 @@ export class StructuredMailBurstWait {
     string,
     { fired: boolean; through: number; cancel: () => void }
   >()
-  readonly anomalyCoalescer = new SlidingWindowMailCoalescer()
+  private readonly anomalyTimers = new Map<string, () => void>()
+  readonly anomalyCoalescer: SlidingWindowMailCoalescer
 
   constructor(
     private readonly deps: {
@@ -76,12 +77,20 @@ export class StructuredMailBurstWait {
       idle: (sessionId: string) => Promise<boolean>
       redrive: (mailboxHandle: string) => void
       getDb?: MailDatabaseOwner
+      anomalyWindowMs?: number
+      onBackgroundSummariesFlushed?: (
+        mailboxHandle: string,
+        entries: readonly CoalescedBackgroundEntry[]
+      ) => void
     }
-  ) {}
+  ) {
+    this.anomalyCoalescer = new SlidingWindowMailCoalescer(deps.anomalyWindowMs)
+  }
 
   /** A wait still holds: checked before a pass reads the mailbox's mail, so an arrival inside the
    *  window costs a read of that arrival alone. Mail that needs action, or the chat working, ends it. */
   async holding(db: OrchestrationDb, mailboxHandle: string, sessionId: string): Promise<boolean> {
+    this.flushReadyBackgroundSummaries(mailboxHandle)
     const waiting = this.waiting.get(mailboxHandle)
     if (!waiting || waiting.fired) {
       return false
@@ -139,11 +148,45 @@ export class StructuredMailBurstWait {
       summary: `coalesced_${batch.length}_fyi`,
       createdAt: Date.now()
     })
+    this.scheduleAnomalyFlush(db, mailboxHandle)
     return true
   }
 
+  private scheduleAnomalyFlush(db: OrchestrationDb, mailboxHandle: string): void {
+    this.cancelAnomalyTimer(mailboxHandle)
+    const windowMs = this.deps.anomalyWindowMs ?? ANOMALY_SUMMARY_COALESCE_WINDOW_MS
+    const cancel = scheduleMailRecheck(
+      windowMs,
+      () => {
+        this.anomalyTimers.delete(mailboxHandle)
+        const flushed = this.flushReadyBackgroundSummaries(mailboxHandle)
+        if (flushed && flushed.length > 0) {
+          this.deps.onBackgroundSummariesFlushed?.(mailboxHandle, flushed)
+          this.deps.redrive(mailboxHandle)
+        }
+      },
+      () => this.cancelAnomalyTimer(mailboxHandle),
+      this.deps.getDb ?? (() => db)
+    )
+    if (cancel) {
+      this.anomalyTimers.set(mailboxHandle, cancel)
+    }
+  }
+
+  private cancelAnomalyTimer(mailboxHandle: string): void {
+    const cancel = this.anomalyTimers.get(mailboxHandle)
+    if (cancel) {
+      cancel()
+      this.anomalyTimers.delete(mailboxHandle)
+    }
+  }
+
   flushReadyBackgroundSummaries(mailboxHandle: string, nowMs = Date.now()) {
-    return this.anomalyCoalescer.flushReady(mailboxHandle, nowMs)
+    const flushed = this.anomalyCoalescer.flushReady(mailboxHandle, nowMs)
+    if (flushed) {
+      this.cancelAnomalyTimer(mailboxHandle)
+    }
+    return flushed
   }
 
   end(mailboxHandle: string): void {
@@ -152,6 +195,19 @@ export class StructuredMailBurstWait {
       waiting.cancel()
       this.waiting.delete(mailboxHandle)
     }
+    this.flushReadyBackgroundSummaries(mailboxHandle)
+  }
+
+  dispose(): void {
+    for (const waiting of this.waiting.values()) {
+      waiting.cancel()
+    }
+    this.waiting.clear()
+    for (const cancel of this.anomalyTimers.values()) {
+      cancel()
+    }
+    this.anomalyTimers.clear()
+    this.anomalyCoalescer.clear()
   }
 }
 
@@ -194,5 +250,17 @@ export class SlidingWindowMailCoalescer {
 
   pendingCount(mailboxKey: string): number {
     return this.buckets.get(mailboxKey)?.entries.length ?? 0
+  }
+
+  totalPendingCount(): number {
+    let total = 0
+    for (const bucket of this.buckets.values()) {
+      total += bucket.entries.length
+    }
+    return total
+  }
+
+  clear(): void {
+    this.buckets.clear()
   }
 }

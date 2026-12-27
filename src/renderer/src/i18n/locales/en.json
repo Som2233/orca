@@ -25781,7 +25781,13 @@
         "securityApprove": "Approve",
         "securityApproveDetail": "Verify payload digest and activate this security approval.",
         "securityReject": "Reject",
-        "securityRejectDetail": "Deny this request without applying changes."
+        "securityRejectDetail": "Deny this request without applying changes.",
+        "securityApprovalKind": {
+          "capability_bundle_apply": "Capability bundle update",
+          "m3_action_grant": "High-impact action grant",
+          "skill_script_promotion": "Skill & script promotion",
+          "standing_program_activate": "Standing program activation"
+        }
       },
       "decisionDock": {
         "singleLabel": "Decision needed: {{summary}}",

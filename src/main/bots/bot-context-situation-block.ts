@@ -165,27 +165,48 @@ export function buildClearRotationSeed(params: {
     .join('\n\n')
 }
 
-/** Tracks post-compaction SQLite situation-block re-injection and unrun rollback per session (SRC-21). */
+/** Tracks post-compaction SQLite situation-block and /clear rotation seed re-injection per session (SRC-21). */
 export function createSituationReinjectTracker(provider?: (sessionId: string) => string | null) {
   const pending = new Set<string>()
+  const pendingClearSeeds = new Map<string, string>()
   const carriedByTurn = new Map<string, string>()
+  const carriedClearSeeds = new Map<string, string>()
   return {
     markCompacted: (sessionId: string) => {
       pending.add(sessionId)
     },
-    plan: (sessionId: string): string | null =>
-      pending.has(sessionId) && provider ? provider(sessionId) : null,
+    seedAfterClear: (sessionId: string, seedText: string) => {
+      if (seedText.trim()) {
+        pendingClearSeeds.set(sessionId, seedText)
+      }
+      pending.add(sessionId)
+    },
+    plan: (sessionId: string): string | null => {
+      if (!pending.has(sessionId)) {
+        return null
+      }
+      const clearSeed = pendingClearSeeds.get(sessionId)
+      if (clearSeed) {
+        return clearSeed
+      }
+      return provider ? provider(sessionId) : null
+    },
     commit: (
       sessionId: string,
       block: string | null,
       id: string | undefined,
       isCurrent: boolean
     ) => {
+      const clearSeed = pendingClearSeeds.get(sessionId)
       if (block && id) {
         carriedByTurn.set(id, sessionId)
+        if (clearSeed) {
+          carriedClearSeeds.set(id, clearSeed)
+        }
       }
       if (block && isCurrent) {
         pending.delete(sessionId)
+        pendingClearSeeds.delete(sessionId)
       }
     },
     rollback: (sessionId: string, id: string | undefined): boolean => {
@@ -194,6 +215,11 @@ export function createSituationReinjectTracker(provider?: (sessionId: string) =>
       }
       carriedByTurn.delete(id)
       pending.add(sessionId)
+      const seed = carriedClearSeeds.get(id)
+      if (seed) {
+        pendingClearSeeds.set(sessionId, seed)
+        carriedClearSeeds.delete(id)
+      }
       return true
     }
   }

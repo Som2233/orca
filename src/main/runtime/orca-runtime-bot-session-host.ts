@@ -180,7 +180,10 @@ export abstract class OrcaRuntimeWithBotSessionHost extends OrcaRuntimeWithBots 
         return Boolean(workspaceId && this.wiredBotLookup.byHome(workspaceId)?.id === primaryId)
       },
       resolveCanonicalSessionId: (sessionId) => createChatOrcaSessionIdResolver()(sessionId),
-      onRotated: (_seedText, childSessionId) => botDeps.turnContext.compacted?.(childSessionId)
+      onRotated: (seedText, childSessionId) => {
+        botDeps.turnContext.seedAfterClear?.(childSessionId, seedText)
+        botDeps.turnContext.compacted?.(childSessionId)
+      }
     })
     return {
       owedItemAttachmentUploads: (stateDirectory: string, root: string) =>
@@ -188,6 +191,29 @@ export abstract class OrcaRuntimeWithBotSessionHost extends OrcaRuntimeWithBots 
       ...botDeps,
       turnContext: {
         ...botDeps.turnContext,
+        turnReplied: (sessionId, turnId, readItems, placed) => {
+          this.primaryContextWaterlineScheduler?.recordTurnAssistantOutput(
+            sessionId,
+            turnId,
+            readItems
+          )
+          botDeps.turnContext.turnReplied?.(sessionId, turnId, readItems, placed)
+        },
+        turnEnded: (sessionId, turnId, readItems, writeNote, ended, recordKeys) => {
+          this.primaryContextWaterlineScheduler?.recordTurnAssistantOutput(
+            sessionId,
+            turnId,
+            readItems
+          )
+          botDeps.turnContext.turnEnded?.(
+            sessionId,
+            turnId,
+            readItems,
+            writeNote,
+            ended,
+            recordKeys
+          )
+        },
         dispose: () => {
           this.disposeHarnessRuntimeLifecycle()
           botDeps.turnContext.dispose?.()

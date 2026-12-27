@@ -4,6 +4,7 @@ import type { DeliverableArtifactMetadata } from '#shared/native-chat/artifacts/
 import { isQuietBotResult } from '#shared/bot-quiet-result'
 import { runLifecycleWriteTransaction } from '../runtime/orchestration/db/lifecycle-write-transaction-runner'
 import type { OrchestrationDb } from '../runtime/orchestration/db/orchestration-db'
+import { OrchestrationError } from '../runtime/orchestration/orchestration-error'
 
 export type SessionTrackKind =
   | 'track1_owner_home'
@@ -130,7 +131,6 @@ export function executeZeroContextHostBypass(
     now?: number
   }
 ): ZeroContextBypassExecutionResult {
-  const now = input.now ?? Date.now()
   const verificationStatus: 'step1_passed' | 'verified' =
     input.mandateTier === 'M1_READ_AND_REPORT' ? 'step1_passed' : 'verified'
   const casArtifactDigests = input.artifacts
@@ -139,15 +139,8 @@ export function executeZeroContextHostBypass(
 
   runLifecycleWriteTransaction(db.db, 'zero_context_host_bypass_close', () => {
     if (input.taskId) {
-      db.db
-        .prepare(
-          `UPDATE tasks
-           SET status = 'completed',
-               verification_status = ?,
-               updated_at = ?
-           WHERE id = ?`
-        )
-        .run(verificationStatus, now, input.taskId)
+      db.updateTaskStatus(input.taskId, 'completed')
+      db.updateTaskVerificationStatus(input.taskId, verificationStatus)
     }
     if (input.askId) {
       db.db.prepare(`UPDATE messages SET read = 1 WHERE id = ?`).run(input.askId)
@@ -238,4 +231,55 @@ export function maybeBypassTrack34ReplyOnHost(params: {
     mandateTier,
     artifacts: params.artifacts
   })
+}
+
+/**
+ * Derives verification outcome from `verifiedReply` (never hardcoding pass), rejects failed/REJECT
+ * replies before any Track 3/4 bypass or lease release, and executes bypass only for green Track 3/4.
+ */
+export function resolveVerifiedReplyTrack34Bypass(params: {
+  db: OrchestrationDb
+  recipientSessionId: string | null
+  askId: string
+  verifiedReply: { verdict: { verdict: 'PASS' | 'REJECT'; reasons?: readonly string[] } | null }
+  artifacts: readonly DeliverableArtifactMetadata[]
+}): ZeroContextBypassExecutionResult | null {
+  const verifierRejected = params.verifiedReply.verdict?.verdict === 'REJECT'
+  const step1Failed = Reflect.get(params.verifiedReply, 'step1Passed') === false
+  const verificationPassed = !verifierRejected && !step1Failed
+  const hasAnomaly = verifierRejected || step1Failed
+  if (!verificationPassed) {
+    const reasons = params.verifiedReply.verdict?.reasons?.filter(Boolean).join('; ')
+    throw new OrchestrationError(
+      'verifier_rejected',
+      reasons
+        ? `Verifier rejected reply: ${reasons}`
+        : `Reply verification failed for ${params.askId}.`,
+      { effectsApplied: false, reasons: params.verifiedReply.verdict?.reasons ?? [] }
+    )
+  }
+  return maybeBypassTrack34ReplyOnHost({
+    db: params.db,
+    recipientSessionId: params.recipientSessionId,
+    askId: params.askId,
+    verificationPassed,
+    hasAnomaly,
+    artifacts: params.artifacts
+  })
+}
+
+export async function tryBypassVerifiedTrack34Reply(params: {
+  db: OrchestrationDb
+  recipientSessionId: string | null
+  askId: string
+  verifiedReply: { verdict: { verdict: 'PASS' | 'REJECT'; reasons?: readonly string[] } | null }
+  artifacts: readonly DeliverableArtifactMetadata[]
+  releaseLease: () => Promise<unknown>
+}): Promise<ZeroContextBypassExecutionResult | null> {
+  const bypass = resolveVerifiedReplyTrack34Bypass(params)
+  if (!bypass) {
+    return null
+  }
+  await params.releaseLease().catch(() => undefined)
+  return bypass
 }

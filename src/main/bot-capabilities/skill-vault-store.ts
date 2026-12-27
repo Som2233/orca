@@ -108,7 +108,7 @@ async function writeBotSkillMounts(botHome: string, file: BotSkillMountsFile): P
 }
 
 /** Strictly rejects any symlink (file or directory) anywhere inside the canonical skill directory. */
-async function assertNoSymlinksWithinSkillDir(
+export async function assertNoSymlinksWithinSkillDir(
   dirPath: string,
   canonicalSkillRoot: string,
   platform: NodeJS.Platform

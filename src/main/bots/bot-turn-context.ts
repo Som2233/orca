@@ -260,6 +260,7 @@ export function createBotTurnContext(
     linkedSkillsLaunched: (sessionId, section, delivered) =>
       update(sessionId, launchedLinkedSkills(section, delivered)),
     scopeMemoryLaunched: scopeMemory.recordLaunch,
+    seedAfterClear: situationReinject.seedAfterClear,
     // A worker's report or an attachment starts turns too; outside changes to the bot's files and the
     // skills replacement must not wait for a person's words.
     launchedInstructions: (sessionId) => {

@@ -8,7 +8,7 @@ import type { Bot } from '../../shared/bot-types'
 import type { AutomationRun } from '../../shared/automations/history/automation-run'
 import type { FolderWorkspace } from '../../shared/folder-workspaces/folder-workspace-types'
 import { resolveBotAutomationRunTarget } from '../automations/bot-run-target'
-import { isSkippedPrecheckOutcome } from '../automations/dispatch/precheck-runner'
+import { isSkippedPrecheckOutcome } from '../../shared/automations/launch/automation-precheck'
 import {
   AutomationRunCompletionWatcher,
   isZeroMemoryWriteAutomationOutcome

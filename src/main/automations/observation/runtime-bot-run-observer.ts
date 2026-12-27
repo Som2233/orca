@@ -160,6 +160,7 @@ export async function observeBotAutomationRun(
     automation,
     run,
     bot,
+    primaryBotId: linkStore?.getUI?.()?.primaryBotId ?? null,
     ...deliveryTarget,
     signal
   })

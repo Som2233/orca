@@ -1,5 +1,6 @@
 // Global user composing guard across all 4 surfaces (chat input, document/Monaco editor, terminal PTY <4s, browser forms) (SRC-25).
 import { useEffect, useState } from 'react'
+import { installWindowVisibilityInterval } from '@/lib/window-activity/window-visibility-interval'
 import { callRuntimeRpc } from '@/runtime/rpc/calls/runtime-rpc-call'
 import type {
   GlobalComposingState,
@@ -9,6 +10,7 @@ import type {
 const LOCAL_RUNTIME = { kind: 'local' } as const
 
 export const TERMINAL_PTY_COMPOSING_WINDOW_MS = 4_000
+export const COMPOSING_KEEPALIVE_INTERVAL_MS = 12_000
 
 const INITIAL_STATE: GlobalComposingState = {
   active: false,
@@ -270,6 +272,28 @@ export function useGlobalUserComposing(options?: {
     const onWindowBlur = (): void => {
       tracker.recordFocusOut(null, Date.now())
     }
+    const reportInactive = (): void => {
+      const cleared: GlobalComposingState = {
+        active: false,
+        surfaces: [],
+        lastKeystrokeAt: null,
+        updatedAt: Date.now()
+      }
+      currentGlobalComposingState = cleared
+      void reportState(cleared)
+    }
+    const stopKeepalive = installWindowVisibilityInterval({
+      intervalMs: COMPOSING_KEEPALIVE_INTERVAL_MS,
+      run: () => {
+        if (!tracker.getState().active) {
+          return
+        }
+        const next = tracker.recompute(Date.now())
+        if (next.active) {
+          void reportState(next)
+        }
+      }
+    })
 
     document.addEventListener('focusin', onFocusIn, true)
     document.addEventListener('focusout', onFocusOut, true)
@@ -278,10 +302,12 @@ export function useGlobalUserComposing(options?: {
     document.addEventListener('compositionstart', onCompositionStart, true)
     document.addEventListener('compositionend', onCompositionEnd, true)
     window.addEventListener('blur', onWindowBlur)
+    window.addEventListener('beforeunload', reportInactive)
     return () => {
       if (terminalDecayTimer) {
         clearTimeout(terminalDecayTimer)
       }
+      stopKeepalive()
       document.removeEventListener('focusin', onFocusIn, true)
       document.removeEventListener('focusout', onFocusOut, true)
       document.removeEventListener('keydown', onKeyDown, true)
@@ -289,6 +315,8 @@ export function useGlobalUserComposing(options?: {
       document.removeEventListener('compositionstart', onCompositionStart, true)
       document.removeEventListener('compositionend', onCompositionEnd, true)
       window.removeEventListener('blur', onWindowBlur)
+      window.removeEventListener('beforeunload', reportInactive)
+      reportInactive()
     }
   }, [reportState])
 

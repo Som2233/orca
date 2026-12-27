@@ -178,7 +178,8 @@ function threadResults(
 export function createBotAutomationDispatcher(
   sessions: BotAutomationSessions,
   results: BotRunResults,
-  threads?: BotRunThreads
+  threads?: BotRunThreads,
+  getPrimaryBotId?: () => string | null | undefined
 ): AutomationBotLauncher {
   return async ({ automation, run, target, gate }) => {
     const asker = run.event ? automationEventAsker(run.event, target.bot.members) : null
@@ -241,6 +242,7 @@ export function createBotAutomationDispatcher(
           automation,
           run,
           bot: target.bot,
+          primaryBotId: getPrimaryBotId?.() ?? null,
           runsIn,
           resultsTo,
           ...(route.kind === 'take' ? {} : { threadPost: route.conversation }),

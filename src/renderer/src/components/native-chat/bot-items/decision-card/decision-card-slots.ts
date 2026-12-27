@@ -1,10 +1,12 @@
 import type { Bot } from '../../../../../../shared/bot-types'
+import { isBotPrimary } from '../../../../../../shared/bots/bot-primary'
 import type { BotItem } from '../../../../../../shared/bots/bot-items'
 import type { NativeChatTranscriptSlot } from '../../conversation/slots/native-chat-transcript-slots'
 import { resolveDecisionCardChatTarget } from '@/components/bots/items/decision-card-chat-target'
 import {
   securityApprovalCardSummary,
-  type SecurityApprovalCardItem
+  type SecurityApprovalCardItem,
+  type SecurityApprovalKindLabels
 } from './security-approval-client'
 import type { StickyDockCandidate } from './decision-sticky-dock-model'
 
@@ -150,14 +152,52 @@ export function filterChatlessSecurityApprovals(
   return approvals.filter((item) => item.status === 'pending' && item.originSessionId === null)
 }
 
+/** True when `sessionId` is the primary bot's Home Chat, where chatless CLI proposals surface. */
+export function isPrimaryBotHomeChat(
+  bot:
+    | {
+        readonly id: string
+        readonly hostId?: string
+        readonly chatSessionId?: string | null
+        readonly harnessRole?: Bot['harnessRole']
+      }
+    | null
+    | undefined,
+  sessionId: string | null,
+  primaryBotId: string | null | undefined
+): boolean {
+  if (!bot || !sessionId || bot.chatSessionId !== sessionId) {
+    return false
+  }
+  return isBotPrimary(primaryBotId, bot) || bot.harnessRole === 'primary-router'
+}
+
+/** Combines session-scoped approvals with chatless proposals when viewing the primary Home Chat. */
+export function filterVisibleSessionSecurityApprovals(
+  approvals: readonly SecurityApprovalCardItem[],
+  sessionId: string | null,
+  includeChatless = false
+): SecurityApprovalCardItem[] {
+  const sessionMatched = filterSessionSecurityApprovals(approvals, sessionId)
+  if (!includeChatless) {
+    return sessionMatched
+  }
+  const seen = new Set(sessionMatched.map((item) => item.approvalId))
+  const chatless = filterChatlessSecurityApprovals(approvals).filter(
+    (item) => !seen.has(item.approvalId)
+  )
+  return [...sessionMatched, ...chatless]
+}
+
 /** Projects a pending security approval into a sticky-dock candidate for NativeChatDecisionStickyDock. */
 export function toSecurityApprovalStickyCandidate(
-  item: SecurityApprovalCardItem
+  item: SecurityApprovalCardItem,
+  kindLabels?: Partial<SecurityApprovalKindLabels>
 ): StickyDockCandidate {
   return {
     itemUid: item.approvalId,
     questionId: item.approvalId,
-    summary: securityApprovalCardSummary(item),
+    summary: securityApprovalCardSummary(item, kindLabels),
     slotIndex: null,
     lastActivityAt: item.createdAt
   }

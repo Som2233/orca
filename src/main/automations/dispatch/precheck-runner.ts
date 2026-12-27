@@ -316,10 +316,6 @@ async function runSshPrecheck(
   }
 }
 
-export const isSkippedPrecheckOutcome = (
-  r: Pick<AutomationPrecheckResult, 'exitCode' | 'timedOut' | 'error'>
-): boolean => r.exitCode !== 0 || r.timedOut || r.error !== null
-
 export async function runAutomationPrecheck(args: {
   precheck: AutomationPrecheck
   target: AutomationPrecheckExecutionTarget

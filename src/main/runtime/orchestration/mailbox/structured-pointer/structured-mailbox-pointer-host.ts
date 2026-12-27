@@ -35,6 +35,7 @@ import { observeMailSend, waitingMailCard } from './structured-mail-card-reads'
 import type { JournalPublication } from '../../../../native-chat/agent-session-wire/host/structured-agent-session-conversations'
 import { readAgentJournalTurn } from '../../../../../shared/agent-session/lifecycle/records/agent-session-turn-record'
 import { isAgentSessionContextClear } from '../../../../../shared/agent-session/conversation-context/agent-session-context-clear'
+import { enqueueBackgroundSessionSend } from '../../../../bots/bot-primary-priority-scheduler'
 
 /** Names the dispatch a nudge belongs to on the operation row it writes. */
 export function structuredPointerCallerKey(dispatchId: string): string {
@@ -280,30 +281,32 @@ export function createStructuredMailboxPointerHost(
       let outcome: StructuredSessionTurnOutcome
       try {
         assertMailMaySettleRewind(host, input)
-        outcome = await sendAgentTurn({
-          kind: 'structured-session',
-          host,
-          sessionId: input.sessionId,
-          callerKey: input.dispatchId
-            ? structuredPointerCallerKey(input.dispatchId)
-            : structuredSessionPointerCallerKey(input.sessionId),
-          turn: {
-            body: input.body,
-            // A person's message: queued behind running work or a question, one handed over per turn.
-            delivery: 'queue',
-            operationId: input.operationId,
-            expectedRuntimeFence: input.expectedRuntimeFence,
-            beforeRun: () => {
-              const starting = beginMailStart(host, input)
-              if (!input.stillOwed()) {
-                throw new StructuredMailObsoleteError()
-              }
-              owner?.beforeSend(input)
-              starting()
-            },
-            ...(input.admitted ? { admitted: input.admitted } : {})
-          }
-        })
+        outcome = await enqueueBackgroundSessionSend(input.sessionId, () =>
+          sendAgentTurn({
+            kind: 'structured-session',
+            host,
+            sessionId: input.sessionId,
+            callerKey: input.dispatchId
+              ? structuredPointerCallerKey(input.dispatchId)
+              : structuredSessionPointerCallerKey(input.sessionId),
+            turn: {
+              body: input.body,
+              // A person's message: queued behind running work or a question, one handed over per turn.
+              delivery: 'queue',
+              operationId: input.operationId,
+              expectedRuntimeFence: input.expectedRuntimeFence,
+              beforeRun: () => {
+                const starting = beginMailStart(host, input)
+                if (!input.stillOwed()) {
+                  throw new StructuredMailObsoleteError()
+                }
+                owner?.beforeSend(input)
+                starting()
+              },
+              ...(input.admitted ? { admitted: input.admitted } : {})
+            }
+          })
+        )
       } catch (error) {
         if (error instanceof StructuredMailObsoleteError) {
           return { kind: 'obsolete' }

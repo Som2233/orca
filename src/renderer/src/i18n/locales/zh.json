@@ -24515,7 +24515,13 @@
         "securityApprove": "批准",
         "securityApproveDetail": "核验载荷摘要并激活此项安全审批。",
         "securityReject": "拒绝",
-        "securityRejectDetail": "拒绝此请求且不执行任何变更。"
+        "securityRejectDetail": "拒绝此请求且不执行任何变更。",
+        "securityApprovalKind": {
+          "capability_bundle_apply": "能力包更新",
+          "m3_action_grant": "高影响操作授权",
+          "skill_script_promotion": "技能与脚本晋升",
+          "standing_program_activate": "常驻项目激活"
+        }
       },
       "decisionDock": {
         "singleLabel": "待拍板：{{summary}}",
