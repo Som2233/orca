@@ -22,18 +22,19 @@ import { readNativeChatDeliverableArtifactFile } from '../../../../../native-cha
 import { defineMethod, type RpcContext } from '../../../core'
 import { requireInstalledStructuredHost } from '../creation/structured-agent-session-gate'
 import { resolveChatScratchSelectorFolder } from '../../../../files/chat-scratch-file-root'
+import { clearedInto } from '../../../../orchestration/addressing/session-lineage/structured-session-lineage'
 
 // Room in a reply for its fields besides the image's base64.
 const IMAGE_REPLY_FIELDS_BYTES = 512
-// Bound fork lineage walks so deep or malformed chains cannot spin.
+// Bound fork and /clear lineage walks so deep or malformed chains cannot spin.
 const MAX_FORK_LINEAGE_DEPTH = 16
 
 const OWNER_ANCESTOR_SCOPES = new Set(['owner', 'runtime-paired', 'mobile'])
-/** Fail-closed owner allowlist: only owner/paired-desktop/mobile callers walk fork ancestors. */
+/** Fail-closed owner allowlist: only owner/paired-desktop/mobile callers walk fork or /clear lineage. */
 const allowsForkAncestorFallback = (scope: RpcContext['callerScope']): boolean =>
   scope === undefined || OWNER_ANCESTOR_SCOPES.has(scope.kind)
 
-/** The session's scratch folder, plus local fork ancestors for owner callers only. */
+/** The session's scratch folder, plus local fork and /clear lineage folders for owner callers only. */
 async function visualFolders(
   ctx: RpcContext,
   sessionId: string,
@@ -55,19 +56,36 @@ async function visualFolders(
     return folders
   }
   const visited = new Set<string>([sessionId])
-  let ancestorId = record.forkedFrom?.sessionId
-  while (ancestorId && !visited.has(ancestorId) && folders.length < MAX_FORK_LINEAGE_DEPTH) {
-    visited.add(ancestorId)
-    const ancestor = host.deps.store.getConversation(ancestorId)
-    if (
-      !ancestor ||
-      ancestor.location.executionHostId !== LOCAL_EXECUTION_HOST_ID ||
-      ancestor.location.wslDistro
-    ) {
-      break
+  const queue: { id: string; record: typeof record }[] = [{ id: sessionId, record }]
+  const enqueueLinked = (candidateId: string | null | undefined): void => {
+    if (!candidateId || visited.has(candidateId) || folders.length >= MAX_FORK_LINEAGE_DEPTH) {
+      return
     }
-    folders.push(nativeChatScratchFolderFor(stateDirectory, ancestorId))
-    ancestorId = ancestor.forkedFrom?.sessionId
+    visited.add(candidateId)
+    const linked = host.deps.store.getConversation(candidateId)
+    if (
+      !linked ||
+      linked.location.executionHostId !== LOCAL_EXECUTION_HOST_ID ||
+      linked.location.wslDistro
+    ) {
+      return
+    }
+    folders.push(nativeChatScratchFolderFor(stateDirectory, candidateId))
+    queue.push({ id: candidateId, record: linked })
+  }
+
+  for (let index = 0; index < queue.length && folders.length < MAX_FORK_LINEAGE_DEPTH; index += 1) {
+    const current = queue[index]!
+    const clearedPredecessors = host.deps.store.listClearedFrom?.(current.id)
+    if (clearedPredecessors && clearedPredecessors.length > 0) {
+      for (let i = clearedPredecessors.length - 1; i >= 0; i -= 1) {
+        enqueueLinked(clearedPredecessors[i])
+      }
+    } else {
+      enqueueLinked(host.deps.store.latestClearedFrom?.(current.id))
+    }
+    enqueueLinked(clearedInto(current.record))
+    enqueueLinked(current.record.forkedFrom?.sessionId)
   }
   return folders
 }

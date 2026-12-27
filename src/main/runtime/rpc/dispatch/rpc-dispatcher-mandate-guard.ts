@@ -4,7 +4,11 @@ import { botOfSession } from '../../../bots/bot-session-tabs'
 import type { OrchestrationEntryCaller } from '../../orchestration/addressing/orchestration-caller-identity'
 import { sessionCallerOf } from '../../orchestration/addressing/orchestration-caller-identity'
 import type { OrchestrationDb } from '../../orchestration/db/orchestration-db'
-import { isAgentRpcCaller, type RpcCallerIdentity } from '../callers/rpc-caller-identity'
+import {
+  isAgentRpcCaller,
+  isPersonRpcCaller,
+  type RpcCallerIdentity
+} from '../callers/rpc-caller-identity'
 import type { RpcRequest } from '../core'
 import {
   hasIssuedCallerTokenForSession,
@@ -22,6 +26,7 @@ export type RpcDispatcherMandateMeta = {
   request?: Pick<RpcRequest, 'sessionCallerToken' | 'orchestrationCompatibilityEvidence'>
   caller?: OrchestrationEntryCaller
   transportCaller?: RpcCallerIdentity
+  plugin?: unknown
 }
 
 function readParamString(params: unknown, key: string): string | null {
@@ -79,10 +84,6 @@ export function enforceRpcDispatcherMandateGateway(
   if (typeof runtime.getOrchestrationDb !== 'function') {
     return
   }
-  const db = runtime.getOrchestrationDb()
-  if (!hasSqliteDb(db)) {
-    return
-  }
   const envelopeToken =
     typeof meta?.request?.sessionCallerToken === 'string' &&
     meta.request.sessionCallerToken.trim().length > 0
@@ -91,12 +92,34 @@ export function enforceRpcDispatcherMandateGateway(
   const legacyParamToken = readParamString(params, ORCA_SESSION_CALLER_TOKEN_ENV)
   const callerToken = envelopeToken ?? legacyParamToken
 
+  // Transport-proven human UI callers (local desktop renderer, paired desktop/phone without CLI
+  // agent capability, non-plugin) are not agent subprocesses and never hold ORCA_SESSION_CALLER_TOKEN.
+  // When no caller token or orchestration caller is attached, do not apply bot caller-token fencing
+  // or bot mandate caps to UI requests that merely reference a bot's `sessionId` or `botId`.
+  if (
+    !callerToken &&
+    meta?.caller === undefined &&
+    isPersonRpcCaller({ caller: meta?.transportCaller, plugin: meta?.plugin })
+  ) {
+    return
+  }
+
   const sessionFromCaller = sessionCallerOf(meta?.caller)
   const callerSessionId =
     sessionFromCaller?.orcaSessionId ??
     sessionFromCaller?.sessionId ??
     meta?.request?.orchestrationCompatibilityEvidence?.agentSessionId ??
     readParamString(params, 'sessionId')
+
+  const paramBotId = readParamString(params, 'botId')
+  if (!callerToken && !callerSessionId && !paramBotId) {
+    return
+  }
+
+  const db = runtime.getOrchestrationDb()
+  if (!hasSqliteDb(db)) {
+    return
+  }
 
   const targetResourceKey =
     readParamString(params, 'resourceKey') ??

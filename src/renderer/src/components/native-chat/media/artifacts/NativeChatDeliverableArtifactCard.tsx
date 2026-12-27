@@ -1,4 +1,4 @@
-import { useEffect, useState, type MouseEvent } from 'react'
+import { useState, type MouseEvent } from 'react'
 import { ChevronDown, ChevronUp, Copy, FolderOpen, PanelRightOpen } from 'lucide-react'
 import { toast } from 'sonner'
 import CommentMarkdown from '@/components/comment-markdown/CommentMarkdown'
@@ -11,21 +11,13 @@ import { formatBytesOneDecimal } from '../../../../../../shared/text/format-byte
 import type { DeliverableArtifactMimeKind } from '../../../../../../shared/native-chat/artifacts/deliverable-artifact-types'
 import { deliverableArtifactBasename } from '../../../../../../shared/native-chat/artifacts/native-chat-deliverable-artifact-directive'
 import type { NativeChatVisualOwner } from '../visuals/native-chat-visual-owner'
-import {
-  peekCachedDeliverableArtifact,
-  readDeliverableArtifact,
-  type DeliverableArtifactDocument
-} from './native-chat-deliverable-artifact-client'
+import { readDeliverableArtifact } from './native-chat-deliverable-artifact-client'
 import {
   canRevealDeliverableArtifactInFolder,
   openDeliverableArtifactInRightSplit,
   revealDeliverableArtifactInFolder
 } from './native-chat-deliverable-artifact-open'
-
-type CardState =
-  | { status: 'loading' }
-  | { status: 'ready'; artifact: DeliverableArtifactDocument }
-  | { status: 'unavailable' }
+import { useNativeChatDeliverableArtifact } from './use-native-chat-deliverable-artifact'
 
 function mimeKindLabel(kind: DeliverableArtifactMimeKind, t: Translate): string {
   switch (kind) {
@@ -64,39 +56,13 @@ export function NativeChatDeliverableArtifactCard({
   compact?: boolean
 }): React.JSX.Element {
   const t = useTranslate()
-  const environmentId = owner.target.kind === 'environment' ? owner.target.environmentId : null
-  const [state, setState] = useState<CardState>(() => {
-    const cached = peekCachedDeliverableArtifact({
-      target: owner.target,
-      sessionId: owner.sessionId,
-      file
-    })
-    return cached ? { status: 'ready', artifact: cached } : { status: 'loading' }
+  const { state, setReadyArtifact } = useNativeChatDeliverableArtifact({
+    target: owner.target,
+    sessionId: owner.sessionId,
+    file
   })
   const [expanded, setExpanded] = useState(false)
   const [loadingPreview, setLoadingPreview] = useState(false)
-
-  useEffect(() => {
-    let active = true
-    const target =
-      environmentId === null
-        ? ({ kind: 'local' } as const)
-        : ({ kind: 'environment', environmentId } as const)
-    void readDeliverableArtifact(
-      { target, sessionId: owner.sessionId, file },
-      { includePreview: false }
-    ).then((outcome) => {
-      if (!active) {
-        return
-      }
-      setState(
-        outcome.ok ? { status: 'ready', artifact: outcome.artifact } : { status: 'unavailable' }
-      )
-    })
-    return () => {
-      active = false
-    }
-  }, [environmentId, file, owner.sessionId])
 
   const displayTitle = title?.trim() || deliverableArtifactBasename(file)
   const canReveal = canRevealDeliverableArtifactInFolder(owner)
@@ -201,7 +167,7 @@ export function NativeChatDeliverableArtifactCard({
     )
       .then((outcome) => {
         if (outcome.ok) {
-          setState({ status: 'ready', artifact: outcome.artifact })
+          setReadyArtifact(outcome.artifact)
         }
       })
       .finally(() => setLoadingPreview(false))

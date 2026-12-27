@@ -51,6 +51,8 @@ export const MOBILE_AGENT_SESSION_RPC_METHODS = [
   'agentSession.readVisual',
   // An image that visual names by path, inlined by the phone.
   'agentSession.readVisualImage',
+  // A deliverable document from the chat's scratch folder, for `::orca-artifact` cards and inline pills.
+  'agentSession.readDeliverableArtifact',
   // One item whole, for "Show full output" and "Show full message".
   'agentSession.item',
   // Whether the host recorded a send, for one the phone lost track of; gated on agent-session.send-recorded.v1.

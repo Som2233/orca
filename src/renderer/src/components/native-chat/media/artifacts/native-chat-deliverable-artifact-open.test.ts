@@ -367,4 +367,63 @@ describe('openDeliverableArtifactInRightSplit & bot-session scratch routing', ()
     expect(mocks.revealInFileManager).toHaveBeenCalledTimes(1)
     expect(mocks.toastError).toHaveBeenCalled()
   })
+
+  it('routes Windows chat-scratch deliverables cleanly for local user-file restore, remote addressing, and right-split preview', async () => {
+    const winScratchMd =
+      'C:\\Users\\dev\\AppData\\Roaming\\orca\\chat-scratch\\0123456789abcdef0123456789abcdef\\deliverables\\architecture-spec-v1.md'
+    const ownerState: WorktreeRuntimeOwnerState = {
+      folderWorkspaces: [
+        {
+          id: 'bot-home-1',
+          folderPath: 'C:\\Users\\dev\\.orca\\bots\\bot-1',
+          projectGroupId: 'group-local',
+          connectionId: undefined,
+          executionHostId: 'local'
+        }
+      ],
+      projectGroups: [
+        {
+          id: 'group-local',
+          connectionId: undefined,
+          executionHostId: 'local'
+        }
+      ],
+      repos: [],
+      worktreesByRepo: {}
+    }
+
+    expect(
+      editorTabFileAccess(ownerState, {
+        filePath: winScratchMd,
+        relativePath: winScratchMd,
+        worktreeId: BOT_WORKTREE_ID,
+        runtimeEnvironmentId: null,
+        readOnly: true
+      })
+    ).toEqual({ kind: 'user-file' })
+
+    expect(workspaceOrScratchFileAddress(BOT_WORKTREE_ID, winScratchMd, winScratchMd)).toEqual({
+      root: 'C:\\Users\\dev\\AppData\\Roaming\\orca\\chat-scratch\\0123456789abcdef0123456789abcdef',
+      worktreeSelector:
+        'path:C:\\Users\\dev\\AppData\\Roaming\\orca\\chat-scratch\\0123456789abcdef0123456789abcdef',
+      relativePath: 'deliverables/architecture-spec-v1.md'
+    })
+
+    await openDeliverableArtifactInRightSplit(LOCAL_BOT_OWNER, {
+      file: 'deliverables/architecture-spec-v1.md',
+      name: 'architecture-spec-v1.md',
+      resolvedPath: winScratchMd,
+      extension: '.md',
+      mimeKind: 'markdown'
+    })
+    expect(currentState.openMarkdownPreview).toHaveBeenCalledWith(
+      expect.objectContaining({
+        filePath: winScratchMd,
+        relativePath: winScratchMd,
+        worktreeId: BOT_WORKTREE_ID,
+        readOnly: true
+      }),
+      { targetGroupId: 'group-right', placementWorkspaceId: BOT_WORKTREE_ID }
+    )
+  })
 })

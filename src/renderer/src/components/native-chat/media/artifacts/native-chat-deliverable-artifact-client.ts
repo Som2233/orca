@@ -68,9 +68,15 @@ export function clearDeliverableArtifactCache(): void {
   cache.clear()
 }
 
+export function isRetryableDeliverableArtifactFailure(
+  reason: AgentSessionDeliverableArtifactReadError | 'unavailable'
+): boolean {
+  return reason === 'unavailable' || reason === 'not_found'
+}
+
 export async function readDeliverableArtifact(
   identity: DeliverableArtifactIdentity,
-  options: { includePreview?: boolean; fresh?: boolean } = {}
+  options: { includePreview?: boolean; fresh?: boolean; signal?: AbortSignal } = {}
 ): Promise<DeliverableArtifactReadOutcome> {
   const includePreview = options.includePreview === true
   const key = cacheKey(identity)
@@ -91,7 +97,7 @@ export async function readDeliverableArtifact(
         file: identity.file,
         includePreview
       },
-      { timeoutMs: READ_TIMEOUT_MS }
+      { timeoutMs: READ_TIMEOUT_MS, ...(options.signal ? { signal: options.signal } : {}) }
     )
     if (!result || typeof result !== 'object') {
       return { ok: false, reason: 'unavailable' }

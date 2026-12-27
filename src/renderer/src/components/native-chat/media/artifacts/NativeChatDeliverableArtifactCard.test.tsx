@@ -91,6 +91,7 @@ const SAMPLE_DOC: DeliverableArtifactDocument = {
 beforeEach(() => {
   clearDeliverableArtifactCache()
   vi.clearAllMocks()
+  mocks.callRuntimeRpc.mockReset()
   mocks.canRevealDeliverableArtifactInFolder.mockReturnValue(true)
   Object.defineProperty(navigator, 'clipboard', {
     value: { writeText: mocks.writeText },
@@ -253,9 +254,116 @@ describe('NativeChatDeliverableArtifactCard', () => {
     expect(screen.getByText('Missing Report')).toBeTruthy()
     expect(mocks.openDeliverableArtifactInRightSplit).not.toHaveBeenCalled()
   })
+
+  it('recovers automatically when a transient read failure succeeds on retry (streaming or restart recovery)', async () => {
+    vi.useFakeTimers()
+    try {
+      mocks.callRuntimeRpc
+        .mockRejectedValueOnce(new Error('transient_unavailable'))
+        .mockResolvedValueOnce({
+          ok: true,
+          exists: true,
+          ...SAMPLE_DOC
+        })
+
+      render(
+        <TooltipProvider>
+          <NativeChatDeliverableArtifactCard
+            owner={LOCAL_OWNER}
+            file="deliverables/report.md"
+            title="Recovered Spec"
+          />
+        </TooltipProvider>
+      )
+
+      await vi.waitFor(() => {
+        expect(screen.getByText('Artifact file unavailable')).toBeTruthy()
+      })
+
+      await vi.advanceTimersByTimeAsync(1_600)
+
+      await vi.waitFor(() => {
+        expect(
+          screen.getByRole('button', { name: /Open Recovered Spec in right split pane/i })
+        ).toBeTruthy()
+      })
+      expect(screen.queryByText('Artifact file unavailable')).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })
 
 describe('artifact: inline document pills and XSS rejection', () => {
+  it('renders both inline artifact pills (deliverables/ and bare filename) and ::orca-artifact card together and opens right split from either', async () => {
+    const specDoc: DeliverableArtifactDocument = {
+      file: 'deliverables/architecture-spec-v1.md',
+      name: 'architecture-spec-v1.md',
+      resolvedPath:
+        'C:\\Users\\dev\\AppData\\Roaming\\orca\\chat-scratch\\0123456789abcdef0123456789abcdef\\deliverables\\architecture-spec-v1.md',
+      sizeBytes: 5046,
+      extension: '.md',
+      mimeKind: 'markdown',
+      previewable: true,
+      truncated: false
+    }
+    const bareDoc: DeliverableArtifactDocument = {
+      file: 'summary.md',
+      name: 'summary.md',
+      resolvedPath:
+        'C:\\Users\\dev\\AppData\\Roaming\\orca\\chat-scratch\\0123456789abcdef0123456789abcdef\\summary.md',
+      sizeBytes: 512,
+      extension: '.md',
+      mimeKind: 'markdown',
+      previewable: true,
+      truncated: false
+    }
+    mocks.callRuntimeRpc.mockImplementation(
+      async (_target: unknown, _method: string, params: { file: string }) => ({
+        ok: true,
+        exists: true,
+        ...(params.file === 'summary.md' ? bareDoc : specDoc)
+      })
+    )
+
+    const content = [
+      'See [Architecture Spec v1](artifact:deliverables/architecture-spec-v1.md) and [Summary](artifact:summary.md).',
+      '',
+      '::orca-artifact{file="deliverables/architecture-spec-v1.md" title="Architecture Refactor Spec v1" summary="Complete engineering specification"}'
+    ].join('\n')
+
+    const { container } = render(
+      <TooltipProvider>
+        <NativeChatVisualOwnerContext.Provider value={LOCAL_OWNER}>
+          <NativeChatMarkdown content={content} visualMessageId="msg-combo" variant="document" />
+        </NativeChatVisualOwnerContext.Provider>
+      </TooltipProvider>
+    )
+
+    const cardButton = await screen.findByRole('button', {
+      name: /Open Architecture Refactor Spec v1 in right split pane/i
+    })
+    fireEvent.click(cardButton)
+    expect(mocks.openDeliverableArtifactInRightSplit).toHaveBeenCalledWith(
+      LOCAL_OWNER,
+      expect.objectContaining({ resolvedPath: specDoc.resolvedPath })
+    )
+
+    const specPill = container.querySelector(
+      '[data-orca-artifact-pill="deliverables/architecture-spec-v1.md"]'
+    )
+    const barePill = container.querySelector('[data-orca-artifact-pill="summary.md"]')
+    expect(specPill).toBeTruthy()
+    expect(barePill).toBeTruthy()
+    fireEvent.click(specPill!)
+    fireEvent.click(barePill!)
+    await waitFor(() => {
+      expect(mocks.openDeliverableArtifactInRightSplit).toHaveBeenCalledWith(
+        LOCAL_OWNER,
+        expect.objectContaining({ resolvedPath: bareDoc.resolvedPath })
+      )
+    })
+  })
   it('renders valid artifact: links as clickable pills opening right split and degrades invalid targets to inert text', async () => {
     mocks.callRuntimeRpc.mockResolvedValue({
       ok: true,

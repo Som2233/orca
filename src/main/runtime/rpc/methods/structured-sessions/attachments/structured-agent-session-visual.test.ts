@@ -18,6 +18,13 @@ import {
   createSqliteTestStore
 } from '../../../../../persistence/persistence-test-harness'
 import { OrcaRuntimeService } from '../../../../orca-runtime'
+import { acquireFencedResourceLease } from '../../../../../bots/execution-surface-provisioner'
+import { OrchestrationDb } from '../../../../orchestration/db/orchestration-db'
+import { DESKTOP_RPC_CALLER, LOCAL_CLI_RPC_CALLER } from '../../../callers/rpc-caller-identity'
+import {
+  clearSessionCallerTokenRegistry,
+  issueSessionCallerToken
+} from '../../../dispatch/caller-session-token-registry'
 import { RpcDispatcher } from '../../../dispatcher'
 import { FILE_METHODS } from '../../files/files'
 import { STRUCTURED_AGENT_SESSION_VISUAL_METHODS } from './structured-agent-session-visual'
@@ -29,7 +36,8 @@ import {
 
 import {
   SESSION,
-  STRUCTURED_CLIENT
+  STRUCTURED_CLIENT,
+  STRUCTURED_MOBILE_CLIENT
 } from '../protocol/structured-agent-session-rpc-client.test-fixture'
 
 type CallClient = Parameters<typeof callStructured>[2]
@@ -43,12 +51,16 @@ vi.mock('../../../../../orca-profiles/profile-storage-paths', () => ({
   getProfileUserDataPath: () => stateDirectory
 }))
 let records: Map<string, AgentSessionRecord>
+let clearedFromBySession: Map<string, string[]>
+let openOrchestrationDbs: OrchestrationDb[] = []
 
 beforeEach(async () => {
   stateDirectory = await mkdtemp(join(tmpdir(), 'orca-visual-rpc-'))
   records = new Map([
     [SESSION, agentSessionRecordFixture(agentSessionLeaseFixture({ sessionId: SESSION }))]
   ])
+  clearedFromBySession = new Map()
+  openOrchestrationDbs = []
   setStructuredAgentSessionHost(
     Object.assign(hostStub(), {
       deps: {
@@ -56,7 +68,8 @@ beforeEach(async () => {
           getConversation: (id: string) => {
             const found = records.get(id)
             return found ? agentSessionConversationView(found) : null
-          }
+          },
+          listClearedFrom: (id: string) => clearedFromBySession.get(id) ?? []
         }
       }
     })
@@ -64,6 +77,10 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  clearSessionCallerTokenRegistry()
+  for (const db of openOrchestrationDbs.splice(0)) {
+    db.close()
+  }
   clearStructuredHostStub()
   await closeTestStores()
   await rm(stateDirectory, { recursive: true, force: true, maxRetries: 3 })
@@ -189,5 +206,232 @@ describe('agentSession.readVisual', () => {
     for (const absent of ['after-fork.html', '.secret.html', 'linked.png']) {
       await expect(readFile(join(childDir, absent))).rejects.toThrow()
     }
+  })
+})
+
+describe('agentSession.readDeliverableArtifact', () => {
+  it('allows desktop, paired human, and mobile UI callers to read deliverables for sessions with an issued caller token or active lease while fencing CLI callers', async () => {
+    const uuidSession = '11111111-2222-4333-8444-555555555555'
+    records.set(
+      uuidSession,
+      agentSessionRecordFixture(agentSessionLeaseFixture({ sessionId: uuidSession }))
+    )
+    const scratchDir = nativeChatScratchFolderFor(stateDirectory, uuidSession)
+    await mkdir(join(scratchDir, 'deliverables'), { recursive: true })
+    await writeFile(join(scratchDir, 'architecture-overview.html'), '<html>ok</html>', 'utf8')
+    await writeFile(
+      join(scratchDir, 'deliverables', 'architecture-spec-v1.md'),
+      '# Spec v1\n\nBody',
+      'utf8'
+    )
+
+    const db = new OrchestrationDb(':memory:')
+    openOrchestrationDbs.push(db)
+    issueSessionCallerToken({
+      orcaSessionId: uuidSession,
+      processIncarnation: 'inc-live-bot',
+      botId: 'bot-primary'
+    })
+    acquireFencedResourceLease(db, {
+      askId: 'ask-ui-read-1',
+      dispatchId: 'dsp-ui-read-1',
+      targetBot: 'bot-primary',
+      targetChatId: `orca_session_id:${uuidSession}`,
+      orcaSessionId: uuidSession,
+      boundProcessIncarnation: 'inc-live-bot',
+      primarySurfaceKind: 'exclusive_resource',
+      exclusiveResources: ['res:one'],
+      slaTier: 'routine_ops'
+    })
+
+    const runtime = {
+      getRuntimeId: () => 'runtime-test',
+      getOrchestrationDb: () => db,
+      requireStore: () => ({ getSettings: () => ({}) }),
+      ensureStructuredAgentSessionHost: async () => {}
+    } as unknown as OrcaRuntimeService
+    const rpcDispatcher = new RpcDispatcher({
+      runtime,
+      methods: STRUCTURED_AGENT_SESSION_VISUAL_METHODS
+    })
+
+    const desktopArtifact = await rpcDispatcher.dispatch(
+      {
+        id: 'desktop-artifact',
+        authToken: 'desktop-ipc',
+        method: 'agentSession.readDeliverableArtifact',
+        params: {
+          sessionId: uuidSession,
+          file: 'deliverables/architecture-spec-v1.md',
+          includePreview: false
+        }
+      },
+      { ...STRUCTURED_CLIENT, caller: DESKTOP_RPC_CALLER }
+    )
+    expect(desktopArtifact).toMatchObject({
+      ok: true,
+      result: {
+        ok: true,
+        exists: true,
+        file: 'deliverables/architecture-spec-v1.md',
+        name: 'architecture-spec-v1.md',
+        mimeKind: 'markdown',
+        previewable: true
+      }
+    })
+
+    const desktopVisual = await rpcDispatcher.dispatch(
+      {
+        id: 'desktop-visual',
+        authToken: 'desktop-ipc',
+        method: 'agentSession.readVisual',
+        params: { sessionId: uuidSession, file: 'architecture-overview.html' }
+      },
+      { ...STRUCTURED_CLIENT, caller: DESKTOP_RPC_CALLER }
+    )
+    expect(desktopVisual).toMatchObject({
+      ok: true,
+      result: { ok: true, html: '<html>ok</html>' }
+    })
+
+    const mobileArtifact = await rpcDispatcher.dispatch(
+      {
+        id: 'mobile-artifact',
+        authToken: 'mobile',
+        method: 'agentSession.readDeliverableArtifact',
+        params: {
+          sessionId: uuidSession,
+          file: 'deliverables/architecture-spec-v1.md',
+          includePreview: true
+        }
+      },
+      {
+        ...STRUCTURED_MOBILE_CLIENT,
+        pairedDeviceId: 'phone-owner-1',
+        callerScope: { kind: 'mobile' }
+      }
+    )
+    expect(mobileArtifact).toMatchObject({
+      ok: true,
+      result: {
+        ok: true,
+        file: 'deliverables/architecture-spec-v1.md',
+        previewText: '# Spec v1\n\nBody'
+      }
+    })
+
+    // Agent CLI callers omitting sessionCallerToken for the same session still fail closed.
+    const cliWithoutToken = await rpcDispatcher.dispatch(
+      {
+        id: 'cli-no-token',
+        authToken: 'cli',
+        method: 'agentSession.readDeliverableArtifact',
+        params: {
+          sessionId: uuidSession,
+          file: 'deliverables/architecture-spec-v1.md',
+          includePreview: false
+        }
+      },
+      { ...STRUCTURED_CLIENT, caller: LOCAL_CLI_RPC_CALLER }
+    )
+    expect(cliWithoutToken).toMatchObject({ ok: false })
+
+    // A forged sessionCallerToken is rejected even on desktop transport.
+    const desktopForgedToken = await rpcDispatcher.dispatch(
+      {
+        id: 'desktop-forged',
+        authToken: 'desktop-ipc',
+        method: 'agentSession.readDeliverableArtifact',
+        sessionCallerToken: 'forged-token',
+        params: {
+          sessionId: uuidSession,
+          file: 'deliverables/architecture-spec-v1.md',
+          includePreview: false
+        }
+      },
+      { ...STRUCTURED_CLIENT, caller: DESKTOP_RPC_CALLER }
+    )
+    expect(desktopForgedToken).toMatchObject({ ok: false })
+  })
+
+  it('resolves deliverables across /clear lineage and bare filenames for owner callers while scoping bot-share callers to the shared session', async () => {
+    const rootId = '11111111-2222-4333-8444-555555555555'
+    const clearedChildId = '22222222-3333-4444-8555-666666666666'
+    records.set(rootId, {
+      ...agentSessionRecordFixture(agentSessionLeaseFixture({ sessionId: rootId })),
+      conversationCommand: {
+        command: 'clear',
+        state: 'completed',
+        phase: 'committed',
+        replacementSessionId: clearedChildId,
+        operationId: 'clear-op-1',
+        callerKey: 'trusted-local:desktop'
+      }
+    })
+    records.set(
+      clearedChildId,
+      agentSessionRecordFixture(agentSessionLeaseFixture({ sessionId: clearedChildId }))
+    )
+    clearedFromBySession.set(clearedChildId, [rootId])
+
+    const rootScratch = nativeChatScratchFolderFor(stateDirectory, rootId)
+    await mkdir(join(rootScratch, 'deliverables'), { recursive: true })
+    await writeFile(
+      join(rootScratch, 'deliverables', 'bubbled-spec.md'),
+      '# Bubbled Spec\n\nRestored after clear.',
+      'utf8'
+    )
+
+    const ownerClient: CallClient = {
+      ...STRUCTURED_CLIENT,
+      callerScope: { kind: 'owner' }
+    }
+    const shareClient: CallClient = {
+      ...STRUCTURED_CLIENT,
+      callerScope: { kind: 'bot-share', botId: 'b1', accountId: 'a1', workspaceTier: true }
+    }
+
+    expect(
+      await call(
+        'agentSession.readDeliverableArtifact',
+        { sessionId: clearedChildId, file: 'deliverables/bubbled-spec.md', includePreview: true },
+        ownerClient
+      )
+    ).toMatchObject({
+      ok: true,
+      result: {
+        ok: true,
+        file: 'deliverables/bubbled-spec.md',
+        previewText: '# Bubbled Spec\n\nRestored after clear.'
+      }
+    })
+
+    // Bare filename also falls back to deliverables/<name> across /clear lineage for owner callers.
+    expect(
+      await call(
+        'agentSession.readDeliverableArtifact',
+        { sessionId: clearedChildId, file: 'bubbled-spec.md', includePreview: false },
+        ownerClient
+      )
+    ).toMatchObject({
+      ok: true,
+      result: {
+        ok: true,
+        file: 'bubbled-spec.md',
+        name: 'bubbled-spec.md'
+      }
+    })
+
+    // Teammate share callers do not walk /clear ancestors.
+    expect(
+      await call(
+        'agentSession.readDeliverableArtifact',
+        { sessionId: clearedChildId, file: 'deliverables/bubbled-spec.md', includePreview: false },
+        shareClient
+      )
+    ).toMatchObject({
+      ok: true,
+      result: { ok: false, error: 'not_found' }
+    })
   })
 })
