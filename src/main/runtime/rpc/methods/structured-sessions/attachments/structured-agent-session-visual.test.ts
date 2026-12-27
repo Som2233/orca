@@ -3,11 +3,15 @@ import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { z } from 'zod'
 import type { AgentSessionRecord } from '../../../../../../shared/agent-session/lifecycle/agent-session-record'
+import type { BotCapabilityBundle } from '../../../../../../shared/bot-capabilities/bot-capabilities-types'
+import { CLI_AGENT_CALLER_CLIENT_CAPABILITY } from '../../../../../../shared/remote-runtime/cli-agent-caller-capability'
 import {
   agentSessionLeaseFixture,
   agentSessionRecordFixture
 } from '../../../../../../shared/agent-session/lifecycle/records/agent-session-record.test-fixture'
+import { BotCapabilityBundleStore } from '../../../../../bot-capabilities/bot-capability-bundle-store'
 import { setStructuredAgentSessionHost } from '../../../../../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import { nativeChatScratchFolderFor } from '../../../../../native-chat/conversation-files/native-chat-scratch-folder'
 import { copyNativeChatScratchFolder } from '../../../../../native-chat/conversation-files/native-chat-scratch-folder-copy'
@@ -21,6 +25,7 @@ import { OrcaRuntimeService } from '../../../../orca-runtime'
 import { acquireFencedResourceLease } from '../../../../../bots/execution-surface-provisioner'
 import { OrchestrationDb } from '../../../../orchestration/db/orchestration-db'
 import { DESKTOP_RPC_CALLER, LOCAL_CLI_RPC_CALLER } from '../../../callers/rpc-caller-identity'
+import { defineMethod, notShared, sharedByBot } from '../../../core'
 import {
   clearSessionCallerTokenRegistry,
   issueSessionCallerToken
@@ -31,6 +36,7 @@ import { STRUCTURED_AGENT_SESSION_VISUAL_METHODS } from './structured-agent-sess
 import {
   call as callStructured,
   clearStructuredHostStub,
+  dispatcher as structuredDispatcher,
   hostStub
 } from '../protocol/structured-agent-session-rpc.test-fixture'
 
@@ -209,8 +215,89 @@ describe('agentSession.readVisual', () => {
   })
 })
 
+async function installActiveMandateBundle(
+  db: OrchestrationDb,
+  botId: string,
+  maxMandateTier: 'M1_READ_AND_REPORT' | 'M2_REVERSIBLE_ROUTINE'
+): Promise<void> {
+  const store = new BotCapabilityBundleStore(db, { userDataPath: stateDirectory })
+  const bundle: BotCapabilityBundle = {
+    schemaVersion: 3,
+    botId,
+    routingCard: {
+      summary: 'Mandate gateway test worker',
+      accepts: ['ops'],
+      excludes: [],
+      slaTier: 'routine_ops'
+    },
+    toolkit: {
+      cliMode: 'allowlist_hooked',
+      authorizedCliCommands: [],
+      relayMcpServers: [],
+      vaultSkillIds: []
+    },
+    mountsAndLocks: {
+      readOnlyPaths: [],
+      writablePaths: [],
+      worktreeRepos: [],
+      exclusiveResources: [],
+      secretGrants: []
+    },
+    policyAndProbes: {
+      maxMandateTier,
+      m1AllowedRpcMethods: [],
+      m2AllowedRpcMethods: [],
+      m3RequiresTwoPhaseGrant: true,
+      verificationProbes: []
+    }
+  }
+  const proposed = await store.proposeCapabilityBundle({ bundle })
+  db.db
+    .prepare(
+      `UPDATE security_approval_requests
+       SET status = 'approved', decided_by_caller_kind = 'desktop', decided_at = ?
+       WHERE approval_id = ?`
+    )
+    .run(Date.now(), proposed.approvalId)
+  await store.activateApprovedBundle({
+    approvalId: proposed.approvalId,
+    approvedByPrincipal: 'orca:owner'
+  })
+}
+
+const MANDATE_GATEWAY_WRITE_STUB_METHODS = [
+  defineMethod({
+    name: 'bots.update',
+    ...sharedByBot('workspace'),
+    params: z.object({
+      botId: z.string().optional(),
+      m3GrantToken: z.string().optional()
+    }),
+    handler: () => ({ updated: true })
+  }),
+  defineMethod({
+    name: 'browser.goto',
+    ...notShared('workspace'),
+    params: z.object({
+      url: z.string(),
+      page: z.string().optional(),
+      worktree: z.string().optional()
+    }),
+    handler: () => ({ navigated: true })
+  }),
+  defineMethod({
+    name: 'agentSession.rename',
+    ...notShared('workspace'),
+    params: z.object({
+      sessionId: z.string(),
+      name: z.string()
+    }),
+    handler: () => ({ renamed: true })
+  })
+]
+
 describe('agentSession.readDeliverableArtifact', () => {
-  it('allows desktop, paired human, and mobile UI callers to read deliverables for sessions with an issued caller token or active lease while fencing CLI callers', async () => {
+  it('allows desktop, paired human, and mobile UI callers to read deliverables for sessions with an issued caller token or active lease while fencing CLI, agent, plugin, bot-share, compatibility, and M3 callers', async () => {
     const uuidSession = '11111111-2222-4333-8444-555555555555'
     records.set(
       uuidSession,
@@ -227,6 +314,8 @@ describe('agentSession.readDeliverableArtifact', () => {
 
     const db = new OrchestrationDb(':memory:')
     openOrchestrationDbs.push(db)
+    await installActiveMandateBundle(db, 'bot-shared-m1', 'M1_READ_AND_REPORT')
+    await installActiveMandateBundle(db, 'bot-m2-gated', 'M2_REVERSIBLE_ROUTINE')
     issueSessionCallerToken({
       orcaSessionId: uuidSession,
       processIncarnation: 'inc-live-bot',
@@ -244,16 +333,13 @@ describe('agentSession.readDeliverableArtifact', () => {
       slaTier: 'routine_ops'
     })
 
-    const runtime = {
-      getRuntimeId: () => 'runtime-test',
-      getOrchestrationDb: () => db,
-      requireStore: () => ({ getSettings: () => ({}) }),
-      ensureStructuredAgentSessionHost: async () => {}
-    } as unknown as OrcaRuntimeService
-    const rpcDispatcher = new RpcDispatcher({
-      runtime,
-      methods: STRUCTURED_AGENT_SESSION_VISUAL_METHODS
-    })
+    const rpcDispatcher = structuredDispatcher(
+      {
+        getOrchestrationDb: () => db,
+        ensureStructuredAgentSessionHost: async () => {}
+      },
+      [...STRUCTURED_AGENT_SESSION_VISUAL_METHODS, ...MANDATE_GATEWAY_WRITE_STUB_METHODS]
+    )
 
     const desktopArtifact = await rpcDispatcher.dispatch(
       {
@@ -290,6 +376,47 @@ describe('agentSession.readDeliverableArtifact', () => {
       { ...STRUCTURED_CLIENT, caller: DESKTOP_RPC_CALLER }
     )
     expect(desktopVisual).toMatchObject({
+      ok: true,
+      result: { ok: true, html: '<html>ok</html>' }
+    })
+
+    const pairedHumanOptions = {
+      ...STRUCTURED_CLIENT,
+      pairedDeviceId: 'paired-desktop-human-1',
+      callerScope: { kind: 'runtime-paired' as const, grants: [] }
+    }
+    const pairedHumanArtifact = await rpcDispatcher.dispatch(
+      {
+        id: 'paired-human-artifact',
+        authToken: 'paired-desktop',
+        method: 'agentSession.readDeliverableArtifact',
+        params: {
+          sessionId: uuidSession,
+          file: 'deliverables/architecture-spec-v1.md',
+          includePreview: false
+        }
+      },
+      pairedHumanOptions
+    )
+    expect(pairedHumanArtifact).toMatchObject({
+      ok: true,
+      result: {
+        ok: true,
+        exists: true,
+        file: 'deliverables/architecture-spec-v1.md'
+      }
+    })
+
+    const pairedHumanVisual = await rpcDispatcher.dispatch(
+      {
+        id: 'paired-human-visual',
+        authToken: 'paired-desktop',
+        method: 'agentSession.readVisual',
+        params: { sessionId: uuidSession, file: 'architecture-overview.html' }
+      },
+      pairedHumanOptions
+    )
+    expect(pairedHumanVisual).toMatchObject({
       ok: true,
       result: { ok: true, html: '<html>ok</html>' }
     })
@@ -334,7 +461,60 @@ describe('agentSession.readDeliverableArtifact', () => {
       },
       { ...STRUCTURED_CLIENT, caller: LOCAL_CLI_RPC_CALLER }
     )
-    expect(cliWithoutToken).toMatchObject({ ok: false })
+    expect(cliWithoutToken).toMatchObject({
+      ok: false,
+      error: { message: expect.stringMatching(/caller token/i) }
+    })
+
+    // Paired CLI agent callers (agent: true via capability) omitting token still fail closed.
+    const pairedAgentWithoutToken = await rpcDispatcher.dispatch(
+      {
+        id: 'paired-agent-no-token',
+        authToken: 'paired-cli',
+        method: 'agentSession.readDeliverableArtifact',
+        params: {
+          sessionId: uuidSession,
+          file: 'deliverables/architecture-spec-v1.md',
+          includePreview: false
+        }
+      },
+      {
+        ...STRUCTURED_CLIENT,
+        pairedDeviceId: 'paired-cli-device-1',
+        clientCapabilities: [
+          ...STRUCTURED_CLIENT.clientCapabilities,
+          CLI_AGENT_CALLER_CLIENT_CAPABILITY
+        ],
+        callerScope: { kind: 'runtime-paired', grants: [] }
+      }
+    )
+    expect(pairedAgentWithoutToken).toMatchObject({
+      ok: false,
+      error: { message: expect.stringMatching(/caller token/i) }
+    })
+
+    // In-process plugin callers are never exempted as human UI callers.
+    const pluginWithoutToken = await rpcDispatcher.dispatch(
+      {
+        id: 'plugin-no-token',
+        authToken: 'plugin',
+        method: 'agentSession.readDeliverableArtifact',
+        params: {
+          sessionId: uuidSession,
+          file: 'deliverables/architecture-spec-v1.md',
+          includePreview: false
+        }
+      },
+      {
+        ...STRUCTURED_CLIENT,
+        caller: DESKTOP_RPC_CALLER,
+        plugin: { key: 'third-party.plugin', name: 'Third Party Plugin' }
+      }
+    )
+    expect(pluginWithoutToken).toMatchObject({
+      ok: false,
+      error: { message: expect.stringMatching(/caller token/i) }
+    })
 
     // A forged sessionCallerToken is rejected even on desktop transport.
     const desktopForgedToken = await rpcDispatcher.dispatch(
@@ -351,7 +531,109 @@ describe('agentSession.readDeliverableArtifact', () => {
       },
       { ...STRUCTURED_CLIENT, caller: DESKTOP_RPC_CALLER }
     )
-    expect(desktopForgedToken).toMatchObject({ ok: false })
+    expect(desktopForgedToken).toMatchObject({
+      ok: false,
+      error: { message: expect.stringMatching(/caller token/i) }
+    })
+
+    // bot-share callers (even without CLI agent capability) are never exempted as host human UI.
+    const botShareWorkspaceOptions = {
+      ...STRUCTURED_CLIENT,
+      pairedDeviceId: 'share-device-1',
+      callerScope: {
+        kind: 'bot-share' as const,
+        botId: 'bot-shared-m1',
+        accountId: 'acct-teammate',
+        workspaceTier: true as const
+      }
+    }
+
+    const botShareWithSession = await rpcDispatcher.dispatch(
+      {
+        id: 'bot-share-session',
+        authToken: 'share',
+        method: 'agentSession.rename',
+        params: { sessionId: uuidSession, name: 'tampered' }
+      },
+      botShareWorkspaceOptions
+    )
+    expect(botShareWithSession).toMatchObject({
+      ok: false,
+      error: { message: expect.stringMatching(/caller token/i) }
+    })
+
+    const botShareWithBotId = await rpcDispatcher.dispatch(
+      {
+        id: 'bot-share-bot-id',
+        authToken: 'share',
+        method: 'bots.update',
+        params: { botId: 'bot-shared-m1' }
+      },
+      botShareWorkspaceOptions
+    )
+    expect(botShareWithBotId).toMatchObject({
+      ok: false,
+      error: { message: expect.stringMatching(/M1_READ_AND_REPORT/) }
+    })
+
+    const botShareWithoutBotOrSession = await rpcDispatcher.dispatch(
+      {
+        id: 'bot-share-write-no-bot-or-session',
+        authToken: 'share',
+        method: 'browser.goto',
+        params: { url: 'https://example.com', worktree: 'wt-1' }
+      },
+      botShareWorkspaceOptions
+    )
+    expect(botShareWithoutBotOrSession).toMatchObject({
+      ok: false,
+      error: { message: expect.stringMatching(/M1_READ_AND_REPORT/) }
+    })
+
+    const botShareSpoofedParamBotId = await rpcDispatcher.dispatch(
+      {
+        id: 'bot-share-spoofed-bot-id',
+        authToken: 'share',
+        method: 'bots.update',
+        params: { botId: 'unbundled-other-bot' }
+      },
+      botShareWorkspaceOptions
+    )
+    expect(botShareSpoofedParamBotId).toMatchObject({
+      ok: false,
+      error: { message: expect.stringMatching(/M1_READ_AND_REPORT/) }
+    })
+
+    // Non-orchestration methods carrying orchestrationCompatibilityEvidence.agentSessionId are not exempted.
+    const compatEvidenceBypassAttempt = await rpcDispatcher.dispatch(
+      {
+        id: 'desktop-compat-evidence',
+        authToken: 'desktop-ipc',
+        method: 'bots.update',
+        orchestrationCompatibilityEvidence: { agentSessionId: uuidSession },
+        params: {}
+      },
+      { ...STRUCTURED_CLIENT, caller: DESKTOP_RPC_CALLER }
+    )
+    expect(compatEvidenceBypassAttempt).toMatchObject({
+      ok: false,
+      error: { message: expect.stringMatching(/caller token/i) }
+    })
+
+    // Non-orchestration methods carrying m3GrantToken are not exempted and must pass M3 verification.
+    const m3GrantBypassAttempt = await rpcDispatcher.dispatch(
+      {
+        id: 'desktop-m3-grant-forged',
+        authToken: 'desktop-ipc',
+        method: 'bots.update',
+        params: { botId: 'bot-m2-gated', m3GrantToken: 'forged-m3-grant-token' }
+      },
+      { ...STRUCTURED_CLIENT, caller: DESKTOP_RPC_CALLER }
+    )
+    expect(m3GrantBypassAttempt).toMatchObject({
+      ok: false,
+      error: { message: expect.stringMatching(/m3|grant/i) }
+    })
   })
 
   it('resolves deliverables across /clear lineage and bare filenames for owner callers while scoping bot-share callers to the shared session', async () => {

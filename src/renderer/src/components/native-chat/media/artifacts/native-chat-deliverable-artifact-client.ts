@@ -106,6 +106,15 @@ export async function readDeliverableArtifact(
       cache.delete(key)
       return { ok: false, reason: isKnownError(result.error) ? result.error : 'unavailable' }
     }
+    const preservedPreview =
+      !includePreview &&
+      result.previewText === undefined &&
+      cached &&
+      cached.previewText !== undefined &&
+      cached.resolvedPath === result.resolvedPath &&
+      cached.sizeBytes === result.sizeBytes
+        ? { previewText: cached.previewText, truncated: cached.truncated }
+        : null
     const doc: DeliverableArtifactDocument = {
       file: result.file,
       name: result.name,
@@ -114,8 +123,12 @@ export async function readDeliverableArtifact(
       extension: result.extension,
       mimeKind: result.mimeKind,
       previewable: result.previewable,
-      truncated: result.truncated,
-      ...(result.previewText !== undefined ? { previewText: result.previewText } : {})
+      truncated: preservedPreview ? preservedPreview.truncated : result.truncated,
+      ...(result.previewText !== undefined
+        ? { previewText: result.previewText }
+        : preservedPreview
+          ? { previewText: preservedPreview.previewText }
+          : {})
     }
     remember(key, doc)
     return { ok: true, artifact: doc }

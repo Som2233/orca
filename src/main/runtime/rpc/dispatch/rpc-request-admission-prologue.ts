@@ -120,6 +120,7 @@ export function admitRpcRequest<M extends RpcMethod | RpcStreamingMethod>(
       enforceRpcDispatcherMandateGateway(runtime, request.method, parsedParams.value, {
         request,
         caller,
+        callerScope,
         transportCaller: resolveRpcCallerIdentity(options),
         plugin: options?.plugin
       })
