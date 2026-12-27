@@ -1,4 +1,5 @@
 import {
+  buildFederatedAttachStartPayload,
   workerFederationProtocol,
   type FederatedWorkerStartRequest
 } from './federated-worker-start-request'
@@ -42,7 +43,7 @@ import {
   recordWorkerLaunchObservation,
   workerLaunchAgent
 } from '../workers/launch/worker-launch-observation'
-import { resolveRemoteWorkerScopeMemoryBlock } from '../../../memory/context-assembler'
+import { resolveWorkerDispatchMemoryContext } from '../../../memory/worker-dispatch-memory-context'
 
 export async function startFederatedWorker(args: FederatedWorkerStartRequest): Promise<unknown> {
   const { params, runtime, db, task, orchestrationMutation } = args
@@ -167,7 +168,15 @@ export async function startFederatedWorker(args: FederatedWorkerStartRequest): P
   let warning = joinWorkerStartWarnings(launchPlan.warning, childWarning)
   let readyResult: unknown
   let launch = requestedLaunch
-  const remoteScopeMemoryBlock = await resolveRemoteWorkerScopeMemoryBlock(params.repo)
+  const remoteMemory = await resolveWorkerDispatchMemoryContext({
+    runtime,
+    db,
+    repoSelector: params.repo,
+    worktreeSelector: createsWorktree ? undefined : worktree,
+    callerSession: args.callerSession?.kind === 'peer' ? null : args.callerSession,
+    coordinatorHandle: params.from,
+    memoryRoot: args.memoryRoot
+  })
   try {
     const called = await callRemoteStartWithRetryLaunchFallback({
       ...launchPlan,
@@ -181,34 +190,25 @@ export async function startFederatedWorker(args: FederatedWorkerStartRequest): P
         runtime.callOrchestrationWorkerServer(
           server.environmentId,
           'orchestration.federationAttachStart',
-          {
+          buildFederatedAttachStartPayload({
             runId,
             dispatchId: started.dispatch.id,
             taskId: taskForRemote.id,
             taskSpec: taskForRemote.spec,
-            ...(createdTask.display_name ? { taskDisplayName: createdTask.display_name } : {}),
-            // Carry home dispatch depth so remote workers cannot re-enter as roots when nesting.
+            taskDisplayName: createdTask.display_name,
             depth: started.dispatch.depth,
             protocolVersion: federationProtocolVersion,
-            // A server creates new-child as top-level plus this parent, so older servers parse it too.
-            worktree: createsWorktree ? 'new-top-level' : worktree,
-            ...federatedAttachParent(childParent),
-            name: params.name,
-            repo: params.repo,
-            baseBranch: params.baseBranch,
-            displayName: params.displayName,
-            ...(params.displayName !== undefined ? { displayNameKind: 'user' as const } : {}),
-            comment: params.comment,
-            setup: createsWorktree ? params.setup : undefined,
-            setupSource: createsWorktree ? creationSetupSource : undefined,
-            terminal: params.terminal,
-            agent: params.agent,
+            worktree,
+            createsWorktree,
+            parentFields: federatedAttachParent(childParent),
+            params,
+            setupSource: creationSetupSource,
             model,
             effort,
-            timeoutMs: budgets.readinessTimeoutMs,
-            devMode: params.devMode,
-            ...(remoteScopeMemoryBlock ? { scopeMemoryBlock: remoteScopeMemoryBlock } : {})
-          },
+            readinessTimeoutMs: budgets.readinessTimeoutMs,
+            scopeMemoryBlock: remoteMemory.scopeMemoryBlock,
+            cliMode: remoteMemory.cliMode
+          }),
           budgets.attachDeadlineMs,
           { orchestrationRequestId: orchestrationMutation.requestId },
           { contractVerified: true, ...pairingFence }

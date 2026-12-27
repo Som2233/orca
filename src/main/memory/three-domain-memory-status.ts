@@ -6,6 +6,7 @@ import {
   type MemoryStatusResult
 } from '../../shared/memory/three-domain-memory-types'
 import type { MemoryStatusInput } from '../../shared/rpc-contract/memory-params'
+import { isPlainRecord } from '../../shared/validation/plain-record'
 import {
   assertContainedMemoryPath,
   assertValidScopeKey,
@@ -61,7 +62,10 @@ async function readDreamerLockStatus(
     return { present: false, pid: null, startedAt: null, heartbeat: null }
   }
   try {
-    const parsed = JSON.parse(raw) as Record<string, unknown>
+    const parsed: unknown = JSON.parse(raw)
+    if (!isPlainRecord(parsed)) {
+      return { present: true, pid: null, startedAt: null, heartbeat: null }
+    }
     return {
       present: true,
       pid: typeof parsed.pid === 'number' ? parsed.pid : null,

@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
+import { errorMessage } from '#shared/errors/error-message'
 import {
   MEMORY_NOTE_KINDS,
   MEMORY_TRUST_LEVELS,
@@ -68,6 +69,14 @@ function parsePositiveIntFlag(raw: string | undefined, flagName: string): number
   return Number(raw)
 }
 
+function isMemoryNoteKind(value: string): value is MemoryNoteKind {
+  return MEMORY_NOTE_KINDS.some((candidate) => candidate === value)
+}
+
+function isMemoryTrustLevel(value: string): value is MemoryTrustLevel {
+  return MEMORY_TRUST_LEVELS.some((candidate) => candidate === value)
+}
+
 export const MEMORY_HANDLERS: Record<string, CommandHandler> = {
   'memory show': async ({ flags, client, json }) => {
     const scope = getRequiredStringFlag(flags, 'scope')
@@ -98,13 +107,14 @@ export const MEMORY_HANDLERS: Record<string, CommandHandler> = {
   },
   'memory note': async ({ flags, client, cwd, json }) => {
     const scope = getRequiredStringFlag(flags, 'scope')
-    const kind = getRequiredStringFlag(flags, 'kind') as MemoryNoteKind
-    if (!(MEMORY_NOTE_KINDS as readonly string[]).includes(kind)) {
+    const rawKind = getRequiredStringFlag(flags, 'kind')
+    if (!isMemoryNoteKind(rawKind)) {
       throw new RuntimeClientError(
         'invalid_argument',
         `--kind must be one of: ${MEMORY_NOTE_KINDS.join(', ')}.`
       )
     }
+    const kind: MemoryNoteKind = rawKind
     const inlineBody = getPresentStringFlag(flags, 'body')
     const bodyFile = getPresentStringFlag(flags, 'body-file')
     if (inlineBody && bodyFile) {
@@ -121,7 +131,7 @@ export const MEMORY_HANDLERS: Record<string, CommandHandler> = {
       } catch (error) {
         throw new RuntimeClientError(
           'invalid_argument',
-          `Failed to read --body-file ${resolvedFile}: ${error instanceof Error ? error.message : String(error)}`
+          `Failed to read --body-file ${resolvedFile}: ${errorMessage(error)}`
         )
       }
     }
@@ -132,12 +142,16 @@ export const MEMORY_HANDLERS: Record<string, CommandHandler> = {
       )
     }
 
-    const rawTrust = getPresentStringFlag(flags, 'trust') as MemoryTrustLevel | undefined
-    if (rawTrust && !(MEMORY_TRUST_LEVELS as readonly string[]).includes(rawTrust)) {
-      throw new RuntimeClientError(
-        'invalid_argument',
-        `--trust must be one of: ${MEMORY_TRUST_LEVELS.join(', ')}.`
-      )
+    const rawTrust = getPresentStringFlag(flags, 'trust')
+    let trust: MemoryTrustLevel | undefined
+    if (rawTrust !== undefined) {
+      if (!isMemoryTrustLevel(rawTrust)) {
+        throw new RuntimeClientError(
+          'invalid_argument',
+          `--trust must be one of: ${MEMORY_TRUST_LEVELS.join(', ')}.`
+        )
+      }
+      trust = rawTrust
     }
     const roles = getRepeatedStringFlag(flags, 'role')
     const source = getRepeatedStringFlag(flags, 'source')
@@ -152,7 +166,7 @@ export const MEMORY_HANDLERS: Record<string, CommandHandler> = {
       scope,
       kind,
       body,
-      ...(rawTrust ? { trust: rawTrust } : {}),
+      ...(trust ? { trust } : {}),
       pinned: flags.get('pinned') === true,
       ...(expires ? { expires } : {}),
       ...(roles.length > 0 ? { roles } : {}),

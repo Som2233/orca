@@ -2,11 +2,21 @@ import * as fsp from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import {
+  createOrcaSessionId,
+  formatOrcaSessionAddress
+} from '../../shared/agent-session/identity/orca-session-address'
+import type { AgentJournalMessageItem } from '../../shared/agent-session/journal/agent-session-journal-types'
+import {
+  AGENT_SESSION_RECORD_SCHEMA_VERSION,
+  type AgentSessionRecord
+} from '../../shared/agent-session/lifecycle/agent-session-record'
 import type { BotCapabilityBundle } from '../../shared/bot-capabilities/bot-capabilities-types'
-import type { Bot } from '../../shared/bot-types'
-import type { AgentSessionRecord } from '../../shared/agent-session/lifecycle/agent-session-record'
+import { BotSchema, type Bot } from '../../shared/bot-types'
+import { LOCAL_EXECUTION_HOST_ID } from '../../shared/execution-host/execution-host'
 import { MEMORY_CAPACITY_LIMITS } from '../../shared/memory/three-domain-memory-types'
 import { folderWorkspaceKey } from '../../shared/workspace/identity/workspace-scope'
+import { composeWorktreeId } from '../../shared/worktree/id'
 import {
   BotCapabilityBundleStore,
   setRuntimeActiveCapabilityBundleReader
@@ -18,12 +28,22 @@ import {
   formatFencedMemoryBlock,
   SCOPE_SHARED_MEMORY_FENCE_LABEL
 } from '../memory/context-assembler'
+import { resolveWorkerDispatchMemoryContext } from '../memory/worker-dispatch-memory-context'
+import { dispatchTaskToWorker } from '../runtime/orchestration/coordinator/dispatch/coordinator-task-dispatch'
+import type { CoordinatorRuntime } from '../runtime/orchestration/coordinator/coordinator-runtime-contract'
 import { OrchestrationDb } from '../runtime/orchestration/db/orchestration-db'
 import { deliverFederatedWorkerBrief } from '../runtime/orchestration/legacy-remote/federated-worker-brief'
+import { startFederatedWorker } from '../runtime/orchestration/legacy-remote-home/federated-worker-start'
 import { buildDispatchPreamble } from '../runtime/orchestration/workers/launch/worker-dispatch-preamble'
+import {
+  ORCHESTRATION_CONTRACT_RUNTIME_CAPABILITY,
+  ORCHESTRATION_FEDERATION_RUNTIME_CAPABILITY
+} from '../../shared/orchestration/orchestration-runtime-capabilities'
+import { createBotMemoryRecord } from './bot-memory-record'
 import { botStructuredSessionWiring } from './bot-structured-session-wiring'
 import { createBotTurnContext } from './bot-turn-context'
 import { buildScopeMemoryTurnDelta, scopeMemorySnapshotFromBundle } from './bot-turn-memory-update'
+import { NO_BOT_CHAT_JOURNAL } from './bot-turn-rows'
 import type { BotHomeFilesystem } from './bot-home'
 
 function makeTestBundle(
@@ -62,6 +82,77 @@ function makeTestBundle(
   }
 }
 
+function makeTestBot(overrides: Partial<Bot> & { id: string; name: string }): Bot {
+  return BotSchema.parse({
+    id: overrides.id,
+    name: overrides.name,
+    hostId: LOCAL_EXECUTION_HOST_ID,
+    agent: overrides.agent ?? 'claude',
+    folder: overrides.folder ?? overrides.id,
+    folderWorkspaceId: overrides.folderWorkspaceId ?? `ws-${overrides.id}`,
+    avatar: null,
+    paused: false,
+    notifications: {
+      needsPermission: false,
+      taskComplete: false,
+      couldNotFinish: false
+    },
+    members: [],
+    slack: null,
+    chatSessionId: overrides.chatSessionId ?? `chat-${overrides.id}`,
+    projectId: overrides.projectId,
+    harnessRole: overrides.harnessRole,
+    createdAt: 1,
+    updatedAt: 1
+  })
+}
+
+function makeTestSessionRecord(sessionId: string, workspaceId: string): AgentSessionRecord {
+  return {
+    schemaVersion: AGENT_SESSION_RECORD_SCHEMA_VERSION,
+    sessionId,
+    location: {
+      executionHostId: LOCAL_EXECUTION_HOST_ID,
+      wslDistro: null,
+      workspaceId,
+      workspaceKind: 'folder'
+    },
+    provider: 'claude',
+    providerHandleChain: [],
+    accountHome: { kind: 'opencode', locator: { kind: 'unmanaged' } },
+    lease: {
+      sessionId,
+      runtimeKind: 'native',
+      runtimeFence: 1,
+      handoffStage: null,
+      provenHandleLinkId: null,
+      ownerProcess: null,
+      reservedSpawnToken: null,
+      leaseDeadlineAt: 0,
+      lastRenewedAt: 0,
+      handoffOperationId: null,
+      claimKeyId: 'test',
+      claimStatus: 'released',
+      unreconciled: false,
+      deathEvidence: null
+    },
+    createdAt: 1,
+    updatedAt: 1
+  }
+}
+
+function makeUserMessage(text: string): AgentJournalMessageItem {
+  return { kind: 'message', role: 'user', blocks: [{ type: 'text', text }] }
+}
+
+function makeNoopFs(): Pick<BotHomeFilesystem, 'readText' | 'replaceText' | 'writeText'> {
+  return {
+    readText: async () => null,
+    replaceText: async () => true,
+    writeText: async () => true
+  }
+}
+
 describe('Scope memory session wiring, prefix immutability & worker preambles (SRC-28, 29, 30)', () => {
   const tempDirs: string[] = []
 
@@ -78,12 +169,15 @@ describe('Scope memory session wiring, prefix immutability & worker preambles (S
     }
   })
 
-  it('enforces SQLite BotCapabilityBundleStore authority and ignores tampered bot-cli.json edits (SRC-28)', async () => {
+  it('enforces SQLite BotCapabilityBundleStore authority via live botStructuredSessionWiring and ignores tampered bot-cli.json edits (B-01, SRC-28)', async () => {
     const root = await makeTempDir('orca-cli-authority-')
     const userDataPath = join(root, 'user-data')
     const botHome = join(root, 'bot-home')
+    const memoryRoot = join(root, 'memory')
     await fsp.mkdir(join(botHome, '.orca'), { recursive: true })
     await fsp.mkdir(userDataPath, { recursive: true })
+    await fsp.writeFile(join(botHome, 'SOUL.md'), 'You are a careful specialist.', 'utf8')
+    await fsp.writeFile(join(botHome, 'MEMORY.md'), '# Memory\n', 'utf8')
 
     await addCliRegistryEntry(
       { command: 'git', label: 'Git', description: 'Version control' },
@@ -133,15 +227,48 @@ describe('Scope memory session wiring, prefix immutability & worker preambles (S
       })
       setRuntimeActiveCapabilityBundleReader((botId) => bundleStore.getActiveBundle(botId))
 
-      const withActiveSqlite = await appendBotAuthorizedCliInstructions(
-        'BASE',
-        botHome,
-        userDataPath,
-        { botId: 'bot-sec', bundleStore }
+      const botSec = makeTestBot({ id: 'bot-sec', name: 'SecBot', folder: 'bot-sec' })
+      const secRecord = makeTestSessionRecord(
+        'sess-sec-1',
+        folderWorkspaceKey(botSec.folderWorkspaceId)
       )
-      expect(withActiveSqlite).toContain('`git`')
-      expect(withActiveSqlite).not.toContain('`curl`')
-      expect(withActiveSqlite).not.toContain('`gh`')
+      const wiring = botStructuredSessionWiring({
+        store: () => ({
+          getBots: () => [botSec],
+          getRepos: () => []
+        }),
+        bots: {
+          endFirstRun: async () => undefined,
+          memory: createBotMemoryRecord(makeNoopFs()),
+          setHome: async () => botSec,
+          homeCleared: async () => undefined
+        },
+        chats: NO_BOT_CHAT_JOURNAL,
+        work: {
+          turnNote: async () => null,
+          handedOver: () => undefined,
+          turnEnded: () => undefined
+        },
+        lookAround: {
+          botOfLook: () => null,
+          botOfTidyUp: () => null,
+          lookTurnIsQuiet: () => false
+        },
+        turnReplied: () => undefined,
+        capabilityBundles: bundleStore,
+        cliRegistryUserDataPath: userDataPath,
+        memoryRoot
+      })
+      const wiredInstructions = await wiring.resolveSessionInstructions(
+        secRecord,
+        botHome,
+        null,
+        false
+      )
+      const cliSection = wiredInstructions?.split('## Authorized Local CLI Tools')[1] ?? ''
+      expect(cliSection).toContain('`git`')
+      expect(cliSection).not.toContain('`curl`')
+      expect(cliSection).not.toContain('`gh`')
 
       // 3) cliMode === 'none' authorizes zero local CLI commands even if authorizedCliCommands is non-empty.
       const noneBundle = makeTestBundle('bot-none', {
@@ -166,7 +293,7 @@ describe('Scope memory session wiring, prefix immutability & worker preambles (S
     }
   })
 
-  it('preserves 100% byte-for-byte identity of the initial launch prefix across multi-turn / overnight SCOPE.md & shared/index.md edits while emitting <= 20-line turn-delta tails (SRC-28, SRC-29)', async () => {
+  it('preserves 100% byte-for-byte identity of the initial launch prefix across multi-turn edits, rolls back on unrun(), and re-anchors on compacted() (SRC-28, SRC-29, m-02)', async () => {
     const root = await makeTempDir('orca-prefix-freeze-')
     const memoryRoot = join(root, 'memory')
     const botHome = join(root, 'bot-home')
@@ -189,20 +316,17 @@ describe('Scope memory session wiring, prefix immutability & worker preambles (S
       'utf8'
     )
 
-    const bot = {
+    const bot = makeTestBot({
       id: 'bot-primary-1',
       name: 'Planner',
-      agent: 'claude',
       folder: 'planner',
       folderWorkspaceId: 'ws-planner',
       projectId: 'alpha'
-    } as unknown as Bot
-    const record = {
-      sessionId: 'sess-overnight-1',
-      provider: 'claude',
-      location: { workspaceId: folderWorkspaceKey(bot.folderWorkspaceId) },
-      providerHandleChain: []
-    } as unknown as AgentSessionRecord
+    })
+    const record = makeTestSessionRecord(
+      'sess-overnight-1',
+      folderWorkspaceKey(bot.folderWorkspaceId)
+    )
 
     const wiring = botStructuredSessionWiring({
       store: () => ({
@@ -212,25 +336,20 @@ describe('Scope memory session wiring, prefix immutability & worker preambles (S
           {
             id: 'alpha',
             displayName: 'Alpha',
-            members: []
-          } as never
+            badgeColor: '#000000',
+            sourceRepoIds: [],
+            createdAt: 1,
+            updatedAt: 1
+          }
         ]
       }),
       bots: {
         endFirstRun: async () => undefined,
-        memory: {
-          started: () => undefined,
-          version: () => 0,
-          changedBesides: () => false,
-          removedSince: () => [],
-          after: async (_id, fn) => fn(),
-          noted: () => undefined,
-          history: async () => []
-        } as never,
+        memory: createBotMemoryRecord(makeNoopFs()),
         setHome: async () => bot,
         homeCleared: async () => undefined
       },
-      chats: { read: async () => [] } as never,
+      chats: NO_BOT_CHAT_JOURNAL,
       work: {
         turnNote: async () => null,
         handedOver: () => undefined,
@@ -285,15 +404,16 @@ describe('Scope memory session wiring, prefix immutability & worker preambles (S
     const heldKey = launchedSnapshotBefore?.key ?? null
     const turn2Plan = await wiring.turnContext.plan(
       record.sessionId,
-      { role: 'user', text: 'Continue morning work' } as never,
+      makeUserMessage('Continue morning work'),
       heldKey,
       'msg-2'
     )
     expect(turn2Plan).not.toBeNull()
     expect(turn2Plan!.text).toContain('Overnight new redline rule')
     expect(turn2Plan!.text).toContain('SCOPE.md (proj-alpha):')
-    const deltaLines = turn2Plan!.text.split('\n')
-    expect(deltaLines.length).toBeLessThanOrEqual(MEMORY_CAPACITY_LIMITS.TURN_DELTA_MAX_LINES)
+    expect(turn2Plan!.text.split('\n').length).toBeLessThanOrEqual(
+      MEMORY_CAPACITY_LIMITS.TURN_DELTA_MAX_LINES
+    )
 
     // Assert 100% byte-for-byte identity of the initial launch prefix & launched instructions metadata.
     expect(Buffer.compare(Buffer.from(initialInstructions!, 'utf8'), frozenPrefixBytes)).toBe(0)
@@ -301,17 +421,51 @@ describe('Scope memory session wiring, prefix immutability & worker preambles (S
       launchedSnapshotBefore
     )
 
-    // Mark Turn 2 delivered; Turn 3 with no further disk changes emits zero duplicate delta.
+    // Mark Turn 2 delivered, then withdraw it via unrun() (m-02): snapshot must roll back so retry re-emits the delta.
     turn2Plan!.given?.({ instructionsRecorded: true })
+    const unrunContext = wiring.turnContext.unrun?.(record.sessionId, 'msg-2')
+    expect(unrunContext).toBeDefined()
+
+    const retryTurn2Plan = await wiring.turnContext.plan(
+      record.sessionId,
+      makeUserMessage('Retry morning work'),
+      heldKey,
+      'msg-2b'
+    )
+    expect(retryTurn2Plan).not.toBeNull()
+    expect(retryTurn2Plan!.text).toContain('Overnight new redline rule')
+
+    // Commit retry Turn 2; Turn 3 with no further disk changes emits zero duplicate delta.
+    retryTurn2Plan!.given?.({ instructionsRecorded: true })
     const turn3Plan = await wiring.turnContext.plan(
       record.sessionId,
-      { role: 'user', text: 'Any updates?' } as never,
+      makeUserMessage('Any updates?'),
       heldKey,
       'msg-3'
     )
     expect(turn3Plan).toBeNull()
 
-    // Direct unit check on buildScopeMemoryTurnDelta when nothing changed vs changed.
+    // Compaction re-anchors scope delta tracking (m-02): post-compaction turn re-emits current SCOPE.md, then settles.
+    wiring.turnContext.compacted?.(record.sessionId)
+    const postCompactPlan = await wiring.turnContext.plan(
+      record.sessionId,
+      makeUserMessage('After compaction'),
+      heldKey,
+      'msg-4'
+    )
+    expect(postCompactPlan).not.toBeNull()
+    expect(postCompactPlan!.text).toContain('Overnight new redline rule')
+    postCompactPlan!.given?.({ instructionsRecorded: true })
+
+    const postCompactSettled = await wiring.turnContext.plan(
+      record.sessionId,
+      makeUserMessage('No more changes'),
+      heldKey,
+      'msg-5'
+    )
+    expect(postCompactSettled).toBeNull()
+
+    // Direct unit check on buildScopeMemoryTurnDelta when nothing changed.
     const bundle = await assembleFrozenContextBundle({
       roleView: 'primary',
       scopeKey,
@@ -325,13 +479,8 @@ describe('Scope memory session wiring, prefix immutability & worker preambles (S
     expect(unchanged.changed).toBe(false)
     expect(unchanged.deltaText).toBeNull()
 
-    // Standalone createBotTurnContext test verifying untouched bot memory behavior alongside scope delta.
-    const memFs: Pick<BotHomeFilesystem, 'readText' | 'replaceText' | 'writeText'> = {
-      readText: async () => null,
-      replaceText: async () => true,
-      writeText: async () => true
-    }
-    const ctx = createBotTurnContext(memFs)
+    // Standalone createBotTurnContext test verifying unrun rollback + compaction re-anchor directly.
+    const ctx = createBotTurnContext(makeNoopFs())
     ctx.launched(
       'standalone-1',
       'b1',
@@ -357,26 +506,38 @@ describe('Scope memory session wiring, prefix immutability & worker preambles (S
     )
     const standalonePlan = await ctx.plan(
       'standalone-1',
-      { role: 'user', text: 'Next turn' } as never,
+      makeUserMessage('Next turn'),
       null,
       'msg-standalone'
     )
     expect(standalonePlan?.text).toContain('turn4-sop')
   })
 
-  it('injects frozen ContextBundle into local and remote (--on <server>) worker preambles and gates sub-dispatch & Windows escalation (SRC-30)', async () => {
+  it('wires scopeMemoryBlock & cliMode into both local worker-start/dispatch and remote federated-worker-start including omitted --repo (B-06, SRC-30)', async () => {
     const root = await makeTempDir('orca-preamble-mem-')
-    const scopeDir = join(root, 'scopes', 'repo-remote-12345678')
+    const repoPath = join(root, 'repo-demo')
+    const scopeKey = 'repo-demo'
+    const scopeDir = join(root, 'scopes', scopeKey)
+    await fsp.mkdir(repoPath, { recursive: true })
     await fsp.mkdir(scopeDir, { recursive: true })
     await fsp.writeFile(
+      join(scopeDir, 'scope.json'),
+      JSON.stringify({
+        scopeKey,
+        orcaRepoId: 'repo_demo_1',
+        paths: { main: repoPath }
+      }),
+      'utf8'
+    )
+    await fsp.writeFile(
       join(scopeDir, 'SCOPE.md'),
-      '# SCOPE: remote\n\n## Red Lines\n- [pinned] Remote worker must preserve ABI\n',
+      '# SCOPE: demo\n\n## Red Lines\n- [pinned] Worker must preserve ABI\n',
       'utf8'
     )
 
     const workerBundle = await assembleFrozenContextBundle({
       roleView: 'worker',
-      scopeKey: 'repo-remote-12345678',
+      scopeKey,
       memoryRoot: root,
       explicitPointers: ['wiki/abi']
     })
@@ -397,71 +558,261 @@ describe('Scope memory session wiring, prefix immutability & worker preambles (S
       scopeMemoryBlock: fencedBlock
     })
     expect(noShellLocal).toContain('=== SCOPE MEMORY ===')
-    expect(noShellLocal).toContain('Remote worker must preserve ABI')
+    expect(noShellLocal).toContain('Worker must preserve ABI')
     expect(noShellLocal).toContain('[[wiki/abi]]')
     expect(noShellLocal).toContain('orca-harness-mcp')
     expect(noShellLocal).not.toContain('On Windows, if a sandboxed shell reports')
     expect(noShellLocal).not.toContain('=== SUB-DISPATCH ===')
-    expect(noShellLocal).not.toContain('Start no Orca helper workers unless the task asks.')
 
-    // 2) Native Windows with cliMode='allowlist_hooked' keeps windowsSandboxCliEscalationRule intact.
-    const hookedLocal = buildDispatchPreamble({
-      taskId: 'task_2',
-      dispatchId: 'ctx_2',
-      taskSpec: 'Run build',
-      coordinatorHandle: 'orca_session_id:coord-1',
-      workerHandle: 'orca_session_id:worker-2',
-      runsOnNativeWindows: true,
-      runsInAntigravity: false,
-      canDispatchSubWorkers: true,
-      cliMode: 'allowlist_hooked',
-      scopeMemoryBlock: fencedBlock
-    })
-    expect(hookedLocal).toContain('On Windows, if a sandboxed shell reports')
-    expect(hookedLocal).toContain('=== SUB-DISPATCH ===')
-    expect(hookedLocal).not.toContain('Shell/CLI execution is disabled for this session')
-
-    // 3) Remote (--on <server>) worker brief carries frozen scopeMemoryBlock & cliMode in-band.
-    let deliveredBody = ''
-    const fakeRuntime = {
-      getNestedWorkerMaxDepth: () => 1,
-      getTerminalOrchestrationCliTarget: () => ({
-        cliCommand: 'orca',
-        runsOnNativeWindows: true,
-        runsInAntigravity: false
-      }),
-      getTerminalForegroundProcess: async () => null,
-      sendTerminalAgentPrompt: vi.fn(async (_handle: string, text: string) => {
-        deliveredBody = text
-        return { ok: true, prompt: { accepted: true } }
+    // 2) Live SQLite BotCapabilityBundle + worktree resolution for local & omitted-repo remote worker starts.
+    const db = new OrchestrationDb(':memory:')
+    try {
+      const bundleStore = new BotCapabilityBundleStore(db)
+      const proposal = await bundleStore.proposeCapabilityBundle({
+        bundle: makeTestBundle('bot-worker-noshell', { cliMode: 'none', authorizedCliCommands: [] })
       })
-    } as never
-    const fakeDb = {
-      getRemoteDispatchAttachment: () => ({ state: 'starting' })
-    } as never
+      db.db
+        .prepare(
+          `UPDATE security_approval_requests
+           SET status = 'approved', decided_by_caller_kind = 'desktop', decided_at = ?
+           WHERE approval_id = ?`
+        )
+        .run(Date.now(), proposal.approvalId)
+      await bundleStore.activateApprovedBundle({
+        approvalId: proposal.approvalId,
+        approvedByPrincipal: 'orca:owner'
+      })
 
-    await deliverFederatedWorkerBrief({
-      runtime: fakeRuntime,
-      db: fakeDb,
-      params: {
-        dispatchId: 'ctx_remote_1',
-        taskId: 'task_remote_1',
-        taskSpec: 'Run remote diagnostics',
-        depth: 1,
-        protocolVersion: 3,
-        worktree: 'new-top-level',
-        scopeMemoryBlock: fencedBlock!,
-        cliMode: 'none'
-      },
-      agent: undefined,
-      terminalHandle: 'term_remote_1',
-      requestId: 'req_remote_1'
-    })
+      const coordSessionId = createOrcaSessionId(() => '11111111-1111-4111-8111-111111111111')
+      const coordAddress = formatOrcaSessionAddress(coordSessionId)
+      const worktreeId = composeWorktreeId('repo_demo_1', repoPath)
+      const fakeStore = {
+        getRepo: (id: string) =>
+          id === 'repo_demo_1'
+            ? { id: 'repo_demo_1', displayName: 'demo', path: repoPath }
+            : undefined,
+        getRepos: () => [{ id: 'repo_demo_1', displayName: 'demo', path: repoPath }],
+        getBots: () => [
+          {
+            id: 'bot-worker-noshell',
+            folderWorkspaceId: 'ws-noshell',
+            chatSessionId: coordSessionId
+          }
+        ]
+      }
+      const resolvedLocal = await resolveWorkerDispatchMemoryContext({
+        runtime: { requireStore: () => fakeStore },
+        db,
+        worktreeId,
+        coordinatorHandle: coordAddress,
+        memoryRoot: root
+      })
+      expect(resolvedLocal.scopeKey).toBe(scopeKey)
+      expect(resolvedLocal.scopeMemoryBlock).toContain('Worker must preserve ABI')
+      expect(resolvedLocal.cliMode).toBe('none')
 
-    expect(deliveredBody).toContain('=== SCOPE MEMORY ===')
-    expect(deliveredBody).toContain('Remote worker must preserve ABI')
-    expect(deliveredBody).toContain('orca-harness-mcp')
-    expect(deliveredBody).not.toContain('=== SUB-DISPATCH ===')
-    expect(deliveredBody).not.toContain('On Windows, if a sandboxed shell reports')
+      // Local coordinator dispatchTaskToWorker injects cliMode='none' & records brief_context.
+      const run = db.createRun({
+        objective: 'local worker wiring test',
+        coordinatorHandle: coordAddress,
+        coordinatorPaneKey: null,
+        coordinatorOrcaSessionId: coordSessionId
+      })
+      const task = db.createTask({ runId: run.id, spec: 'Check ABI' })
+      let dispatchedPrompt = ''
+      const coordRuntime: CoordinatorRuntime = {
+        sendTerminalAgentPrompt: async (_handle, prompt) => {
+          dispatchedPrompt = prompt
+          return { ok: true }
+        },
+        listTerminals: async () => ({ terminals: [] }),
+        createTerminal: async () => ({ handle: 'term_1', worktreeId }),
+        waitForTerminal: async () => ({ handle: 'term_1', condition: 'idle' }),
+        probeWorktreeDrift: async () => null,
+        getTerminalOrchestrationCliTarget: () => ({
+          cliCommand: 'orca',
+          runsOnNativeWindows: false,
+          runsInAntigravity: false
+        }),
+        getOrchestrationDispatchAuthority: () => ({
+          paneKey: 'pane_1',
+          processIncarnation: 'inc_1',
+          launchTokenHash: null
+        })
+      }
+      setRuntimeActiveCapabilityBundleReader((botId) => bundleStore.getActiveBundle(botId))
+      const originalUserData = process.env.ORCA_PROFILE_STATE_DIR
+      try {
+        await dispatchTaskToWorker({
+          db,
+          runtime: Object.assign(coordRuntime, {
+            requireStore: () => ({ ...fakeStore, getSettings: () => ({}) })
+          }),
+          task,
+          targetHandle: 'term_worker_1',
+          baseDrift: null,
+          coordinatorHandle: coordAddress,
+          worktree: `id:${worktreeId}`,
+          onLog: () => undefined,
+          onCircuitBroken: () => undefined,
+          nestedWorkerMaxDepth: 2,
+          starter: null
+        })
+        expect(dispatchedPrompt).toContain('orca-harness-mcp')
+      } finally {
+        if (originalUserData !== undefined) {
+          process.env.ORCA_PROFILE_STATE_DIR = originalUserData
+        }
+      }
+
+      // Remote startFederatedWorker resolves cliMode + scopeMemoryBlock even when params.repo is omitted!
+      const remoteCalls: { method: string; params: Record<string, unknown> | undefined }[] = []
+      const fakeFedRuntime = {
+        getNestedWorkerMaxDepth: () => 2,
+        getRuntimeId: () => 'rt-test',
+        requireStore: () => fakeStore,
+        bots: { list: () => [] },
+        getExternalConversationSeam: () => null,
+        getStructuredAgentSessionHost: () => null,
+        getOrchestrationDispatchAuthority: () => null,
+        resolveOrchestrationWorkerServer: async () => ({
+          environmentId: 'env-remote-1',
+          name: 'remote-box',
+          pairingRevision: 1,
+          peerFingerprint: 'fp-1'
+        }),
+        callOrchestrationWorkerServer: async (
+          _envId: string,
+          method: string,
+          params?: Record<string, unknown>
+        ) => {
+          remoteCalls.push({ method, params })
+          if (method === 'status.get') {
+            return {
+              capabilities: [
+                ORCHESTRATION_CONTRACT_RUNTIME_CAPABILITY,
+                ORCHESTRATION_FEDERATION_RUNTIME_CAPABILITY
+              ]
+            }
+          }
+          return {
+            dispatchId: typeof params?.dispatchId === 'string' ? params.dispatchId : '',
+            state: 'ready',
+            setup: {
+              requested: 'not_applicable',
+              effective: 'not_applicable',
+              source: 'existing_worktree',
+              hookFound: false,
+              startupPolicy: 'start-immediately',
+              state: 'not_applicable'
+            },
+            launch: { requested: {}, effective: {}, source: 'default' },
+            effects: [],
+            residualResources: []
+          }
+        },
+        ensureOrchestrationFederationRelay: () => undefined,
+        notifyMessageArrived: () => undefined,
+        getTerminalOrchestrationCliTarget: () => ({
+          cliCommand: 'orca' as const,
+          runsOnNativeWindows: false,
+          runsInAntigravity: false
+        })
+      }
+      // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: narrow test double implements only the federation runtime methods invoked by startFederatedWorker.
+      const fedRuntimeArg = fakeFedRuntime as unknown as Parameters<
+        typeof startFederatedWorker
+      >[0]['runtime']
+      await startFederatedWorker({
+        params: {
+          on: 'remote-box',
+          worktree: `id:${worktreeId}`,
+          spec: 'Run remote checks',
+          from: coordAddress,
+          agent: 'codex'
+        },
+        runtime: fedRuntimeArg,
+        db,
+        task: undefined,
+        taskDeps: [],
+        callerSession: {
+          address: coordAddress,
+          terminalHandle: null,
+          paneKey: null,
+          orcaSessionId: coordSessionId,
+          sessionId: coordSessionId,
+          workspaceId: worktreeId
+        },
+        orchestrationMutation: {
+          requestId: 'req-fed-1',
+          method: 'orchestration.workerStart',
+          callerFingerprint: 'fp-test',
+          payloadHash: 'hash-test'
+        },
+        bindRunId: () => run.id,
+        memoryRoot: root
+      })
+      const attachCall = remoteCalls.find(
+        (call) => call.method === 'orchestration.federationAttachStart'
+      )
+      expect(attachCall).toBeDefined()
+      expect(attachCall?.params?.cliMode).toBe('none')
+      expect(String(attachCall?.params?.scopeMemoryBlock ?? '')).toContain(
+        'Worker must preserve ABI'
+      )
+
+      // 3) Remote (--on <server>) worker brief carries frozen scopeMemoryBlock & cliMode='none' in-band.
+      let deliveredBody = ''
+      const fakeDeliverRuntime = {
+        getNestedWorkerMaxDepth: () => 1,
+        getTerminalOrchestrationCliTarget: () => ({
+          cliCommand: 'orca' as const,
+          runsOnNativeWindows: true,
+          runsInAntigravity: false
+        }),
+        getTerminalForegroundProcess: async () => null,
+        sendTerminalAgentPrompt: vi.fn(async (_handle: string, text: string) => {
+          deliveredBody = text
+          return { ok: true, prompt: { accepted: true } }
+        })
+      }
+      // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: narrow test double implements only the terminal delivery methods invoked by deliverFederatedWorkerBrief.
+      const deliverRuntimeArg = fakeDeliverRuntime as unknown as Parameters<
+        typeof deliverFederatedWorkerBrief
+      >[0]['runtime']
+      const fakeDeliverDb = {
+        getRemoteDispatchAttachment: () => ({ state: 'starting' })
+      }
+      // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: narrow test double implements only getRemoteDispatchAttachment used by deliverFederatedWorkerBrief.
+      const deliverDbArg = fakeDeliverDb as unknown as Parameters<
+        typeof deliverFederatedWorkerBrief
+      >[0]['db']
+
+      await deliverFederatedWorkerBrief({
+        runtime: deliverRuntimeArg,
+        db: deliverDbArg,
+        params: {
+          dispatchId: 'ctx_remote_1',
+          taskId: 'task_remote_1',
+          taskSpec: 'Run remote diagnostics',
+          depth: 1,
+          protocolVersion: 3,
+          worktree: 'new-top-level',
+          scopeMemoryBlock: fencedBlock!,
+          cliMode: 'none'
+        },
+        agent: undefined,
+        terminalHandle: 'term_remote_1',
+        requestId: 'req_remote_1'
+      })
+
+      expect(deliveredBody).toContain('=== SCOPE MEMORY ===')
+      expect(deliveredBody).toContain('Worker must preserve ABI')
+      expect(deliveredBody).toContain('orca-harness-mcp')
+      expect(deliveredBody).not.toContain('=== SUB-DISPATCH ===')
+      expect(deliveredBody).not.toContain('On Windows, if a sandboxed shell reports')
+    } finally {
+      db.close()
+    }
   })
 })

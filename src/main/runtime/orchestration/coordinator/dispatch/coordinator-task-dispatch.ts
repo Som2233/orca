@@ -14,6 +14,7 @@ import {
 import { isAgentPromptStalledError } from '../../../terminal/input/agent-prompt-submission-verification'
 import { takesNewWork } from '../../db/worker-terminal/worker-terminal-transfer'
 import { errorMessage } from '../../../../../shared/errors/error-message'
+import { resolveWorkerDispatchMemoryContext } from '../../../../memory/worker-dispatch-memory-context'
 
 /** `dispatched-unobserved`: the preamble landed but the worker's turn start was never observed. */
 export type TaskDispatchResult = 'dispatched' | 'dispatched-unobserved' | 'stale-base-refused'
@@ -104,6 +105,13 @@ export async function dispatchTaskToWorker(params: {
   // Dev workers need orca-dev to reach the dev socket.
   const devMode = process.env.ORCA_USER_DATA_PATH?.includes('orca-dev')
   const cliTarget = runtime.getTerminalOrchestrationCliTarget?.(targetHandle)
+  const dispatchMemory = await resolveWorkerDispatchMemoryContext({
+    runtime,
+    db,
+    worktreeSelector: params.worktree,
+    coordinatorHandle: params.coordinatorHandle,
+    workerHandle: targetHandle
+  })
   const preamble = buildDispatchPreamble({
     taskId: task.id,
     dispatchId: dispatch.id,
@@ -113,6 +121,10 @@ export async function dispatchTaskToWorker(params: {
     workerHandle: targetHandle,
     devMode,
     ...cliTarget,
+    ...(dispatchMemory.scopeMemoryBlock
+      ? { scopeMemoryBlock: dispatchMemory.scopeMemoryBlock }
+      : {}),
+    ...(dispatchMemory.cliMode !== undefined ? { cliMode: dispatchMemory.cliMode } : {}),
     ...(baseDrift ? { baseDrift } : {})
   })
 
@@ -134,6 +146,10 @@ export async function dispatchTaskToWorker(params: {
       ...(cliTarget?.runsInAntigravity !== undefined
         ? { runsInAntigravity: cliTarget.runsInAntigravity }
         : {}),
+      ...(dispatchMemory.scopeMemoryBlock
+        ? { scopeMemoryBlock: dispatchMemory.scopeMemoryBlock }
+        : {}),
+      ...(dispatchMemory.cliMode !== undefined ? { cliMode: dispatchMemory.cliMode } : {}),
       coordinatorHandle: params.coordinatorHandle
     })
   }

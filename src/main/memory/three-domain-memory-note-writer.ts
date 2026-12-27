@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import * as fsp from 'node:fs/promises'
 import { join } from 'node:path'
+import { ORCA_SESSION_ADDRESS_PREFIX } from '../../shared/agent-session/identity/orca-session-address-prefix'
 import { containsSecretText, textLineCount } from '../../shared/bots/bot-text-scan'
 import { errnoCodeOrUnknown } from '../../shared/errors/errno-code'
 import {
@@ -9,6 +10,7 @@ import {
   type MemoryTrustLevel
 } from '../../shared/memory/three-domain-memory-types'
 import type { MemoryNoteInput } from '../../shared/rpc-contract/memory-params'
+import { isPlainRecord } from '../../shared/validation/plain-record'
 import type { OrchestrationDb } from '../runtime/orchestration/db/orchestration-db'
 import { InvalidArgumentError } from '../runtime/rpc/rpc-argument-errors'
 import {
@@ -23,7 +25,27 @@ export type MemoryNoteWriterOptions = {
   memoryRoot?: string
   db?: OrchestrationDb | null
   callerSessionId?: string | null
+  ignoreParamCallerSessionId?: boolean
   now?: Date
+}
+
+type WatchdogLeaseTaintRow = {
+  ask_id: string
+  dispatch_id: string | null
+  orca_session_id: string | null
+  tainted_external: number
+}
+
+function parseWatchdogLeaseTaintRow(value: unknown): WatchdogLeaseTaintRow | null {
+  if (!isPlainRecord(value) || typeof value.ask_id !== 'string') {
+    return null
+  }
+  return {
+    ask_id: value.ask_id,
+    dispatch_id: typeof value.dispatch_id === 'string' ? value.dispatch_id : null,
+    orca_session_id: typeof value.orca_session_id === 'string' ? value.orca_session_id : null,
+    tainted_external: Number(value.tainted_external ?? 0)
+  }
 }
 
 type LeaseContextLookup = {
@@ -50,7 +72,11 @@ export function querySessionTaintedExternal(
     askId?: string | null
   }
 ): LeaseContextLookup {
-  const sessionId = lookup.orcaSessionId?.trim() || null
+  const rawSessionId = lookup.orcaSessionId?.trim() || null
+  const sessionId = rawSessionId?.startsWith(ORCA_SESSION_ADDRESS_PREFIX)
+    ? rawSessionId.slice(ORCA_SESSION_ADDRESS_PREFIX.length)
+    : rawSessionId
+  const prefixedSessionId = sessionId ? `${ORCA_SESSION_ADDRESS_PREFIX}${sessionId}` : null
   const dispatchId = lookup.dispatchId?.trim() || null
   const askId = lookup.askId?.trim() || null
   if (!db || (!sessionId && !dispatchId && !askId)) {
@@ -63,22 +89,20 @@ export function querySessionTaintedExternal(
     }
   }
 
-  const leaseRows = db.db
+  const rawRows: unknown[] = db.db
     .prepare(
       `SELECT ask_id, dispatch_id, orca_session_id, tainted_external
        FROM cross_bot_watchdog_leases
-       WHERE (? IS NOT NULL AND orca_session_id = ?)
+       WHERE (? IS NOT NULL AND (orca_session_id = ? OR target_chat_id = ? OR target_chat_id = ?))
           OR (? IS NOT NULL AND dispatch_id = ?)
           OR (? IS NOT NULL AND ask_id = ?)
        ORDER BY tainted_external DESC, updated_at DESC
        LIMIT 10`
     )
-    .all(sessionId, sessionId, dispatchId, dispatchId, askId, askId) as {
-    ask_id: string
-    dispatch_id: string | null
-    orca_session_id: string | null
-    tainted_external: number
-  }[]
+    .all(sessionId, sessionId, sessionId, prefixedSessionId, dispatchId, dispatchId, askId, askId)
+  const leaseRows = rawRows
+    .map(parseWatchdogLeaseTaintRow)
+    .filter((row): row is WatchdogLeaseTaintRow => row !== null)
 
   const taintedExternal = leaseRows.some((row) => Number(row.tainted_external) === 1)
   const latest = leaseRows[0]
@@ -192,7 +216,9 @@ export async function writeThreeDomainMemoryNote(
     )
   }
 
-  const effectiveSessionId = options.callerSessionId ?? params.callerSessionId ?? null
+  const effectiveSessionId = options.ignoreParamCallerSessionId
+    ? (options.callerSessionId ?? null)
+    : (options.callerSessionId ?? params.callerSessionId ?? null)
   const leaseCtx = querySessionTaintedExternal(options.db, {
     orcaSessionId: effectiveSessionId,
     dispatchId: params.dispatchId,

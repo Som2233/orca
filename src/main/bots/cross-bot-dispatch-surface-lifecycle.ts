@@ -1,3 +1,4 @@
+import { ORCA_SESSION_ADDRESS_PREFIX } from '../../shared/agent-session/identity/orca-session-address-prefix'
 import { BotCapabilityBundleStore } from '../bot-capabilities/bot-capability-bundle-store'
 import type { MountPathValidationOptions } from '../bot-capabilities/mount-path-policy'
 import type { OrchestrationDb } from '../runtime/orchestration/db/orchestration-db'
@@ -160,11 +161,15 @@ export async function prepareCrossBotDispatchSurface(input: {
     body: effectiveBody,
     stagedWritableDirs,
     acquireLease: (targetChatId: string) => {
+      const bareSessionId = targetChatId.startsWith(ORCA_SESSION_ADDRESS_PREFIX)
+        ? targetChatId.slice(ORCA_SESSION_ADDRESS_PREFIX.length)
+        : targetChatId
       const lease = provisioner.acquireLease({
         askId: input.askId,
         dispatchId: input.dispatchId ?? null,
         targetBot: input.targetBotId,
         targetChatId,
+        orcaSessionId: bareSessionId || null,
         primarySurfaceKind,
         mountedResources: {
           readOnlyPaths: targetBundle?.mountsAndLocks.readOnlyPaths ?? [],

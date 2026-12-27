@@ -49,6 +49,8 @@ export type BotStructuredSessionWiringDeps = BotProviderSwitchSyncOptions & {
   imessageBotId?: () => string | null
   /** Optional override for the three-domain memory root (defaults to ~/.orca/memory). */
   memoryRoot?: string
+  /** Optional userDataPath override for CLI registry lookups in isolated tests. */
+  cliRegistryUserDataPath?: string
 } & Omit<BotStructuredSessionHarnessDeps, 'readUiPrimaryBotId'>
 
 export type SoulBaselineTamperEvent = {

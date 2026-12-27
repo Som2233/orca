@@ -119,6 +119,7 @@ export async function composeBotHarnessSessionInstructions(args: {
   bot: Pick<Bot, 'id' | 'folder' | 'projectId' | 'harnessRole'> | null
   store: BotProjectRuntimeEnvStore | undefined
   memoryRoot?: string
+  cliRegistryUserDataPath?: string
   capabilityBundles?: { getBundleRecord: (botId: string) => BotCapabilityBundleRecord | null }
   onBundleAssembled?: (bundle: ContextBundle) => void
 }): Promise<string | null> {
@@ -132,7 +133,7 @@ export async function composeBotHarnessSessionInstructions(args: {
   return appendBotAuthorizedCliInstructions(
     withScopeMemory,
     args.bot ? botHomeFolder(args.bot) : null,
-    undefined,
+    args.cliRegistryUserDataPath,
     args.bot ? { botId: args.bot.id, bundleStore: args.capabilityBundles } : undefined
   )
 }

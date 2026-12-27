@@ -3,10 +3,23 @@ import {
   type ContextBundleRole
 } from '../../shared/memory/three-domain-memory-types'
 
-const REDLINE_HEADING_PATTERN = /^#{2,3}\s*(?:红线|紅線|red\s*lines?)\b/i
-const ANY_SECTION_HEADING_PATTERN = /^#{1,3}\s+/
+const REDLINE_HEADING_PATTERN = /^(#{2,3})\s*(?:红线|紅線|red\s*lines?\b)/i
+const ANY_SECTION_HEADING_PATTERN = /^(#{1,6})\s+/
 const WIKI_POINTER_PATTERN = /\[\[([^\]]+)\]\]/g
 const PINNED_LINE_PATTERN = /\[pinned\]/i
+
+function nextHtmlCommentState(
+  trimmed: string,
+  inComment: boolean
+): { skip: boolean; next: boolean } {
+  if (inComment) {
+    return { skip: true, next: !trimmed.includes('-->') }
+  }
+  if (trimmed.startsWith('<!--')) {
+    return { skip: true, next: !trimmed.includes('-->') }
+  }
+  return { skip: false, next: false }
+}
 
 export function capMemoryLines(text: string | null, maxLines: number): string | null {
   if (!text) {
@@ -29,28 +42,39 @@ export function extractScopeRedlines(scopeContent: string | null): string | null
   const redlineSectionLines: string[] = []
   const extraPinnedLines: string[] = []
   const seen = new Set<string>()
-  let inRedlineSection = false
+  let redlineHeadingLevel: number | null = null
+  let inHtmlComment = false
 
   for (const line of lines) {
-    if (REDLINE_HEADING_PATTERN.test(line.trim())) {
-      inRedlineSection = true
-      if (!seen.has(line.trim())) {
+    const trimmed = line.trim()
+    const commentState = nextHtmlCommentState(trimmed, inHtmlComment)
+    inHtmlComment = commentState.next
+
+    const redlineMatch = REDLINE_HEADING_PATTERN.exec(trimmed)
+    if (redlineMatch) {
+      redlineHeadingLevel = redlineMatch[1].length
+      if (!seen.has(trimmed)) {
         redlineSectionLines.push(line)
-        seen.add(line.trim())
+        seen.add(trimmed)
       }
       continue
     }
-    if (inRedlineSection && ANY_SECTION_HEADING_PATTERN.test(line.trim())) {
-      inRedlineSection = false
-    }
-    if (inRedlineSection) {
-      redlineSectionLines.push(line)
-      if (line.trim()) {
-        seen.add(line.trim())
+    if (redlineHeadingLevel !== null) {
+      const headingMatch = ANY_SECTION_HEADING_PATTERN.exec(trimmed)
+      if (headingMatch && headingMatch[1].length <= redlineHeadingLevel) {
+        redlineHeadingLevel = null
       }
-    } else if (PINNED_LINE_PATTERN.test(line) && !seen.has(line.trim())) {
+    }
+    if (redlineHeadingLevel !== null) {
+      if (!commentState.skip) {
+        redlineSectionLines.push(line)
+        if (trimmed) {
+          seen.add(trimmed)
+        }
+      }
+    } else if (!commentState.skip && PINNED_LINE_PATTERN.test(line) && !seen.has(trimmed)) {
       extraPinnedLines.push(line)
-      seen.add(line.trim())
+      seen.add(trimmed)
     }
   }
 
@@ -74,17 +98,26 @@ export function extractScopeNonRedlineBody(scopeContent: string | null): string 
   }
   const lines = scopeContent.replace(/\r\n/g, '\n').split('\n')
   const kept: string[] = []
-  let inRedlineSection = false
+  let redlineHeadingLevel: number | null = null
+  let inHtmlComment = false
 
   for (const line of lines) {
-    if (REDLINE_HEADING_PATTERN.test(line.trim())) {
-      inRedlineSection = true
+    const trimmed = line.trim()
+    const commentState = nextHtmlCommentState(trimmed, inHtmlComment)
+    inHtmlComment = commentState.next
+
+    const redlineMatch = REDLINE_HEADING_PATTERN.exec(trimmed)
+    if (redlineMatch) {
+      redlineHeadingLevel = redlineMatch[1].length
       continue
     }
-    if (inRedlineSection && ANY_SECTION_HEADING_PATTERN.test(line.trim())) {
-      inRedlineSection = false
+    if (redlineHeadingLevel !== null) {
+      const headingMatch = ANY_SECTION_HEADING_PATTERN.exec(trimmed)
+      if (headingMatch && headingMatch[1].length <= redlineHeadingLevel) {
+        redlineHeadingLevel = null
+      }
     }
-    if (!inRedlineSection && !PINNED_LINE_PATTERN.test(line)) {
+    if (redlineHeadingLevel === null && (commentState.skip || !PINNED_LINE_PATTERN.test(line))) {
       kept.push(line)
     }
   }

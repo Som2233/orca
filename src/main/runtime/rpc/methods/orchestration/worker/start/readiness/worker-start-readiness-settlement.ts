@@ -1,3 +1,4 @@
+import type { CliExecutionMode } from '../../../../../../../../shared/bot-capabilities/bot-capabilities-types'
 import { workerSelection } from '../../../../../../../../shared/orchestration/workers/worker-settings'
 import {
   AGENT_PROMPT_EFFECT_TIMEOUT_MS,
@@ -66,6 +67,10 @@ export async function deliverAndSettleWorkerStartReadiness(args: {
   readinessDeadline: number
   effects: WorkerEffect[]
   terminalRevealWarning: string | undefined
+  /** Frozen, role-trimmed three-domain memory block carried in-band (SRC-30). */
+  scopeMemoryBlock?: string | null
+  /** Active capability bundle CLI execution mode (SRC-30). */
+  cliMode?: CliExecutionMode
   /** Keeps the caller's failure receipt naming the stage that actually failed. */
   onStage: (stage: 'dispatch_input' | 'turn_observation') => void
 }): Promise<unknown> {
@@ -94,7 +99,9 @@ export async function deliverAndSettleWorkerStartReadiness(args: {
         devMode: args.devMode,
         requestId: args.requestId,
         launchedAgent: args.launchedAgent,
-        readinessTimeoutMs: Math.max(0, args.readinessDeadline - Date.now())
+        readinessTimeoutMs: Math.max(0, args.readinessDeadline - Date.now()),
+        ...(args.scopeMemoryBlock ? { scopeMemoryBlock: args.scopeMemoryBlock } : {}),
+        ...(args.cliMode !== undefined ? { cliMode: args.cliMode } : {})
       })
   const warning = joinWorkerStartWarnings(
     args.terminalRevealWarning,

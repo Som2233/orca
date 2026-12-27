@@ -34,6 +34,7 @@ import {
   BotCapabilityBundleStore,
   registerRuntimeCapabilityBundleStore
 } from '../bot-capabilities/bot-capability-bundle-store'
+import { tryStampExternalOriginMessageTaint } from '../bots/external-taint-lease-stamp'
 import { OrcaRuntimeWithBots } from './orca-runtime-bots'
 
 /** The bot side of the structured chat host and phone attention, layered on the bots it reads. */
@@ -141,7 +142,14 @@ export abstract class OrcaRuntimeWithBotSessionHost extends OrcaRuntimeWithBots 
       assertQueuedMessageAllowed: (sessionId: string, messageId: string) =>
         this.assertStructuredQueuedMessageAllowed(sessionId, messageId),
       restartContinued: () => this.structuredAgentSessionLaunchContinuation.done,
-      onMessageAdmitted: (message: AdmittedMessage) => this.onChatMessageAdmitted(message),
+      onMessageAdmitted: (message: AdmittedMessage) => {
+        tryStampExternalOriginMessageTaint(
+          () => this.getOrchestrationDb(),
+          message,
+          this.wiredBotLookup.byHome(message.workspaceId)?.id ?? null
+        )
+        this.onChatMessageAdmitted(message)
+      },
       onPermissionPicked: (sessionId: string, callerKey: string) =>
         noteBotPermissionPicked(this.bots, sessionId, callerKey, (id) =>
           loadedBotGroupMemberBotId(

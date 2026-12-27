@@ -15,6 +15,7 @@ export type BotTurnCarried = {
   firstRunRules?: boolean
   orcaRules?: boolean
   idleItems?: boolean
+  scopeMemory?: boolean
   /** Forgets that its notes were said. */
   unsayNote?: () => void
 }
@@ -28,13 +29,15 @@ export function carriedBotTurn(
   home: { carried: Pick<BotTurnCarried, 'soul' | 'memory' | 'topics'> },
   skills: object | null,
   firstRunRules: string | null,
-  note: BotTurnNote | null
+  note: BotTurnNote | null,
+  scopeMemoryDelta = false
 ): Omit<BotTurnCarried, 'id'> {
   return {
     ...home.carried,
     skills: skills !== null,
     firstRunRules: firstRunRules !== null,
     idleItems: note?.idleKey !== undefined,
+    ...(scopeMemoryDelta ? { scopeMemory: true } : {}),
     unsayNote: note?.unsay
   }
 }

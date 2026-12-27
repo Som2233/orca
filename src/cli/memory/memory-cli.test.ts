@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { parseArgs } from '../arguments/args'
+import type { CommandHandler } from '../dispatch/dispatch'
 import { HANDLER_GROUPS } from '../dispatch/handler-group-manifest'
 import { MEMORY_COMMAND_SPECS } from '../specs/memory'
 import { MEMORY_HANDLERS } from './memory-cli'
@@ -47,11 +48,12 @@ describe('Three-domain memory CLI specs & handlers (SRC-31)', () => {
 
   it('parses and dispatches orca memory show/search/note/status with --json support', async () => {
     const calls: { method: string; params: Record<string, unknown> }[] = []
-    const client = {
-      call: async (method: string, params: Record<string, unknown>) => {
-        calls.push({ method, params })
+    const rawClient = {
+      call: async <T>(method: string, params?: Record<string, unknown>): Promise<T> => {
+        calls.push({ method, params: params ?? {} })
+        let response: unknown
         if (method === 'memory.show') {
-          return {
+          response = {
             scope: 'repo-demo',
             resolvedPath: '/memory/scopes/repo-demo/SCOPE.md',
             relativePath: 'scopes/repo-demo/SCOPE.md',
@@ -60,9 +62,8 @@ describe('Three-domain memory CLI specs & handlers (SRC-31)', () => {
             content: '# Demo',
             lineCount: 1
           }
-        }
-        if (method === 'memory.search') {
-          return {
+        } else if (method === 'memory.search') {
+          response = {
             scope: 'repo-demo',
             query: 'redline',
             matches: [
@@ -76,9 +77,8 @@ describe('Three-domain memory CLI specs & handlers (SRC-31)', () => {
             scannedFiles: 2,
             truncated: false
           }
-        }
-        if (method === 'memory.note') {
-          return {
+        } else if (method === 'memory.note') {
+          response = {
             scope: 'repo-demo',
             notePath: '/memory/scopes/repo-demo/notes/inbox/note-1.md',
             relativePath: 'scopes/repo-demo/notes/inbox/note-1.md',
@@ -88,26 +88,31 @@ describe('Three-domain memory CLI specs & handlers (SRC-31)', () => {
             pinned: true,
             lineCount: 8
           }
+        } else {
+          response = {
+            scope: 'repo-demo',
+            memoryRoot: '/memory',
+            limits: { SCOPE_INDEX_MAX_LINES: 150 },
+            scopeIndex: {
+              exists: true,
+              legacyFallback: false,
+              lines: 10,
+              maxLines: 150,
+              overLimit: false
+            },
+            scopeWiki: { pages: 2, maxPages: 20, overLimit: false },
+            sharedIndex: { exists: true, lines: 5, maxLines: 30, overLimit: false },
+            inbox: { scopeNotes: 1, sharedNotes: 0, pinnedNotes: 1 },
+            lastDreamAt: null,
+            dreamerLock: { present: false, pid: null, startedAt: null, heartbeat: null }
+          }
         }
-        return {
-          scope: 'repo-demo',
-          memoryRoot: '/memory',
-          limits: { SCOPE_INDEX_MAX_LINES: 150 },
-          scopeIndex: {
-            exists: true,
-            legacyFallback: false,
-            lines: 10,
-            maxLines: 150,
-            overLimit: false
-          },
-          scopeWiki: { pages: 2, maxPages: 20, overLimit: false },
-          sharedIndex: { exists: true, lines: 5, maxLines: 30, overLimit: false },
-          inbox: { scopeNotes: 1, sharedNotes: 0, pinnedNotes: 1 },
-          lastDreamAt: null,
-          dreamerLock: { present: false, pid: null, startedAt: null, heartbeat: null }
-        }
+        // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: test stub maps each RPC method name to its matching contract response shape.
+        return response as T
       }
-    } as never
+    }
+    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: narrow test double implements only client.call invoked by MEMORY_HANDLERS.
+    const client = rawClient as unknown as Parameters<CommandHandler>[0]['client']
 
     vi.spyOn(console, 'log').mockImplementation(() => undefined)
 

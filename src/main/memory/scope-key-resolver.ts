@@ -5,7 +5,11 @@ import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { normalizeRuntimePathForComparison } from '../../shared/file-access/cross-platform-path'
 import { isValidMemoryScopeKey } from '../../shared/memory/three-domain-memory-types'
-import { resolveMemoryRoot, type ScopeMetadataRecord } from './three-domain-memory-root'
+import {
+  parseScopeMetadataRecord,
+  resolveMemoryRoot,
+  type ScopeMetadataRecord
+} from './three-domain-memory-root'
 
 const execFileAsync = promisify(execFile)
 
@@ -115,11 +119,11 @@ async function readIndexedScopeEntries(memoryRoot: string): Promise<IndexedScope
         continue
       }
       try {
-        const parsed: unknown = JSON.parse(raw)
-        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        const metadata = parseScopeMetadataRecord(JSON.parse(raw))
+        if (metadata) {
           results.push({
             folderKey: name,
-            metadata: parsed as ScopeMetadataRecord,
+            metadata,
             legacy
           })
         }

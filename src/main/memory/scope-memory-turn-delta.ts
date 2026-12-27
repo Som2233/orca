@@ -27,6 +27,7 @@ export type ScopeMemoryTurnSnapshot = {
 export type ScopeMemoryTurnDeltaResult = {
   /** Bounded <= 20-line incremental diff tail note for the next turn; null when unchanged. */
   deltaText: string | null
+  previousSnapshot: ScopeMemoryTurnSnapshot
   nextSnapshot: ScopeMemoryTurnSnapshot
   changed: boolean
 }
@@ -128,7 +129,7 @@ export function buildScopeMemoryTurnDelta(
     previous.roleView === 'primary' && nextSharedFp !== previous.fingerprints.sharedIndex
 
   if (!scopeChanged && !sharedChanged) {
-    return { deltaText: null, nextSnapshot: previous, changed: false }
+    return { deltaText: null, previousSnapshot: previous, nextSnapshot: previous, changed: false }
   }
 
   const header =
@@ -163,6 +164,7 @@ export function buildScopeMemoryTurnDelta(
 
   return {
     deltaText: finalLines.join('\n'),
+    previousSnapshot: previous,
     nextSnapshot: {
       ...previous,
       scopeContent: effectiveScope,
@@ -176,12 +178,19 @@ export function buildScopeMemoryTurnDelta(
   }
 }
 
+const KEPT_SCOPE_COMMITS = 32
+
 /** Tracks launch-frozen scope snapshots per session so turn-delta tails never mutate launch prefixes. */
 export function createScopeMemoryTurnTracker() {
   const snapshots = new Map<string, ScopeMemoryTurnSnapshot>()
+  const commitHistory = new Map<
+    string,
+    { turnId: string; previousSnapshot: ScopeMemoryTurnSnapshot }[]
+  >()
   return {
     recordLaunch: (sessionId: string, bundle: ContextBundle, memoryRoot?: string): void => {
       snapshots.set(sessionId, scopeMemorySnapshotFromBundle(bundle, memoryRoot))
+      commitHistory.delete(sessionId)
     },
     planDelta: async (sessionId: string): Promise<ScopeMemoryTurnDeltaResult | null> => {
       const snapshot = snapshots.get(sessionId)
@@ -191,10 +200,58 @@ export function createScopeMemoryTurnTracker() {
       const current = await readCurrentScopeMemoryContents(snapshot).catch(() => null)
       return current ? buildScopeMemoryTurnDelta(snapshot, current) : null
     },
-    commitDelta: (sessionId: string, delta: ScopeMemoryTurnDeltaResult | null): void => {
-      if (delta?.changed) {
-        snapshots.set(sessionId, delta.nextSnapshot)
+    commitDelta: (
+      sessionId: string,
+      delta: ScopeMemoryTurnDeltaResult | null,
+      turnId?: string
+    ): void => {
+      if (!delta?.changed) {
+        return
       }
+      if (turnId !== undefined) {
+        const history = commitHistory.get(sessionId) ?? []
+        const nextHistory = [
+          ...history.filter((entry) => entry.turnId !== turnId),
+          { turnId, previousSnapshot: delta.previousSnapshot }
+        ].slice(-KEPT_SCOPE_COMMITS)
+        commitHistory.set(sessionId, nextHistory)
+      }
+      snapshots.set(sessionId, delta.nextSnapshot)
+    },
+    rollbackDelta: (sessionId: string, turnId: string): boolean => {
+      const history = commitHistory.get(sessionId)
+      if (!history) {
+        return false
+      }
+      const index = history.findIndex((entry) => entry.turnId === turnId)
+      if (index === -1) {
+        return false
+      }
+      snapshots.set(sessionId, history[index].previousSnapshot)
+      const remaining = history.slice(0, index)
+      if (remaining.length > 0) {
+        commitHistory.set(sessionId, remaining)
+      } else {
+        commitHistory.delete(sessionId)
+      }
+      return true
+    },
+    reanchorAfterCompaction: (sessionId: string): void => {
+      commitHistory.delete(sessionId)
+      const current = snapshots.get(sessionId)
+      if (!current) {
+        return
+      }
+      const emptyHash = sha256(null)
+      snapshots.set(sessionId, {
+        ...current,
+        scopeContent: null,
+        sharedIndexContent: null,
+        fingerprints: {
+          scope: emptyHash,
+          sharedIndex: emptyHash
+        }
+      })
     }
   }
 }

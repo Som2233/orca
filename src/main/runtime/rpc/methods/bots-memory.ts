@@ -169,6 +169,39 @@ function wrapMemoryDomainError(error: unknown): never {
   throw new InvalidArgumentError(errorMessage(error))
 }
 
+export async function executeMemoryNoteRpc(
+  params: Parameters<typeof writeThreeDomainMemoryNote>[0],
+  context: Pick<RpcContext, 'caller' | 'orchestrationCaller' | 'runtime'>,
+  options?: { memoryRoot?: string }
+) {
+  const authenticatedSession = sessionCallerOf(context.orchestrationCaller)
+  const authenticatedSessionId =
+    authenticatedSession?.orcaSessionId ?? authenticatedSession?.sessionId ?? null
+  const agentCaller = isAgentRpcCaller(context.caller)
+  const requestedCallerSessionId = params.callerSessionId?.trim() || null
+  if (
+    agentCaller &&
+    requestedCallerSessionId !== null &&
+    requestedCallerSessionId !== authenticatedSession?.orcaSessionId &&
+    requestedCallerSessionId !== authenticatedSession?.sessionId
+  ) {
+    throw new InvalidArgumentError('Agent callers cannot supply an unverified callerSessionId.')
+  }
+  const callerSessionId = agentCaller
+    ? authenticatedSessionId
+    : (authenticatedSessionId ?? requestedCallerSessionId)
+  try {
+    return await writeThreeDomainMemoryNote(params, {
+      db: context.runtime.getOrchestrationDb(),
+      callerSessionId,
+      ignoreParamCallerSessionId: agentCaller,
+      memoryRoot: options?.memoryRoot
+    })
+  } catch (error) {
+    wrapMemoryDomainError(error)
+  }
+}
+
 export const MEMORY_DOMAIN_RPC_METHODS = [
   defineMethod({
     name: 'memory.show',
@@ -201,20 +234,7 @@ export const MEMORY_DOMAIN_RPC_METHODS = [
     permission: 'workspace',
     share: 'not-shared',
     params: MemoryNoteParams,
-    handler: async (params, context) => {
-      const callerSessionId =
-        sessionCallerOf(context.orchestrationCaller)?.orcaSessionId ??
-        params.callerSessionId ??
-        null
-      try {
-        return await writeThreeDomainMemoryNote(params, {
-          db: context.runtime.getOrchestrationDb(),
-          callerSessionId
-        })
-      } catch (error) {
-        wrapMemoryDomainError(error)
-      }
-    }
+    handler: async (params, context) => executeMemoryNoteRpc(params, context)
   }),
   defineMethod({
     name: 'memory.status',

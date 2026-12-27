@@ -8,6 +8,10 @@ import { isPlainRecord } from '../../../../../shared/validation/plain-record'
 
 export type { DispatchBriefContext, DispatchBriefRowFields }
 
+function isCliExecutionMode(value: unknown): value is CliExecutionMode {
+  return typeof value === 'string' && CLI_EXECUTION_MODES.some((mode) => mode === value)
+}
+
 function parseBaseDrift(value: unknown): DispatchBriefContext['baseDrift'] {
   if (!isPlainRecord(value)) {
     return undefined
@@ -55,10 +59,7 @@ export function parseDispatchBriefContext(
       ...(typeof parsed.scopeMemoryBlock === 'string'
         ? { scopeMemoryBlock: parsed.scopeMemoryBlock }
         : {}),
-      ...(typeof parsed.cliMode === 'string' &&
-      (CLI_EXECUTION_MODES as readonly string[]).includes(parsed.cliMode)
-        ? { cliMode: parsed.cliMode as CliExecutionMode }
-        : {})
+      ...(isCliExecutionMode(parsed.cliMode) ? { cliMode: parsed.cliMode } : {})
     }
   } catch {
     return null

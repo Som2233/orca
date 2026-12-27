@@ -3,21 +3,13 @@ import { isAbsolute, join, relative, resolve } from 'node:path'
 import { normalizeRuntimePathForComparison } from '../../shared/file-access/cross-platform-path'
 import { isValidMemoryScopeKey } from '../../shared/memory/three-domain-memory-types'
 import { profileStateRoot, type ProfileStatePaths } from '../bots/profile-state-root'
+import { parseScopeMetadataRecord, type ScopeMetadataRecord } from './three-domain-memory-metadata'
+
+export { parseScopeMetadataRecord, type ScopeMetadataRecord } from './three-domain-memory-metadata'
 
 export type ResolveMemoryRootOptions = {
   memoryRootOverride?: string
   profilePaths?: ProfileStatePaths
-}
-
-export type ScopeMetadataRecord = {
-  scopeKey?: string
-  repoKey?: string
-  orcaRepoId?: string
-  projectId?: string
-  accountId?: string
-  name?: string
-  remotes?: string[]
-  paths?: Record<string, string>
 }
 
 export type ScopeFileReadResult = {
@@ -209,10 +201,10 @@ export async function readScopeMetadataWithFallback(
       continue
     }
     try {
-      const parsed: unknown = JSON.parse(raw)
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      const metadata = parseScopeMetadataRecord(JSON.parse(raw))
+      if (metadata) {
         return {
-          metadata: parsed as ScopeMetadataRecord,
+          metadata,
           resolvedPath: candidate.filePath,
           legacyFallback: candidate.legacy
         }

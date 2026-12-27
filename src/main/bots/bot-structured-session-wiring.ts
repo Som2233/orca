@@ -160,6 +160,7 @@ export function botStructuredSessionWiring(
         bot,
         store: deps.store(),
         memoryRoot: deps.memoryRoot,
+        cliRegistryUserDataPath: deps.cliRegistryUserDataPath,
         capabilityBundles: deps.capabilityBundles,
         onBundleAssembled: (bundle) =>
           turnContext.scopeMemoryLaunched?.(record.sessionId, bundle, deps.memoryRoot)

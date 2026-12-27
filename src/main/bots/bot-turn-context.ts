@@ -190,11 +190,15 @@ export function createBotTurnContext(
       },
       given: withNoteGiven(unanswered, () => {
         // Even when stale: the receipt is written either way, and must be taken back with the send.
-        carry(sessionId, id, carriedBotTurn(home, skillsNow, rules, unanswered))
+        carry(
+          sessionId,
+          id,
+          carriedBotTurn(home, skillsNow, rules, unanswered, scopeDelta?.changed)
+        )
         if (!isCurrent()) {
           return
         }
-        scopeMemory.commitDelta(sessionId, scopeDelta)
+        scopeMemory.commitDelta(sessionId, scopeDelta, id)
         update(sessionId, {
           ...home.given(),
           ...(rules ? { firstRunRulesGiven: true } : {}),
@@ -259,6 +263,7 @@ export function createBotTurnContext(
     providerDisconnected: (sessionId) => update(sessionId, { lists: unknownBotLists() }),
     compacted: (sessionId, held) => {
       compactions.set(sessionId, (compactions.get(sessionId) ?? 0) + 1)
+      scopeMemory.reanchorAfterCompaction(sessionId)
       const entry = given.get(sessionId)
       if (entry) {
         update(sessionId, clearedBotTurnFiles(entry))
@@ -268,10 +273,11 @@ export function createBotTurnContext(
     },
     compactionGeneration,
     unrun: (sessionId, id) => {
+      const rolledBackScope = scopeMemory.rollbackDelta(sessionId, id)
       const entry = given.get(sessionId)
       const withdrawn = entry && unrunBotTurn(entry, id)
       if (!withdrawn) {
-        return undefined
+        return rolledBackScope ? { keys: {} } : undefined
       }
       entry.carried.find((turn) => turn.id === id)?.unsayNote?.()
       update(sessionId, withdrawn.fields)

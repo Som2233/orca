@@ -8,6 +8,7 @@ import {
   resolveTurnSenderPrincipal,
   type PreparedCrossBotDispatchSurface
 } from '../../../../../bots/cross-bot-dispatch-surface-lifecycle'
+import { containsExternalQuotedFence } from '../../../../../bots/external-taint-lease-stamp'
 import type { Bot } from '../../../../../../shared/bot-types'
 import {
   BOT_REQUEST_TYPE_REFUSAL,
@@ -72,7 +73,10 @@ export async function prepareBotRequestDispatchSurface(input: {
   db: OrchestrationDb
   askId: string
   dispatchId: string | undefined
-  acting: ActingSender
+  acting: {
+    bot: Pick<Bot, 'id'> | null
+    turn: Pick<ActingSender['turn'], 'askedBy' | 'originPlace' | 'wokenAt' | 'origin'>
+  }
   targetBotId: string
   body: string | undefined
 }): Promise<PreparedCrossBotDispatchSurface | null> {
@@ -87,7 +91,10 @@ export async function prepareBotRequestDispatchSurface(input: {
     senderPrincipal: resolveTurnSenderPrincipal(input.acting.turn.askedBy, input.acting.bot?.id),
     anchorKey: input.acting.turn.originPlace?.url ?? input.acting.turn.wokenAt?.placeId ?? null,
     body: input.body ?? '',
-    taintedExternal: input.acting.turn.wokenAt !== null || input.acting.turn.origin !== undefined
+    taintedExternal:
+      input.acting.turn.wokenAt !== null ||
+      input.acting.turn.origin !== undefined ||
+      containsExternalQuotedFence(input.body)
   })
 }
 
