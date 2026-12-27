@@ -23,6 +23,10 @@ import {
   replayMutationNudge
 } from './mutation-replay-nudge'
 import { botAnswerPayload, groupAnswerTurn } from './bot-request-outcome'
+import {
+  commitCrossBotDispatchStagingOnReply,
+  resolveCrossBotDispatchLeaseOnReply
+} from '../../../../../bots/cross-bot-dispatch-surface-lifecycle'
 import { runtimeBotGroups } from '../../../../../bots/bot-group-runtime'
 import { resolveCheckedReplyRecipient } from './reply-follow-up'
 import { replyAccess } from './reply-access'
@@ -34,11 +38,7 @@ import {
   completionReportDispatchId,
   reportFollowUpAction
 } from '../../../../orchestration/workers/reports/report-follow-up-action'
-import {
-  formatFinishedReportReplyRefusal,
-  formatFinishedSenderReplyRefusal
-} from '../../../../../../shared/orchestration/mailbox/orchestration-report-follow-up'
-import { readMessageSenderDispatch } from '../../../../orchestration/db/messages/message-sender-dispatch'
+import { formatFinishedReportReplyRefusal } from '../../../../../../shared/orchestration/mailbox/orchestration-report-follow-up'
 import { sessionCallerOf } from '../../../../orchestration/addressing/orchestration-caller-identity'
 import { runLifecycleWriteTransaction } from '../../../../orchestration/db/lifecycle-write-transaction-runner'
 import { replySubject } from '../../../../../../shared/orchestration/mailbox/reply-subject'
@@ -46,6 +46,7 @@ import {
   isLegacyAttachmentRefusal,
   legacyAttachmentError,
   legacyAttachmentRefusal,
+  refuseFinishedSenderOnUnreachable,
   refuseLegacyAttachedRecipient
 } from './legacy-attachment-recipient-refusal'
 import { supersededReplyWarning } from './superseded-reply-warning'
@@ -221,6 +222,7 @@ export const ORCHESTRATION_REPLY_METHOD = defineOrchestrationMethod({
       orchestrationCaller,
       artifacts: params.artifacts
     })
+    await commitCrossBotDispatchStagingOnReply(db, original.id)
     // The answer's record and its mail commit together, so a crash between them can't keep one alone.
     const reply = runLifecycleWriteTransaction(db.db, 'reply_with_answer', () => {
       refuseLegacyAttachedRecipient(runtime, db, recipient.to, 'No reply was sent.')
@@ -240,6 +242,7 @@ export const ORCHESTRATION_REPLY_METHOD = defineOrchestrationMethod({
       db.markAsRead([original.id], { kind: 'reply' })
       return stored
     })
+    resolveCrossBotDispatchLeaseOnReply(db, original.id)
     // Written only now, so a reply refused above (the room's second answer) never shows in it.
     if (answerTurn) {
       runtimeBotGroups(runtime).saveAnswer(answerTurn, params.body)
@@ -259,31 +262,6 @@ export const ORCHESTRATION_REPLY_METHOD = defineOrchestrationMethod({
     return withDeliveryHoldWarning(recorded, runtime, db, reply.to_handle, takenByWaiter)
   }
 })
-
-// Mail an ended worker sent before closing (question, escalation) names a gone terminal: say the worker ended.
-function refuseFinishedSenderOnUnreachable<T>(
-  db: OrchestrationDb,
-  original: MessageRow,
-  resolve: () => T
-): T {
-  try {
-    return resolve()
-  } catch (error) {
-    if (!(error instanceof OrchestrationError) || error.code !== 'terminal_not_found') {
-      throw error
-    }
-    const senderDispatchId = readMessageSenderDispatch(db, original.id)?.dispatchId
-    const followUp = senderDispatchId ? reportFollowUpAction(db, senderDispatchId) : undefined
-    if (!senderDispatchId || !followUp) {
-      throw error
-    }
-    throw new OrchestrationError(
-      'dispatch_inactive',
-      formatFinishedSenderReplyRefusal(senderDispatchId, followUp),
-      { effectsApplied: false, followUp }
-    )
-  }
-}
 
 // The answer turn awaited: a bare sender may have taken another Orca's Task meanwhile, wherever it routed.
 function refuseNewlyLegacyAttachedSender(

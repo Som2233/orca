@@ -17,7 +17,7 @@ export const BOT_ITEM_COMMAND_SPECS: CommandSpec[] = [
     hidden: true,
     summary: 'Track a deliverable or a decision for your owner as an item',
     usage:
-      'orca bot item add --title <text> [--description <markdown>] [--done-means <text>] [--status planned|in-progress] [--link <ref>]... [--for bot:<name>] [--chat <id>] [--json]',
+      'orca bot item add --title <text> [--description <markdown>] [--done-means <text>] [--status planned|in-progress] [--link <ref>]... [--for bot:<name>] [--chat <id>] [--program <id>] [--scope <key>] [--json]',
     allowedFlags: [
       ...WRITE_FLAGS,
       'title',
@@ -28,7 +28,9 @@ export const BOT_ITEM_COMMAND_SPECS: CommandSpec[] = [
       'status',
       'link',
       'for',
-      'chat'
+      'chat',
+      'program',
+      'scope'
     ],
     repeatableFlags: ['link'],
     notes: [
@@ -153,7 +155,7 @@ export const BOT_ITEM_COMMAND_SPECS: CommandSpec[] = [
     hidden: true,
     summary: "List a bot's items, newest change first",
     usage:
-      'orca bot item list [--bot <name>] [--status <s>[,<s>]] [--all] [--chat <id>|--here] [--link <ref>] [--limit <n>] [--cursor <c>] [--json]',
+      'orca bot item list [--bot <name>] [--status <s>[,<s>]] [--all] [--chat <id>|--here] [--link <ref>] [--program <id>] [--scope <key>] [--limit <n>] [--cursor <c>] [--json]',
     allowedFlags: [
       ...GLOBAL_FLAGS,
       'bot',
@@ -162,6 +164,8 @@ export const BOT_ITEM_COMMAND_SPECS: CommandSpec[] = [
       'chat',
       'here',
       'link',
+      'program',
+      'scope',
       'everyone',
       'limit',
       'cursor'

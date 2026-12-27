@@ -1,4 +1,8 @@
-import type { CliExecutionMode } from '#shared/bot-capabilities/bot-capabilities-types'
+import type {
+  BotCapabilityBundle,
+  CliExecutionMode
+} from '#shared/bot-capabilities/bot-capabilities-types'
+import { isBotPrimary, normalizePrimaryBotId } from '#shared/bots/bot-primary'
 import { orcaHarnessMcpNoShellGuidance } from '#shared/cli/windows-sandbox-cli-escalation'
 
 export type BotPreambleHarnessOptions = {
@@ -6,6 +10,23 @@ export type BotPreambleHarnessOptions = {
   isPrimary?: boolean
   /** Active BotCapabilityBundle CLI execution mode; 'none' replaces Windows shell escalation with MCP guidance. */
   cliMode?: CliExecutionMode
+}
+
+export function resolveBotPreambleHarnessOptions(input: {
+  botId: string
+  primaryBotId?: string | null
+  activeBundle?: BotCapabilityBundle | null
+}): BotPreambleHarnessOptions | undefined {
+  const hasPrimary = normalizePrimaryBotId(input.primaryBotId) !== null
+  const isPrimary = hasPrimary ? isBotPrimary(input.primaryBotId, { id: input.botId }) : undefined
+  const cliMode = input.activeBundle?.toolkit.cliMode
+  if (isPrimary === undefined && cliMode === undefined) {
+    return undefined
+  }
+  return {
+    ...(isPrimary !== undefined ? { isPrimary } : {}),
+    ...(cliMode !== undefined ? { cliMode } : {})
+  }
 }
 
 const PRIMARY_OUTBOX_GUIDANCE =

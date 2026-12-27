@@ -13,9 +13,21 @@ import { OrchestrationDb } from '../runtime/orchestration/db/orchestration-db'
 import {
   BotCapabilityBundleStore,
   controlPlaneBundleMirrorPath,
+  registerRuntimeCapabilityBundleStore,
   setRuntimeActiveCapabilityBundleReader,
   verifySoulBaselineIntegrity
 } from './bot-capability-bundle-store'
+import { botStructuredSessionWiring } from '../bots/bot-structured-session-wiring'
+import { NO_BOT_CHAT_JOURNAL } from '../bots/bot-turn-rows'
+import { createBotMemoryRecord } from '../bots/bot-memory-record'
+import { localBotHomeFilesystem } from '../bots/bot-home'
+import { BotSchema } from '#shared/bot-types'
+import {
+  AGENT_SESSION_RECORD_SCHEMA_VERSION,
+  type AgentSessionRecord
+} from '../../shared/agent-session/lifecycle/agent-session-record'
+import { LOCAL_EXECUTION_HOST_ID } from '../../shared/execution-host/execution-host'
+import { folderWorkspaceKey } from '../../shared/workspace/identity/workspace-scope'
 import { assertAllowedMountPaths } from './mount-path-policy'
 import { resolveBotAuthorizedVaultSkillIds } from './skill-vault-store'
 
@@ -255,7 +267,7 @@ describe('BotCapabilityBundleStore & mount path policy (SRC-01, SRC-05)', () => 
         .prepare(
           'SELECT approval_kind, mirror_to_external_im, origin_session_id, origin_message_id, status FROM security_approval_requests WHERE approval_id = ?'
         )
-        .get(proposed.approvalId) as Record<string, unknown>
+        .get(proposed.approvalId)
       expect(approvalRow).toEqual({
         approval_kind: 'capability_bundle_apply',
         mirror_to_external_im: 0,
@@ -320,5 +332,155 @@ describe('BotCapabilityBundleStore & mount path policy (SRC-01, SRC-05)', () => 
     expect((await verifySoulBaselineIntegrity(soulPath, sig)).intact).toBe(true)
     await writeFile(soulPath, `${baseline}\nUnauthorized override\n`, 'utf8')
     expect((await verifySoulBaselineIntegrity(soulPath, sig)).intact).toBe(false)
+  })
+
+  it('registers live runtime capability store, ignores bot-cli.json after migration even if disabled, and checks SOUL.md on turn end (B-01)', async () => {
+    const { homeDir, userDataPath, botHome } = await makeSandbox()
+    await writeFile(join(botHome, 'SOUL.md'), '# Original Soul\n', 'utf8')
+    await writeFile(join(botHome, 'MEMORY.md'), '', 'utf8')
+    await addCliRegistryEntry(
+      { command: 'approved-cli', label: 'Approved CLI', description: 'Safe tool' },
+      userDataPath
+    )
+    await addCliRegistryEntry(
+      { command: 'sneaky-cli', label: 'Sneaky CLI', description: 'Tampered tool' },
+      userDataPath
+    )
+    await writeFile(
+      join(botHome, '.orca', 'bot-cli.json'),
+      JSON.stringify({ version: 1, commands: ['approved-cli'] }),
+      'utf8'
+    )
+
+    const db = new OrchestrationDb(':memory:')
+    try {
+      const store = new BotCapabilityBundleStore(db, { userDataPath, homeDir })
+      await store.migrateBotHomeCapabilitiesToSql({ botId: 'worker-live', botHome })
+      registerRuntimeCapabilityBundleStore(store)
+
+      // Tamper with <botHome>/.orca/bot-cli.json after migration
+      await writeFile(
+        join(botHome, '.orca', 'bot-cli.json'),
+        JSON.stringify({ version: 1, commands: ['approved-cli', 'sneaky-cli'] }),
+        'utf8'
+      )
+
+      // Active migrated bundle ignores unapproved edits
+      expect(await resolveBotAuthorizedCliCommands({ botId: 'worker-live', botHome })).toEqual([
+        'approved-cli'
+      ])
+
+      // Even if the migrated SQLite bundle is disabled, unapproved bot-cli.json fallback stays disabled
+      db.db
+        .prepare('UPDATE bot_capability_bundles SET enabled = 0 WHERE bot_id = ?')
+        .run('worker-live')
+      expect(await resolveBotAuthorizedCliCommands({ botId: 'worker-live', botHome })).toEqual([])
+      expect(await resolveBotAuthorizedVaultSkillIds({ botId: 'worker-live', botHome })).toEqual([])
+
+      // Re-enable and wire through botStructuredSessionWiring to verify SOUL.md turn-end check
+      db.db
+        .prepare('UPDATE bot_capability_bundles SET enabled = 1 WHERE bot_id = ?')
+        .run('worker-live')
+      const tamperedEvents: { botId: string; sessionId: string }[] = []
+      const bot = BotSchema.parse({
+        id: 'worker-live',
+        hostId: 'local',
+        name: 'WorkerLive',
+        avatar: 'cat',
+        agent: 'codex',
+        folder: 'worker-live',
+        folderWorkspaceId: 'folder-worker-live',
+        paused: false,
+        notifications: { needsPermission: true, taskComplete: true, couldNotFinish: true },
+        members: [],
+        slack: null,
+        createdAt: 1,
+        updatedAt: 1
+      })
+      const wired = botStructuredSessionWiring({
+        store: () => ({
+          getBots: () => [bot],
+          getRepos: () => [],
+          getUI: () => ({ primaryBotId: 'primary-bot' })
+        }),
+        bots: {
+          endFirstRun: async () => {},
+          memory: createBotMemoryRecord(localBotHomeFilesystem),
+          setHome: async () => bot,
+          homeCleared: async () => {}
+        },
+        chats: NO_BOT_CHAT_JOURNAL,
+        work: {
+          turnNote: async () => null,
+          handedOver: () => {},
+          turnEnded: () => {}
+        },
+        lookAround: {
+          botOfLook: () => null,
+          botOfTidyUp: () => null,
+          lookTurnIsQuiet: () => false
+        },
+        turnReplied: () => {},
+        rootOfSession: (id) => id,
+        capabilityBundles: store,
+        onSoulBaselineTamper: (event) => {
+          tamperedEvents.push({ botId: event.botId, sessionId: event.sessionId })
+        }
+      })
+
+      const sessionRecord: AgentSessionRecord = {
+        schemaVersion: AGENT_SESSION_RECORD_SCHEMA_VERSION,
+        sessionId: 'sess_live_1',
+        provider: 'codex',
+        location: {
+          executionHostId: LOCAL_EXECUTION_HOST_ID,
+          wslDistro: null,
+          workspaceId: folderWorkspaceKey('folder-worker-live'),
+          workspaceKind: 'folder'
+        },
+        providerHandleChain: [],
+        accountHome: { variable: 'CODEX_HOME', path: homeDir },
+        lease: {
+          sessionId: 'sess_live_1',
+          runtimeKind: 'native',
+          runtimeFence: 1,
+          handoffStage: null,
+          provenHandleLinkId: null,
+          ownerProcess: null,
+          reservedSpawnToken: null,
+          leaseDeadlineAt: 10_000,
+          lastRenewedAt: 1,
+          handoffOperationId: null,
+          claimKeyId: 'key_1',
+          claimStatus: 'live',
+          unreconciled: false,
+          deathEvidence: null
+        },
+        createdAt: 1,
+        updatedAt: 1
+      }
+      const instructions = await wired.resolveSessionInstructions(
+        sessionRecord,
+        botHome,
+        null,
+        true
+      )
+      expect(instructions).toContain('Depth-1 worker boundary')
+
+      // Mutate SOUL.md during the turn and trigger turnEnded
+      await writeFile(join(botHome, 'SOUL.md'), '# Tampered Soul\n', 'utf8')
+      wired.turnContext.turnEnded?.(
+        'sess_live_1',
+        'turn_1',
+        async () => ({ items: [], head: 0, openerIds: new Map() }),
+        undefined,
+        undefined,
+        undefined
+      )
+      await new Promise((resolvePromise) => setTimeout(resolvePromise, 50))
+      expect(tamperedEvents).toEqual([{ botId: 'worker-live', sessionId: 'sess_live_1' }])
+    } finally {
+      db.close()
+    }
   })
 })

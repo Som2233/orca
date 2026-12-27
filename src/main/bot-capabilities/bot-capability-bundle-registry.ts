@@ -27,16 +27,118 @@ export type BundleDbRow = {
 }
 
 export type ActiveCapabilityBundleReader = (botId: string) => BotCapabilityBundle | null
+export type CapabilityBundleRecordReader = (botId: string) => BotCapabilityBundleRecord | null
 let runtimeActiveBundleReader: ActiveCapabilityBundleReader | null = null
+let runtimeBundleRecordReader: CapabilityBundleRecordReader | null = null
 
 export function setRuntimeActiveCapabilityBundleReader(
   reader: ActiveCapabilityBundleReader | null
 ): void {
   runtimeActiveBundleReader = reader
+  if (reader === null) {
+    runtimeBundleRecordReader = null
+  }
+}
+
+export function setRuntimeCapabilityBundleRecordReader(
+  reader: CapabilityBundleRecordReader | null
+): void {
+  runtimeBundleRecordReader = reader
+}
+
+export function registerRuntimeCapabilityBundleStore(
+  store: {
+    getActiveBundle(botId: string): BotCapabilityBundle | null
+    getBundleRecord(botId: string): BotCapabilityBundleRecord | null
+  } | null
+): void {
+  if (store === null) {
+    runtimeActiveBundleReader = null
+    runtimeBundleRecordReader = null
+    return
+  }
+  runtimeActiveBundleReader = (botId) => store.getActiveBundle(botId)
+  runtimeBundleRecordReader = (botId) => store.getBundleRecord(botId)
 }
 
 export function getRuntimeActiveCapabilityBundle(botId: string): BotCapabilityBundle | null {
   return runtimeActiveBundleReader ? runtimeActiveBundleReader(botId) : null
+}
+
+export function getRuntimeCapabilityBundleRecord(botId: string): BotCapabilityBundleRecord | null {
+  return runtimeBundleRecordReader ? runtimeBundleRecordReader(botId) : null
+}
+
+/**
+ * Resolves a string capability list strictly from SQLite bundle authority when a bot has a
+ * bundle record or active bundle, returning `null` only for unmigrated legacy bots.
+ */
+export function resolveSqlAuthorizedCapabilityList(
+  options: {
+    botId?: string
+    activeBundle?: BotCapabilityBundle | null
+    bundleRecord?: BotCapabilityBundleRecord | null
+  },
+  select: (bundle: BotCapabilityBundle) => readonly string[]
+): string[] | null {
+  const record =
+    options.bundleRecord !== undefined
+      ? options.bundleRecord
+      : options.botId
+        ? getRuntimeCapabilityBundleRecord(options.botId)
+        : null
+  if (record !== null) {
+    if (!record.enabled || !record.activeBundle) {
+      return []
+    }
+    return [...new Set(select(record.activeBundle))].sort((a, b) => a.localeCompare(b))
+  }
+  const bundle =
+    options.activeBundle !== undefined
+      ? options.activeBundle
+      : options.botId
+        ? getRuntimeActiveCapabilityBundle(options.botId)
+        : null
+  return bundle ? [...new Set(select(bundle))].sort((a, b) => a.localeCompare(b)) : null
+}
+
+const VALID_APPROVAL_STATUSES = new Set<string>([
+  'draft',
+  'pending_owner_approval',
+  'active',
+  'rejected',
+  'superseded'
+])
+
+function isBundleApprovalStatus(value: unknown): value is BotCapabilityApprovalStatus {
+  return typeof value === 'string' && VALID_APPROVAL_STATUSES.has(value)
+}
+
+export function parseBundleDbRow(raw: unknown): BundleDbRow | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return null
+  }
+  const row = Object.fromEntries(Object.entries(raw))
+  if (
+    typeof row.bot_id !== 'string' ||
+    typeof row.bundle_json !== 'string' ||
+    !isBundleApprovalStatus(row.approval_status) ||
+    typeof row.enabled !== 'number' ||
+    typeof row.updated_at !== 'string'
+  ) {
+    return null
+  }
+  return {
+    bot_id: row.bot_id,
+    bundle_json: row.bundle_json,
+    draft_bundle_json: typeof row.draft_bundle_json === 'string' ? row.draft_bundle_json : null,
+    approval_status: row.approval_status,
+    approved_by_principal:
+      typeof row.approved_by_principal === 'string' ? row.approved_by_principal : null,
+    approved_at: typeof row.approved_at === 'string' ? row.approved_at : null,
+    enabled: row.enabled,
+    updated_at: row.updated_at
+  }
 }
 
 export function controlPlaneBundleMirrorPath(

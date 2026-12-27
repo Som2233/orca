@@ -166,7 +166,7 @@ const SESSION_GROUPS = [
         .WORKSPACE_CLEANUP_RUNNER_METHODS
   ),
   group(
-    ['repo.', 'project.', 'projectGroup.', 'projectHostSetup.', 'folderWorkspace.'],
+    ['repo.', 'project.', 'projectGroup.', 'projectHostSetup.', 'folderWorkspace.', 'program.'],
     async () => (await import('./projects/repo')).REPO_METHODS
   ),
   group(

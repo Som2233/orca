@@ -15,7 +15,7 @@ function canonicalizeValue(value: unknown): unknown {
     return value.map(canonicalizeValue)
   }
   if (value !== null && typeof value === 'object') {
-    const entries = Object.entries(value as Record<string, unknown>)
+    const entries = Object.entries(value)
       .filter(([, entryValue]) => entryValue !== undefined)
       .sort(([left], [right]) => left.localeCompare(right))
     return Object.fromEntries(

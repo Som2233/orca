@@ -237,10 +237,19 @@ export function assertCrossBotDepthOne(input: {
   if (normalizePrimaryBotId(input.primaryBotId) === null) {
     return
   }
-  if (input.inGroup || !input.senderBot || input.senderBot.id === input.targetBotId) {
+  if (input.inGroup || !input.senderBot) {
     return
   }
-  if (input.fromWorker || !isBotPrimary(input.primaryBotId, input.senderBot)) {
+  if (input.fromWorker) {
+    throw new OrchestrationError(
+      'depth_cap_exceeded',
+      'Only the designated primary bot may delegate to another bot (Orca Depth-1).'
+    )
+  }
+  if (input.senderBot.id === input.targetBotId) {
+    return
+  }
+  if (!isBotPrimary(input.primaryBotId, input.senderBot)) {
     throw new OrchestrationError(
       'depth_cap_exceeded',
       'Only the designated primary bot may delegate to another bot (Orca Depth-1).'

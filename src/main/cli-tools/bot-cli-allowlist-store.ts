@@ -2,12 +2,16 @@ import { mkdir, readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import type {
   BotCapabilityBundle,
+  BotCapabilityBundleRecord,
   BotCliAllowlistFile,
   CliRegistryEntry
 } from '#shared/bot-capabilities/bot-capabilities-types'
 import { isValidCliCommandName } from '#shared/bot-capabilities/bot-capabilities-sanitizers'
 import { isDefinitiveAbsence } from '#shared/errors/definitive-filesystem-absence'
-import { getRuntimeActiveCapabilityBundle } from '../bot-capabilities/bot-capability-bundle-store'
+import {
+  getRuntimeActiveCapabilityBundle,
+  getRuntimeCapabilityBundleRecord
+} from '../bot-capabilities/bot-capability-bundle-store'
 import { durableWriteTempPath, writeFileDurable } from '../filesystem/durable-file-write'
 import { getProfileUserDataPath } from '../orca-profiles/profile-storage-paths'
 import { readCliRegistry } from './cli-registry-store'
@@ -99,13 +103,29 @@ export async function removeBotCliAuthorization(
 
 /**
  * Resolves authorized CLI commands with SQLite capability bundle authority taking strict
- * precedence over legacy `<botHome>/.orca/bot-cli.json` files.
+ * precedence. Once a bot has a SQLite capability bundle record (migrated), legacy
+ * `<botHome>/.orca/bot-cli.json` fallback is disabled completely.
  */
 export async function resolveBotAuthorizedCliCommands(options: {
   botId?: string
   botHome: string
   activeBundle?: BotCapabilityBundle | null
+  bundleRecord?: BotCapabilityBundleRecord | null
 }): Promise<string[]> {
+  const record =
+    options.bundleRecord !== undefined
+      ? options.bundleRecord
+      : options.botId
+        ? getRuntimeCapabilityBundleRecord(options.botId)
+        : null
+  if (record !== null) {
+    if (!record.enabled || !record.activeBundle) {
+      return []
+    }
+    return [...new Set(record.activeBundle.toolkit.authorizedCliCommands)].sort((a, b) =>
+      a.localeCompare(b)
+    )
+  }
   const bundle =
     options.activeBundle !== undefined
       ? options.activeBundle
@@ -123,12 +143,17 @@ export async function resolveBotAuthorizedCliCommands(options: {
 export async function buildBotAuthorizedCliInstructions(
   botHome: string,
   userDataPath: string = getProfileUserDataPath(),
-  options?: { botId?: string; activeBundle?: BotCapabilityBundle | null }
+  options?: {
+    botId?: string
+    activeBundle?: BotCapabilityBundle | null
+    bundleRecord?: BotCapabilityBundleRecord | null
+  }
 ): Promise<string | null> {
   const commands = await resolveBotAuthorizedCliCommands({
     botHome,
     botId: options?.botId,
-    activeBundle: options?.activeBundle
+    activeBundle: options?.activeBundle,
+    bundleRecord: options?.bundleRecord
   })
   if (commands.length === 0) {
     return null
@@ -161,7 +186,11 @@ export async function appendBotAuthorizedCliInstructions(
   base: string | null,
   botHome: string | null | undefined,
   userDataPath: string = getProfileUserDataPath(),
-  options?: { botId?: string; activeBundle?: BotCapabilityBundle | null }
+  options?: {
+    botId?: string
+    activeBundle?: BotCapabilityBundle | null
+    bundleRecord?: BotCapabilityBundleRecord | null
+  }
 ): Promise<string | null> {
   if (!base || !botHome) {
     return base

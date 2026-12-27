@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
+import { errorMessage } from '#shared/errors/error-message'
 import { StandingProgramManifestSchema } from '#shared/programs/standing-program-types'
 import { getRequiredStringFlag } from '../arguments/flags'
 import { callerChat } from '../automations/automation-caller-chat'
@@ -16,7 +17,7 @@ export const PROGRAM_HANDLERS: Record<string, CommandHandler> = {
     } catch (error) {
       throw new RuntimeClientError(
         'invalid_argument',
-        `Failed to read JSON manifest file ${manifestPath}: ${error instanceof Error ? error.message : String(error)}`
+        `Failed to read JSON manifest file ${manifestPath}: ${errorMessage(error)}`
       )
     }
     const validated = StandingProgramManifestSchema.safeParse(parsedJson)

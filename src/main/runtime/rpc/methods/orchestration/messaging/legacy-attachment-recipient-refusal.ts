@@ -1,7 +1,11 @@
 import type { OrchestrationDb } from '../../../../orchestration/db/orchestration-db'
+import type { MessageRow } from '../../../../orchestration/db/orchestration-records'
 import type { OrcaRuntimeService } from '../../../../orca-runtime'
 import { OrchestrationError } from '../../../../orchestration/orchestration-error'
 import { isPotentiallyLiveRemoteAttachment } from '../../../../orchestration/db/federation/remote-attachment-liveness'
+import { readMessageSenderDispatch } from '../../../../orchestration/db/messages/message-sender-dispatch'
+import { reportFollowUpAction } from '../../../../orchestration/workers/reports/report-follow-up-action'
+import { formatFinishedSenderReplyRefusal } from '../../../../../../shared/orchestration/mailbox/orchestration-report-follow-up'
 import type { BareRecipientResolution } from './recipient-routing'
 import type { SessionRecipientRefusal } from './session-recipient'
 import { withDispatchPrefixHint } from './dispatch-prefix-hint'
@@ -115,5 +119,30 @@ export function refuseLegacyAttachedRecipient(
   )
   if (refusal) {
     throw legacyAttachmentError(refusal, nothingDone)
+  }
+}
+
+/** Mail an ended worker sent before closing (question, escalation) names a gone terminal: say the worker ended. */
+export function refuseFinishedSenderOnUnreachable<T>(
+  db: OrchestrationDb,
+  original: MessageRow,
+  resolve: () => T
+): T {
+  try {
+    return resolve()
+  } catch (error) {
+    if (!(error instanceof OrchestrationError) || error.code !== 'terminal_not_found') {
+      throw error
+    }
+    const senderDispatchId = readMessageSenderDispatch(db, original.id)?.dispatchId
+    const followUp = senderDispatchId ? reportFollowUpAction(db, senderDispatchId) : undefined
+    if (!senderDispatchId || !followUp) {
+      throw error
+    }
+    throw new OrchestrationError(
+      'dispatch_inactive',
+      formatFinishedSenderReplyRefusal(senderDispatchId, followUp),
+      { effectsApplied: false, followUp }
+    )
   }
 }

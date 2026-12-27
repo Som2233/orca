@@ -79,6 +79,8 @@ const LIST = defineMethod({
       ...botItemListScope(itemsAccess(context), params.everyone === true),
       ...(chatId !== undefined ? { chatIds: [chatId] } : {}),
       ...(link ? { link } : {}),
+      ...(params.programId !== undefined ? { programId: params.programId } : {}),
+      ...(params.scopeKey !== undefined ? { scopeKey: params.scopeKey } : {}),
       limit: limit + 1,
       ...(cursor ? { cursor } : {})
     })

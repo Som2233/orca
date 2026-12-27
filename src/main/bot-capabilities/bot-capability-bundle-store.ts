@@ -22,17 +22,21 @@ import {
 import {
   buildMigratedCapabilityBundle,
   exportReadOnlyBundleMirror,
+  parseBundleDbRow,
   parseBundleJson,
-  toBundleRecord,
-  type BundleDbRow
+  toBundleRecord
 } from './bot-capability-bundle-registry'
 
 export {
   controlPlaneBundleMirrorPath,
   getRuntimeActiveCapabilityBundle,
+  getRuntimeCapabilityBundleRecord,
+  registerRuntimeCapabilityBundleStore,
   setRuntimeActiveCapabilityBundleReader,
+  setRuntimeCapabilityBundleRecordReader,
   verifySoulBaselineIntegrity,
-  type ActiveCapabilityBundleReader
+  type ActiveCapabilityBundleReader,
+  type CapabilityBundleRecordReader
 } from './bot-capability-bundle-registry'
 
 const DEFAULT_APPROVAL_TTL_MS = 24 * 60 * 60 * 1000
@@ -63,9 +67,10 @@ export class BotCapabilityBundleStore {
   }
 
   getBundleRecord(botId: string): BotCapabilityBundleRecord | null {
-    const row = this.orchestrationDb.db
+    const raw = this.orchestrationDb.db
       .prepare(`SELECT ${BUNDLE_SELECT_COLUMNS} FROM bot_capability_bundles WHERE bot_id = ?`)
-      .get(botId) as BundleDbRow | undefined
+      .get(botId)
+    const row = parseBundleDbRow(raw)
     return row ? toBundleRecord(row) : null
   }
 
@@ -75,15 +80,16 @@ export class BotCapabilityBundleStore {
   }
 
   listActiveBundles(): BotCapabilityBundle[] {
-    const rows = this.orchestrationDb.db
+    const rawRows = this.orchestrationDb.db
       .prepare(
         `SELECT ${BUNDLE_SELECT_COLUMNS} FROM bot_capability_bundles
          WHERE enabled = 1 AND (approval_status = 'active' OR approved_at IS NOT NULL)
          ORDER BY bot_id ASC`
       )
-      .all() as BundleDbRow[]
-    return rows.flatMap((row) => {
-      const parsed = parseBundleJson(row.bundle_json)
+      .all()
+    return rawRows.flatMap((raw) => {
+      const row = parseBundleDbRow(raw)
+      const parsed = row ? parseBundleJson(row.bundle_json) : null
       return parsed ? [parsed] : []
     })
   }

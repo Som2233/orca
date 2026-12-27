@@ -142,7 +142,9 @@ export const BOT_ITEM_HANDLERS: Record<string, CommandHandler> = {
       ...(status ? { status: statusFlag(status) } : {}),
       ...(links.length > 0 ? { links } : {}),
       ...optional('forBot', getPresentStringFlag(flags, 'for')),
-      ...optional('chat', getPresentStringFlag(flags, 'chat'))
+      ...optional('chat', getPresentStringFlag(flags, 'chat')),
+      ...optional('programId', getPresentStringFlag(flags, 'program')),
+      ...optional('scopeKey', getPresentStringFlag(flags, 'scope'))
     })
   },
   'bot item set': async (ctx) => {
@@ -237,6 +239,8 @@ export const BOT_ITEM_HANDLERS: Record<string, CommandHandler> = {
       ...(flags.has('everyone') ? { everyone: true } : {}),
       ...optional('chat', getOptionalStringFlag(flags, 'chat')),
       ...optional('link', getOptionalStringFlag(flags, 'link')),
+      ...optional('programId', getPresentStringFlag(flags, 'program')),
+      ...optional('scopeKey', getPresentStringFlag(flags, 'scope')),
       ...(limit !== undefined ? { limit } : {}),
       ...optional('cursor', getOptionalStringFlag(flags, 'cursor'))
     })

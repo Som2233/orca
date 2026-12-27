@@ -4,12 +4,12 @@ import type { Bot } from '#shared/bot-types'
 import type {
   BotCapabilitiesSkillDetail,
   BotCapabilitiesSkillsResult,
-  BotCapabilitySkillEntry,
-  BotSkillCliHint
+  BotCapabilityBundle,
+  BotCapabilityBundleRecord,
+  BotCapabilitySkillEntry
 } from '#shared/bot-capabilities/bot-capabilities-types'
 import {
   normalizePathForSkillDedup,
-  parseSkillFrontmatterCliHints,
   resolveSkillSummary
 } from '#shared/bot-capabilities/bot-capabilities-sanitizers'
 import { isNativeChatSkillForAgent } from '#shared/native-chat/input/commands/native-chat-skill-visibility'
@@ -22,19 +22,20 @@ import {
   localSkillProjects,
   scanSkillProject
 } from '../bots/bot-skill-projects'
-import { probeCliPresencePhase1, type CliPresenceProbeDeps } from '../cli-tools/cli-tool-probe'
+import type { CliPresenceProbeDeps } from '../cli-tools/cli-tool-probe'
 import { discoverSkillsOnTarget } from '../skills/discovery/skill-discovery-target'
 import type { SkillProviderRootOverrides } from '../skills/providers/skill-provider-destinations'
 import {
-  isCodexOfficialCachedPluginSkill,
+  classifyDiscoveredBotSkillEntry,
   isPipelineOnlySkill,
   isUnderExcludedBotPaths,
   isVerifiedOrcaBundledSkill,
   PIPELINE_DISCOVERY_ROOT_ID,
+  probeSkillFrontmatterCliHints,
   readSkillPreviewFile
 } from './bot-skill-classification'
 import { readSkillSummaries } from './skill-summaries-store'
-import { readBotSkillMounts } from './skill-vault-store'
+import { resolveBotAuthorizedVaultSkillIds } from './skill-vault-store'
 
 export { PIPELINE_DISCOVERY_ROOT_ID }
 
@@ -56,6 +57,8 @@ export type InspectBotSkillsDeps = {
     refresh?: boolean
   }) => Promise<SkillDiscoveryResult>
   probeCliDeps?: CliPresenceProbeDeps
+  activeBundle?: BotCapabilityBundle | null
+  bundleRecord?: BotCapabilityBundleRecord | null
 }
 
 function withSkillSummary(
@@ -79,34 +82,40 @@ export async function inspectBotSkillsResolved(options: {
   const platform = deps.platform ?? process.platform
   const linkedSkillsFolder = deps.linkedSkillsFolder ?? botLinkedSkillsFolder(options.bot.id)
 
-  const [ownView, scannedLinkedProjects, mountsFile, summariesFile, discovery] = await Promise.all([
-    botOwnSkillsView(options.botHome, platform),
-    Promise.all(
-      localSkillProjects(options.bot.skillProjects ?? [], options.repos).map(async (repo) => ({
-        repo,
-        scanned: await scanSkillProject(repo.path)
-      }))
-    ),
-    readBotSkillMounts(options.botHome),
-    readSkillSummaries(deps.userDataPath),
-    deps.discoverSkills
-      ? deps.discoverSkills({
-          botHome: options.botHome,
-          linkedSkillsFolder,
-          repos: options.repos,
-          providerRootOverrides: options.providerRootOverrides,
-          refresh: options.refresh
-        })
-      : discoverSkillsOnTarget(
-          { kind: 'native-host', cwd: options.botHome, linkedSkillsFolder },
-          [...options.repos],
-          {
+  const [ownView, scannedLinkedProjects, authorizedVaultSkillIds, summariesFile, discovery] =
+    await Promise.all([
+      botOwnSkillsView(options.botHome, platform),
+      Promise.all(
+        localSkillProjects(options.bot.skillProjects ?? [], options.repos).map(async (repo) => ({
+          repo,
+          scanned: await scanSkillProject(repo.path)
+        }))
+      ),
+      resolveBotAuthorizedVaultSkillIds({
+        botId: options.bot.id,
+        botHome: options.botHome,
+        activeBundle: deps.activeBundle,
+        bundleRecord: deps.bundleRecord
+      }),
+      readSkillSummaries(deps.userDataPath),
+      deps.discoverSkills
+        ? deps.discoverSkills({
+            botHome: options.botHome,
+            linkedSkillsFolder,
+            repos: options.repos,
             providerRootOverrides: options.providerRootOverrides,
-            refresh: options.refresh === true
-          }
-        )
-  ])
-
+            refresh: options.refresh
+          })
+        : discoverSkillsOnTarget(
+            { kind: 'native-host', cwd: options.botHome, linkedSkillsFolder },
+            [...options.repos],
+            {
+              providerRootOverrides: options.providerRootOverrides,
+              refresh: options.refresh === true
+            }
+          )
+    ])
+  const mountedVaultSkillSet = new Set(authorizedVaultSkillIds)
   const tier4: ResolvedBotSkillRecord[] = []
   const excludedRoots: string[] = [
     join(options.botHome, 'skills'),
@@ -114,10 +123,9 @@ export async function inspectBotSkillsResolved(options: {
     join(options.botHome, '.claude', 'skills'),
     linkedSkillsFolder
   ]
-
   for (const own of ownView.skills) {
     const folderName = basename(own.folder)
-    const mountedFromVault = Object.hasOwn(mountsFile.mounts, folderName)
+    const mountedFromVault = mountedVaultSkillSet.has(folderName)
     excludedRoots.push(own.folder)
     tier4.push({
       skillFilePath: join(own.folder, 'SKILL.md'),
@@ -134,7 +142,6 @@ export async function inspectBotSkillsResolved(options: {
       }
     })
   }
-
   for (const agentOnly of ownView.agentOnly) {
     const folderName = basename(agentOnly.folder)
     excludedRoots.push(agentOnly.folder)
@@ -152,7 +159,6 @@ export async function inspectBotSkillsResolved(options: {
       }
     })
   }
-
   for (const { repo, scanned } of scannedLinkedProjects) {
     if (!scanned) {
       continue
@@ -175,10 +181,8 @@ export async function inspectBotSkillsResolved(options: {
       })
     }
   }
-
   const tier3: ResolvedBotSkillRecord[] = []
   const builtins: ResolvedBotSkillRecord[] = []
-
   for (const discovered of discovery.skills) {
     if (
       isPipelineOnlySkill(discovered, discovery, platform) ||
@@ -187,58 +191,18 @@ export async function inspectBotSkillsResolved(options: {
     ) {
       continue
     }
-
     const normalizedId = normalizePathForSkillDedup(discovered.directoryPath, platform)
     const displayPath = collapseHomePath(discovered.directoryPath, homeDir)
-
-    if (await isVerifiedOrcaBundledSkill(discovered)) {
-      builtins.push({
-        skillFilePath: discovered.skillFilePath,
-        entry: {
-          id: `builtin:orca:${normalizedId}`,
-          name: discovered.name,
-          description: discovered.description ?? '',
-          source: 'builtin',
-          origin: 'orca-bundled',
-          displayPath,
-          removable: false,
-          providerLabel: 'Orca'
-        }
-      })
-      continue
-    }
-
-    if (discovered.sourceKind === 'bundled' || isCodexOfficialCachedPluginSkill(discovered)) {
-      builtins.push({
-        skillFilePath: discovered.skillFilePath,
-        entry: {
-          id: `builtin:runtime:${normalizedId}`,
-          name: discovered.name,
-          description: discovered.description ?? '',
-          source: 'builtin',
-          origin: 'runtime-bundled',
-          displayPath,
-          removable: false,
-          providerLabel: discovered.sourceLabel
-        }
-      })
-      continue
-    }
-
-    if (discovered.sourceKind === 'home' || discovered.sourceKind === 'plugin') {
-      tier3.push({
-        skillFilePath: discovered.skillFilePath,
-        entry: {
-          id: `passive:${normalizedId}`,
-          name: discovered.name,
-          description: discovered.description ?? '',
-          source: 'global-passive',
-          origin: discovered.sourceKind === 'plugin' ? 'plugin' : 'global',
-          displayPath,
-          removable: false,
-          providerLabel: discovered.sourceLabel
-        }
-      })
+    const classified = classifyDiscoveredBotSkillEntry(
+      discovered,
+      normalizedId,
+      displayPath,
+      await isVerifiedOrcaBundledSkill(discovered)
+    )
+    if (classified?.bucket === 'builtins') {
+      builtins.push({ skillFilePath: discovered.skillFilePath, entry: classified.entry })
+    } else if (classified?.bucket === 'tier3') {
+      tier3.push({ skillFilePath: discovered.skillFilePath, entry: classified.entry })
     }
   }
 
@@ -290,22 +254,7 @@ export async function readBotSkillDetail(options: {
     content: '',
     truncated: false
   }))
-  const hintCommands = parseSkillFrontmatterCliHints(preview.content)
-  let cliHints: BotSkillCliHint[] = []
-  if (hintCommands.length > 0) {
-    // Presence-only Phase 1 check; SKILL.md frontmatter hints are never executed.
-    const presence = await probeCliPresencePhase1(hintCommands, {
-      deps: options.deps?.probeCliDeps
-    })
-    cliHints = hintCommands.map((command) => {
-      const status = presence.get(command)
-      return {
-        command,
-        present: status?.present ?? false,
-        resolvedPath: status?.displayPath ?? null
-      }
-    })
-  }
+  const cliHints = await probeSkillFrontmatterCliHints(preview.content, options.deps?.probeCliDeps)
   return {
     id: record.entry.id,
     name: record.entry.name,

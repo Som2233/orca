@@ -1,25 +1,13 @@
 import { dropReaderlessRunQuestions } from '../questions/readerless-run-questions'
-import { runLifecycleWriteTransaction } from '../lifecycle-write-transaction-runner'
-import { OrchestrationError } from '../../orchestration-error'
 import type { OrchestrationDb } from '../orchestration-db'
 import { noteRoutedMessagesToRunMailbox } from './run-mailbox-audience-cache'
 
-export const HAND_BACK_REASONS = ['misrouted', 'out_of_scope', 'auth_challenge'] as const
-export type HandBackReason = (typeof HAND_BACK_REASONS)[number]
-const MAX_TASK_REASSIGNMENTS = 2
-
-export type OrchestrationHandBackResult = {
-  askId: string
-  reason: HandBackReason
-  note: string | null
-  taskId: string | null
-  dispatchId: string | null
-  reassignmentCount: number | null
-  escalated: boolean
-  leasePaused: boolean
-  leaseEpoch: number | null
-  surfaceLockKey: string | null
-}
+export {
+  HAND_BACK_REASONS,
+  recordOrchestrationHandBack,
+  type HandBackReason,
+  type OrchestrationHandBackResult
+} from './orchestration-handback'
 
 /** Mail a settling helper creator never handled, now owned by its Run's mailbox. */
 export type MailHandBack = { mailbox: string; messageIds: string[]; types: string[] }
@@ -118,122 +106,4 @@ export function handBackReplayTargets(db: OrchestrationDb, dispatchId: string) {
     )
     .all(dispatchId)
     .map((row) => ({ to: String(row.mailbox), type: String(row.type) }))
-}
-
-/**
- * Records a worker handback (`misrouted`, `out_of_scope`, or `auth_challenge`), atomically
- * incrementing `tasks.reassignment_count` (tripping escalation at `>= 2`) and freezing any
- * active watchdog lease on `auth_challenge` while keeping `surface_lock_key` held.
- */
-export function recordOrchestrationHandBack(
-  orchestrationDb: OrchestrationDb,
-  input: {
-    askId: string
-    reason: HandBackReason
-    note?: string
-    now?: number
-  }
-): OrchestrationHandBackResult {
-  const now = input.now ?? Date.now()
-  const db = orchestrationDb.db
-  return runLifecycleWriteTransaction(db, 'orchestration_handback', () => {
-    const lease = db
-      .prepare(
-        `SELECT ask_id, dispatch_id, state, lease_epoch, surface_lock_key
-         FROM cross_bot_watchdog_leases
-         WHERE ask_id = ?`
-      )
-      .get(input.askId) as
-      | {
-          ask_id: string
-          dispatch_id: string | null
-          state: string
-          lease_epoch: number
-          surface_lock_key: string | null
-        }
-      | undefined
-    const question = db
-      .prepare('SELECT message_id, dispatch_id FROM question_threads WHERE message_id = ?')
-      .get(input.askId) as { message_id: string; dispatch_id: string } | undefined
-    const message = db
-      .prepare('SELECT id, to_handle, from_handle FROM messages WHERE id = ?')
-      .get(input.askId) as { id: string; to_handle: string; from_handle: string } | undefined
-
-    if (!lease && !question && !message) {
-      throw new OrchestrationError(
-        'ask_not_found',
-        `Orchestration ask ${input.askId} was not found.`
-      )
-    }
-
-    const dispatchId = lease?.dispatch_id ?? question?.dispatch_id ?? null
-    let taskId: string | null = null
-    if (dispatchId) {
-      const dispatchRow = db
-        .prepare('SELECT task_id FROM dispatch_contexts WHERE id = ?')
-        .get(dispatchId) as { task_id: string } | undefined
-      taskId = dispatchRow?.task_id ?? null
-    }
-
-    let reassignmentCount: number | null = null
-    let escalated = false
-    if (taskId) {
-      db.prepare('UPDATE tasks SET reassignment_count = reassignment_count + 1 WHERE id = ?').run(
-        taskId
-      )
-      const taskRow = db
-        .prepare('SELECT reassignment_count FROM tasks WHERE id = ?')
-        .get(taskId) as { reassignment_count: number } | undefined
-      reassignmentCount = taskRow?.reassignment_count ?? 1
-      escalated = reassignmentCount >= MAX_TASK_REASSIGNMENTS
-      if (escalated) {
-        db.prepare(
-          `UPDATE tasks SET status = 'blocked'
-           WHERE id = ? AND status NOT IN ('completed', 'failed')`
-        ).run(taskId)
-      }
-    }
-
-    let leasePaused = false
-    let leaseEpoch = lease?.lease_epoch ?? null
-    const surfaceLockKey = lease?.surface_lock_key ?? null
-    if (input.reason === 'auth_challenge' && lease) {
-      if (lease.state === 'active' || lease.state === 'nudged') {
-        db.prepare(
-          `UPDATE cross_bot_watchdog_leases
-           SET state = 'paused_auth_challenge',
-               bound_turn_id = NULL,
-               lease_epoch = lease_epoch + 1,
-               heartbeat_at = ?,
-               updated_at = ?
-           WHERE ask_id = ?`
-        ).run(now, now, input.askId)
-        leasePaused = true
-        leaseEpoch = lease.lease_epoch + 1
-      } else if (lease.state === 'paused_auth_challenge') {
-        leasePaused = true
-      }
-    }
-
-    if (dispatchId) {
-      db.prepare(
-        `UPDATE scope_anchor_bindings
-         SET status = 'handed_back', updated_at = ?
-         WHERE last_dispatch_id = ? AND status = 'active'`
-      ).run(new Date(now).toISOString(), dispatchId)
-    }
-
-    return {
-      askId: input.askId,
-      reason: input.reason,
-      note: input.note?.trim() || null,
-      taskId,
-      dispatchId,
-      reassignmentCount,
-      escalated,
-      leasePaused,
-      leaseEpoch,
-      surfaceLockKey
-    }
-  })
 }

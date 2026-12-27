@@ -7,7 +7,11 @@ import {
   type ChatAppSource
 } from '../../shared/connectors/chat-app-registry'
 import type { BotSessionPlace } from './bot-orca-cli-command'
-import { botSessionPreamble, type BotRulesOwner } from './bot-preamble'
+import {
+  botSessionPreamble,
+  type BotPreambleHarnessOptions,
+  type BotRulesOwner
+} from './bot-preamble'
 import { type BotHomeFilesystem, localBotHomeFilesystem } from './bot-home'
 import type { BotTurnContext } from './bot-turn-context'
 
@@ -41,12 +45,15 @@ type BotSessionLaunch = Pick<
   instructionsEachStart: boolean
   /** Connected iMessage bot id on this host, if paired. */
   imessageBotId?: string | null
+  /** Role and active capability bundle CLI mode trimming for live harness sessions. */
+  harness?: BotPreambleHarnessOptions
 }
 
 /** Binds turn context and live iMessage pairing so session launch wiring stays one call. */
 export function createBotSessionInstructionsResolver(
   context: Pick<BotTurnContext, 'launched' | 'linkedSkillsLaunched'>,
-  imessageBotId?: () => string | null
+  imessageBotId?: () => string | null,
+  resolveHarness?: (botId: string) => BotPreambleHarnessOptions | undefined
 ) {
   return (
     bot:
@@ -54,7 +61,7 @@ export function createBotSessionInstructionsResolver(
           Partial<Pick<Bot, 'skillProjects'>> &
           BotRulesOwner)
       | null,
-    record: Omit<BotSessionLaunch, 'instructionsEachStart' | 'imessageBotId'>,
+    record: Omit<BotSessionLaunch, 'instructionsEachStart' | 'imessageBotId' | 'harness'>,
     launchDirectory: string,
     linkedSkills: string | null = null,
     instructionsEachStart = false
@@ -62,7 +69,12 @@ export function createBotSessionInstructionsResolver(
     botSessionInstructions(
       context,
       bot ? [bot] : [],
-      { ...record, instructionsEachStart, imessageBotId: imessageBotId?.() ?? null },
+      {
+        ...record,
+        instructionsEachStart,
+        imessageBotId: imessageBotId?.() ?? null,
+        harness: bot ? resolveHarness?.(bot.id) : undefined
+      },
       launchDirectory,
       linkedSkills
     )
@@ -100,7 +112,8 @@ export async function botSessionInstructions(
       launchDirectory,
       provider: record.provider,
       imessageBotId: record.imessageBotId,
-      location: record.location
+      location: record.location,
+      harness: record.harness
     },
     fs,
     (bot, files, agent, block, cliCommand) => {

@@ -48,6 +48,8 @@ export async function addItem(
     title: params.title,
     ...(params.description !== undefined ? { description: params.description } : {}),
     ...(params.doneMeans !== undefined ? { doneMeans: params.doneMeans } : {}),
+    ...(params.programId !== undefined ? { programId: params.programId } : {}),
+    ...(params.scopeKey !== undefined ? { scopeKey: params.scopeKey } : {}),
     status: params.status ?? 'planned',
     links,
     ...(startedIn ? { startedIn } : {}),

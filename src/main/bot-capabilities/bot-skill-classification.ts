@@ -1,9 +1,15 @@
 import { open, readFile } from 'node:fs/promises'
+import type {
+  BotCapabilitySkillEntry,
+  BotSkillCliHint
+} from '#shared/bot-capabilities/bot-capabilities-types'
 import { MAX_SKILL_PREVIEW_BYTES } from '#shared/bot-capabilities/bot-capabilities-types'
 import {
   isPathEqualOrUnder,
-  normalizePathForSkillDedup
+  normalizePathForSkillDedup,
+  parseSkillFrontmatterCliHints
 } from '#shared/bot-capabilities/bot-capabilities-sanitizers'
+import { probeCliPresencePhase1, type CliPresenceProbeDeps } from '../cli-tools/cli-tool-probe'
 import type { DiscoveredSkill, SkillDiscoveryResult } from '#shared/skills/discovery/skills'
 import {
   bundledSkillTextDigest,
@@ -125,4 +131,74 @@ export async function readSkillPreviewFile(
   } finally {
     await handle.close()
   }
+}
+
+export async function probeSkillFrontmatterCliHints(
+  content: string,
+  probeCliDeps?: CliPresenceProbeDeps
+): Promise<BotSkillCliHint[]> {
+  const hintCommands = parseSkillFrontmatterCliHints(content)
+  if (hintCommands.length === 0) {
+    return []
+  }
+  const presence = await probeCliPresencePhase1(hintCommands, { deps: probeCliDeps })
+  return hintCommands.map((command) => {
+    const status = presence.get(command)
+    return {
+      command,
+      present: status?.present ?? false,
+      resolvedPath: status?.displayPath ?? null
+    }
+  })
+}
+
+export function classifyDiscoveredBotSkillEntry(
+  discovered: DiscoveredSkill,
+  normalizedId: string,
+  displayPath: string,
+  isOrcaBundled: boolean
+): { bucket: 'builtins' | 'tier3'; entry: BotCapabilitySkillEntry } | null {
+  const base = {
+    name: discovered.name,
+    description: discovered.description ?? '',
+    displayPath,
+    removable: false
+  }
+  if (isOrcaBundled) {
+    return {
+      bucket: 'builtins',
+      entry: {
+        ...base,
+        id: `builtin:orca:${normalizedId}`,
+        source: 'builtin',
+        origin: 'orca-bundled',
+        providerLabel: 'Orca'
+      }
+    }
+  }
+  if (discovered.sourceKind === 'bundled' || isCodexOfficialCachedPluginSkill(discovered)) {
+    return {
+      bucket: 'builtins',
+      entry: {
+        ...base,
+        id: `builtin:runtime:${normalizedId}`,
+        source: 'builtin',
+        origin: 'runtime-bundled',
+        providerLabel: discovered.sourceLabel
+      }
+    }
+  }
+  if (discovered.sourceKind === 'home' || discovered.sourceKind === 'plugin') {
+    return {
+      bucket: 'tier3',
+      entry: {
+        ...base,
+        id: `passive:${normalizedId}`,
+        source: 'global-passive',
+        origin: discovered.sourceKind === 'plugin' ? 'plugin' : 'global',
+        providerLabel: discovered.sourceLabel
+      }
+    }
+  }
+  return null
 }

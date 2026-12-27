@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
+import { errorMessage } from '#shared/errors/error-message'
 import type {
   BotCapabilitiesBundleProposeResult,
   BotCapabilitiesBundleShowResult
@@ -57,13 +58,19 @@ export const BOT_CAPABILITIES_BUNDLE_HANDLERS: Record<string, CommandHandler> = 
     } catch (error) {
       throw new RuntimeClientError(
         'invalid_argument',
-        `Failed to read JSON bundle file ${filePath}: ${error instanceof Error ? error.message : String(error)}`
+        `Failed to read JSON bundle file ${filePath}: ${errorMessage(error)}`
       )
     }
     const target = await resolveTarget({ flags, client })
     const normalizedInput =
       parsedJson && typeof parsedJson === 'object' && !Array.isArray(parsedJson) && target.botId
-        ? { ...parsedJson, botId: (parsedJson as { botId?: unknown }).botId ?? target.botId }
+        ? {
+            ...parsedJson,
+            botId:
+              'botId' in parsedJson && parsedJson.botId !== undefined
+                ? parsedJson.botId
+                : target.botId
+          }
         : parsedJson
     const validated = BotCapabilityBundleSchema.safeParse(normalizedInput)
     if (!validated.success) {

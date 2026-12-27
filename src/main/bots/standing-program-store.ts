@@ -21,9 +21,10 @@ import type { OrchestrationDb } from '../runtime/orchestration/db/orchestration-
 import { OrchestrationError } from '../runtime/orchestration/orchestration-error'
 import {
   exportReadOnlyProgramMirror,
+  extractManifestFromDecisionCard,
+  parseProgramManifestDbRow,
   toProgramRecord,
   VALID_PROGRAM_PHASE_TRANSITIONS,
-  type ProgramManifestDbRow,
   type StandingProgramProposeResult,
   type StandingProgramRecord
 } from './standing-program-mirror'
@@ -62,9 +63,10 @@ export class StandingProgramStore {
   }
 
   getProgram(programId: string): StandingProgramRecord | null {
-    const row = this.orchestrationDb.db
+    const raw = this.orchestrationDb.db
       .prepare(`SELECT ${PROGRAM_SELECT_COLUMNS} FROM program_manifests WHERE program_id = ?`)
-      .get(programId) as ProgramManifestDbRow | undefined
+      .get(programId)
+    const row = parseProgramManifestDbRow(raw)
     return row ? toProgramRecord(row) : null
   }
 
@@ -83,12 +85,15 @@ export class StandingProgramStore {
       params.push(filter.phase)
     }
     const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : ''
-    const rows = this.orchestrationDb.db
+    const rawRows = this.orchestrationDb.db
       .prepare(
         `SELECT ${PROGRAM_SELECT_COLUMNS} FROM program_manifests ${where} ORDER BY updated_at DESC, program_id ASC`
       )
-      .all(...params) as ProgramManifestDbRow[]
-    return rows.map(toProgramRecord)
+      .all(...params)
+    return rawRows.flatMap((raw) => {
+      const row = parseProgramManifestDbRow(raw)
+      return row ? [toProgramRecord(row)] : []
+    })
   }
 
   async proposeStandingProgram(input: {
@@ -167,9 +172,7 @@ export class StandingProgramStore {
       input.approvalId,
       'standing_program_activate'
     )
-    const preManifest = StandingProgramManifestSchema.parse(
-      (JSON.parse(preApproval.decision_card_json) as { manifest?: unknown }).manifest
-    )
+    const preManifest = extractManifestFromDecisionCard(preApproval.decision_card_json)
     await assertAllowedMountPaths(preManifest.mountsRef, {
       homeDir: this.homeDir,
       userDataPath: this.userDataPath,
@@ -184,9 +187,7 @@ export class StandingProgramStore {
         input.approvalId,
         'standing_program_activate'
       )
-      const manifest = StandingProgramManifestSchema.parse(
-        (JSON.parse(approval.decision_card_json) as { manifest?: unknown }).manifest
-      )
+      const manifest = extractManifestFromDecisionCard(approval.decision_card_json)
       assertSecurityApprovalApproved(approval, nowMs, computeCanonicalPayloadDigest(manifest))
       const observeStartedAt =
         manifest.phase === 'observe'

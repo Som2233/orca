@@ -3,6 +3,7 @@ import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import type {
   BotCapabilityBundle,
+  BotCapabilityBundleRecord,
   VaultSkillEntry
 } from '#shared/bot-capabilities/bot-capabilities-types'
 import {
@@ -15,7 +16,7 @@ import {
   declaredSkillMetadata,
   summarizeSkillMarkdown
 } from '#shared/skills/discovery/skill-metadata'
-import { getRuntimeActiveCapabilityBundle } from './bot-capability-bundle-store'
+import { resolveSqlAuthorizedCapabilityList } from './bot-capability-bundle-registry'
 import { linkBotOwnSkills } from '../bots/bot-own-skills'
 import { durableWriteTempPath, writeFileDurable } from '../filesystem/durable-file-write'
 import { getProfileUserDataPath } from '../orca-profiles/profile-storage-paths'
@@ -77,21 +78,21 @@ export async function readBotSkillMounts(botHome: string): Promise<BotSkillMount
 
 /**
  * Resolves mounted vault skill IDs with SQLite capability bundle authority taking strict
- * precedence over legacy `<botHome>/.orca/bot-skill-mounts.json` files.
+ * precedence. Once a bot has a SQLite capability bundle record (migrated), legacy
+ * `<botHome>/.orca/bot-skill-mounts.json` fallback is disabled completely.
  */
 export async function resolveBotAuthorizedVaultSkillIds(options: {
   botId?: string
   botHome: string
   activeBundle?: BotCapabilityBundle | null
+  bundleRecord?: BotCapabilityBundleRecord | null
 }): Promise<string[]> {
-  const bundle =
-    options.activeBundle !== undefined
-      ? options.activeBundle
-      : options.botId
-        ? getRuntimeActiveCapabilityBundle(options.botId)
-        : null
-  if (bundle) {
-    return [...new Set(bundle.toolkit.vaultSkillIds)].sort((a, b) => a.localeCompare(b))
+  const fromSql = resolveSqlAuthorizedCapabilityList(
+    options,
+    (bundle) => bundle.toolkit.vaultSkillIds
+  )
+  if (fromSql !== null) {
+    return fromSql
   }
   const mounts = await readBotSkillMounts(options.botHome)
   return Object.values(mounts.mounts)

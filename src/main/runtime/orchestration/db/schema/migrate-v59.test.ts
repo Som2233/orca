@@ -331,8 +331,8 @@ describe('v59 harness control-plane schema migration', () => {
         .prepare(
           `SELECT COUNT(*) AS n FROM cross_bot_watchdog_leases WHERE surface_lock_key = 'resource:acct-1'`
         )
-        .get() as { n: number }
-      expect(count.n).toBe(2)
+        .get()
+      expect(count?.n).toBe(2)
     } finally {
       db.close()
     }

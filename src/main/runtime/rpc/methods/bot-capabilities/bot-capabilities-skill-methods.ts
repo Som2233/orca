@@ -9,6 +9,7 @@ import {
   BotCapabilitiesSkillsUnmountParams,
   BotCapabilitiesSkillsVaultListParams
 } from '#shared/rpc-contract/bot-capabilities-params'
+import { BotCapabilityBundleStore } from '../../../../bot-capabilities/bot-capability-bundle-store'
 import { botHomeFolder } from '../../../../bots/bot-home'
 import {
   inspectBotSkills,
@@ -43,13 +44,17 @@ export const BOT_CAPABILITIES_SKILL_METHODS = [
       const botHome = botHomeFolder(bot)
       const target = { kind: 'native-host' as const, cwd: botHome }
       const providerRootOverrides = await context.runtime.resolveSkillDiscoveryProviderRoots(target)
+      const bundleRecord = new BotCapabilityBundleStore(
+        context.runtime.getOrchestrationDb()
+      ).getBundleRecord(bot.id)
       return inspectBotSkills({
         bot,
         botHome,
         repos: context.runtime.listRepos(),
         providerRootOverrides,
         includeBuiltins: params.includeBuiltins === true,
-        refresh: params.refresh === true
+        refresh: params.refresh === true,
+        deps: { bundleRecord }
       })
     }
   }),
@@ -62,13 +67,17 @@ export const BOT_CAPABILITIES_SKILL_METHODS = [
       const botHome = botHomeFolder(bot)
       const target = { kind: 'native-host' as const, cwd: botHome }
       const providerRootOverrides = await context.runtime.resolveSkillDiscoveryProviderRoots(target)
+      const bundleRecord = new BotCapabilityBundleStore(
+        context.runtime.getOrchestrationDb()
+      ).getBundleRecord(bot.id)
       try {
         return await readBotSkillDetail({
           bot,
           botHome,
           repos: context.runtime.listRepos(),
           skillId: params.id,
-          providerRootOverrides
+          providerRootOverrides,
+          deps: { bundleRecord }
         })
       } catch (error) {
         throw new InvalidArgumentError(errorMessage(error))

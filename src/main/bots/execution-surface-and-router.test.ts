@@ -1,8 +1,9 @@
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { access, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { BotCapabilityBundle } from '#shared/bot-capabilities/bot-capabilities-types'
+import { BotCapabilityBundleStore } from '../bot-capabilities/bot-capability-bundle-store'
 import { OrchestrationDb } from '../runtime/orchestration/db/orchestration-db'
 import { assembleUniversalDispatchSpec } from './bot-dispatch-spec-assembler'
 import {
@@ -10,7 +11,16 @@ import {
   evaluateL1AnchorGate,
   MAX_REASSIGNMENTS
 } from './bot-four-layer-router'
-import { ExecutionSurfaceProvisioner, SLA_TIER_DEADLINE_MS } from './execution-surface-provisioner'
+import {
+  commitCrossBotDispatchStagingOnReply,
+  prepareCrossBotDispatchSurface,
+  resolveCrossBotDispatchLeaseOnReply
+} from './cross-bot-dispatch-surface-lifecycle'
+import {
+  ExecutionSurfaceProvisioner,
+  getWatchdogLease,
+  SLA_TIER_DEADLINE_MS
+} from './execution-surface-provisioner'
 
 function makeBundle(
   botId: string,
@@ -357,5 +367,179 @@ describe('ExecutionSurfaceProvisioner, L1/L4 router & spec assembler (SRC-07, SR
     expect(spec).toContain('## 4. Mounted Resources & Verification Probes')
     expect(spec).toContain('## 5. Relevant Memory & Workflow Pointers')
     expect(spec).toContain(verbatim)
+  })
+
+  it('rejects concurrent target modifications and rolls back all earlier files on mid-commit failure (M-02)', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'orca-staging-atomic-'))
+    dirs.push(root)
+    const homeDir = join(root, 'home')
+    const userDataPath = join(root, 'userData')
+    const outDir = join(root, 'reports')
+    await Promise.all([
+      mkdir(homeDir, { recursive: true }),
+      mkdir(userDataPath, { recursive: true }),
+      mkdir(outDir, { recursive: true })
+    ])
+    await writeFile(join(outDir, 'a.txt'), 'original-a', 'utf8')
+    await writeFile(join(outDir, 'b.txt'), 'original-b', 'utf8')
+
+    const db = new OrchestrationDb(':memory:')
+    try {
+      const provisioner = new ExecutionSurfaceProvisioner(db, { homeDir, userDataPath })
+
+      // 1) Concurrent modification conflict detection before any mutation
+      const conflictStage = await provisioner.prepareStaging(outDir, 'dsp_conflict')
+      await writeFile(join(conflictStage.stagingDir, 'a.txt'), 'staged-a', 'utf8')
+      await writeFile(join(conflictStage.stagingDir, 'b.txt'), 'staged-b', 'utf8')
+      // External writer modifies b.txt after staging began
+      await writeFile(join(outDir, 'b.txt'), 'concurrently-edited-b', 'utf8')
+
+      await expect(provisioner.commitStaging(outDir, 'dsp_conflict')).rejects.toThrow(
+        /concurrently modified/i
+      )
+      // Neither a.txt nor b.txt was partially overwritten, and staging dir was cleaned up
+      expect(await readFile(join(outDir, 'a.txt'), 'utf8')).toBe('original-a')
+      expect(await readFile(join(outDir, 'b.txt'), 'utf8')).toBe('concurrently-edited-b')
+      await expect(access(conflictStage.stagingDir)).rejects.toThrow()
+
+      // 2) Mid-commit failure on a later file triggers full rollback of earlier overwritten + newly created files
+      await writeFile(join(outDir, 'b.txt'), 'original-b', 'utf8')
+      const rollbackStage = await provisioner.prepareStaging(outDir, 'dsp_rollback')
+      await writeFile(join(rollbackStage.stagingDir, 'a.txt'), 'mutated-a', 'utf8')
+      await writeFile(join(rollbackStage.stagingDir, 'c.txt'), 'created-c', 'utf8')
+      await writeFile(join(rollbackStage.stagingDir, 'z.txt'), 'mutated-z', 'utf8')
+
+      let calls = 0
+      await expect(
+        provisioner.commitStaging(outDir, 'dsp_rollback', {
+          moveFile: async (src, dest) => {
+            calls += 1
+            if (calls === 3) {
+              throw new Error('simulated disk error on third file')
+            }
+            const content = await readFile(src, 'utf8')
+            await writeFile(dest, content, 'utf8')
+          }
+        })
+      ).rejects.toThrow(/simulated disk error/)
+
+      // a.txt restored to exact original content, c.txt removed, staging dir cleaned up
+      expect(await readFile(join(outDir, 'a.txt'), 'utf8')).toBe('original-a')
+      await expect(access(join(outDir, 'c.txt'))).rejects.toThrow()
+      await expect(access(rollbackStage.stagingDir)).rejects.toThrow()
+    } finally {
+      db.close()
+    }
+  })
+
+  it('wires live cross-bot dispatch -> fenced lease + staging + L1/L4 spec -> reply settlement -> commit/release (B-05)', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'orca-live-dispatch-surface-'))
+    dirs.push(root)
+    const homeDir = join(root, 'home')
+    const userDataPath = join(root, 'userData')
+    const outDir = join(root, 'deliverables')
+    await Promise.all([
+      mkdir(homeDir, { recursive: true }),
+      mkdir(userDataPath, { recursive: true }),
+      mkdir(outDir, { recursive: true })
+    ])
+
+    const db = new OrchestrationDb(':memory:')
+    try {
+      const bundleStore = new BotCapabilityBundleStore(db, { userDataPath, homeDir })
+      const bundle = makeBundle('worker-ops', {
+        mountsAndLocks: {
+          readOnlyPaths: [],
+          writablePaths: [outDir],
+          worktreeRepos: [],
+          exclusiveResources: ['resource:acct-live-1'],
+          secretGrants: []
+        }
+      })
+      const proposal = await bundleStore.proposeCapabilityBundle({ bundle })
+      db.db
+        .prepare(
+          `UPDATE security_approval_requests
+           SET status = 'approved', decided_by_caller_kind = 'desktop', decided_at = 1000
+           WHERE approval_id = ?`
+        )
+        .run(proposal.approvalId)
+      await bundleStore.activateApprovedBundle({
+        approvalId: proposal.approvalId,
+        approvedByPrincipal: 'orca:owner'
+      })
+
+      // 1) Prepare dispatch surface with ORCA_4D_CAPABILITY_ROUTER=1
+      const surface = await prepareCrossBotDispatchSurface({
+        db,
+        askId: 'msg_live_1',
+        dispatchId: 'ctx_live_1',
+        targetBotId: 'worker-ops',
+        senderPrincipal: 'orca:owner',
+        body: 'Generate the daily quota report',
+        env: { ORCA_4D_CAPABILITY_ROUTER: '1' },
+        pathOptions: { homeDir, userDataPath }
+      })
+      expect(surface.body).toContain('# Orca Universal Task Dispatch Spec')
+      expect(surface.body).toContain('Generate the daily quota report')
+      expect(surface.stagedWritableDirs.length).toBe(1)
+
+      // 2) Acquire fenced lease on live dispatch admission
+      const lease = surface.acquireLease('orca_session_id:chat_worker_1')
+      expect(lease).toMatchObject({
+        askId: 'msg_live_1',
+        targetBot: 'worker-ops',
+        primarySurfaceKind: 'exclusive_resource',
+        surfaceLockKey: 'resource:acct-live-1',
+        leaseEpoch: 1,
+        state: 'active'
+      })
+
+      // Competing live dispatch for the same exclusive resource is rejected while lease is active
+      const competing = await prepareCrossBotDispatchSurface({
+        db,
+        askId: 'msg_live_conflict',
+        targetBotId: 'worker-ops',
+        body: 'Competing write',
+        pathOptions: { homeDir, userDataPath }
+      })
+      expect(() => competing.acquireLease('orca_session_id:chat_worker_2')).toThrow(/already held/i)
+      await competing.abortStaging()
+
+      // 3) Worker writes deliverable into its staging directory
+      const stagingDir = surface.stagedWritableDirs[0]!.stagingDir
+      await writeFile(join(stagingDir, 'daily-quota.md'), '# Quota OK\n', 'utf8')
+
+      // 4) Reply settlement commits staged files atomically and resolves the lease
+      const committed = await commitCrossBotDispatchStagingOnReply(db, 'msg_live_1', {
+        homeDir,
+        userDataPath
+      })
+      expect(committed).toEqual({ hasLease: true, committedFiles: ['daily-quota.md'] })
+      expect(await readFile(join(outDir, 'daily-quota.md'), 'utf8')).toBe('# Quota OK\n')
+      await expect(access(stagingDir)).rejects.toThrow()
+
+      const settled = resolveCrossBotDispatchLeaseOnReply(db, 'msg_live_1', 5000)
+      expect(settled).toMatchObject({
+        askId: 'msg_live_1',
+        state: 'resolved',
+        leaseEpoch: 2
+      })
+      expect(getWatchdogLease(db, 'msg_live_1')?.state).toBe('resolved')
+
+      // 5) Subsequent dispatch for the same exclusive resource now succeeds with epoch = 3
+      const nextSurface = await prepareCrossBotDispatchSurface({
+        db,
+        askId: 'msg_live_2',
+        targetBotId: 'worker-ops',
+        body: 'Follow-up check',
+        pathOptions: { homeDir, userDataPath }
+      })
+      const nextLease = nextSurface.acquireLease('orca_session_id:chat_worker_3')
+      expect(nextLease.leaseEpoch).toBe(3)
+      await nextSurface.abortStaging()
+    } finally {
+      db.close()
+    }
   })
 })

@@ -1,13 +1,31 @@
+import { randomUUID } from 'node:crypto'
 import { copyFile, lstat, mkdir, readdir, realpath, rename, rm } from 'node:fs/promises'
 import { dirname, join, relative, resolve } from 'node:path'
 import { isPathEqualOrUnder } from '#shared/bot-capabilities/bot-capabilities-sanitizers'
+import { isDefinitiveAbsence } from '#shared/errors/definitive-filesystem-absence'
 import {
   assertAllowedMountPaths,
   type MountPathValidationOptions
 } from '../bot-capabilities/mount-path-policy'
 import { OrchestrationError } from '../runtime/orchestration/orchestration-error'
+import {
+  assertDestinationAncestorsSafe,
+  baselineMetaFilePath,
+  normalizeRelativeKey,
+  readStagingBaselineManifest,
+  sha256File,
+  STAGING_DIR_NAME,
+  writeStagingBaselineManifest
+} from './execution-surface-staging-baseline'
 
 const SAFE_DISPATCH_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/
+
+export type CommitStagedWritableDirOptions = MountPathValidationOptions & {
+  writablePath: string
+  dispatchId: string
+  /** Optional move implementation used in tests to inject deterministic mid-commit failures. */
+  moveFile?: (sourceFile: string, destinationFile: string) => Promise<void>
+}
 
 export async function prepareStagedWritableDir(
   input: { writablePath: string; dispatchId: string } & MountPathValidationOptions
@@ -19,7 +37,7 @@ export async function prepareStagedWritableDir(
   await assertAllowedMountPaths({ writablePaths: [input.writablePath] }, input)
   await mkdir(input.writablePath, { recursive: true })
   const canonicalWritablePath = await realpath(input.writablePath)
-  const stagingDir = join(canonicalWritablePath, '.orca-staging', input.dispatchId)
+  const stagingDir = join(canonicalWritablePath, STAGING_DIR_NAME, input.dispatchId)
   await mkdir(stagingDir, { recursive: true })
   const canonicalStaging = await realpath(stagingDir)
   if (!isPathEqualOrUnder(canonicalStaging, canonicalWritablePath, platform)) {
@@ -28,7 +46,27 @@ export async function prepareStagedWritableDir(
       'Staged writable directory escaped its target writablePath.'
     )
   }
+  await writeStagingBaselineManifest(canonicalWritablePath, input.dispatchId, platform)
   return { canonicalWritablePath, stagingDir: canonicalStaging }
+}
+
+export async function abortStagedWritableDir(
+  input: { writablePath: string; dispatchId: string } & MountPathValidationOptions
+): Promise<void> {
+  if (!SAFE_DISPATCH_ID_PATTERN.test(input.dispatchId)) {
+    throw new OrchestrationError('invalid_dispatch_id', `Invalid dispatchId: ${input.dispatchId}`)
+  }
+  await assertAllowedMountPaths({ writablePaths: [input.writablePath] }, input)
+  const canonicalWritablePath = await realpath(input.writablePath).catch(() => null)
+  if (!canonicalWritablePath) {
+    return
+  }
+  const stagingRoot = join(canonicalWritablePath, STAGING_DIR_NAME, input.dispatchId)
+  const metaPath = baselineMetaFilePath(canonicalWritablePath, input.dispatchId)
+  await Promise.all([
+    rm(stagingRoot, { recursive: true, force: true }),
+    rm(metaPath, { force: true })
+  ])
 }
 
 async function collectStagedFiles(
@@ -62,8 +100,24 @@ async function collectStagedFiles(
   }
 }
 
+async function defaultMoveFile(sourceFile: string, destinationFile: string): Promise<void> {
+  try {
+    await rename(sourceFile, destinationFile)
+  } catch {
+    await copyFile(sourceFile, destinationFile)
+    await rm(sourceFile, { force: true })
+  }
+}
+
+type PlannedCommitEntry = {
+  sourceFile: string
+  rel: string
+  destination: string
+  destExisted: boolean
+}
+
 export async function commitStagedWritableDir(
-  input: { writablePath: string; dispatchId: string } & MountPathValidationOptions
+  input: CommitStagedWritableDirOptions
 ): Promise<{ committedFiles: string[] }> {
   if (!SAFE_DISPATCH_ID_PATTERN.test(input.dispatchId)) {
     throw new OrchestrationError('invalid_dispatch_id', `Invalid dispatchId: ${input.dispatchId}`)
@@ -71,7 +125,14 @@ export async function commitStagedWritableDir(
   const platform = input.platform ?? process.platform
   await assertAllowedMountPaths({ writablePaths: [input.writablePath] }, input)
   const canonicalWritablePath = await realpath(input.writablePath)
-  const stagingRoot = join(canonicalWritablePath, '.orca-staging', input.dispatchId)
+  const stagingRoot = join(canonicalWritablePath, STAGING_DIR_NAME, input.dispatchId)
+  const metaPath = baselineMetaFilePath(canonicalWritablePath, input.dispatchId)
+  const rollbackDir = join(
+    canonicalWritablePath,
+    STAGING_DIR_NAME,
+    `.rollback-${input.dispatchId}-${randomUUID().slice(0, 8)}`
+  )
+
   const stagingStat = await lstat(stagingRoot)
   if (stagingStat.isSymbolicLink() || !stagingStat.isDirectory()) {
     throw new OrchestrationError(
@@ -83,31 +144,119 @@ export async function commitStagedWritableDir(
   if (!isPathEqualOrUnder(canonicalStaging, canonicalWritablePath, platform)) {
     throw new OrchestrationError('disallowed_staging_escape', 'Staging root escaped writablePath.')
   }
-  const files: string[] = []
-  await collectStagedFiles(canonicalStaging, canonicalStaging, platform, files)
-  const committedFiles: string[] = []
-  for (const sourceFile of files) {
-    const rel = relative(canonicalStaging, sourceFile)
-    if (!rel || rel.startsWith('..') || rel.startsWith('.orca-staging')) {
-      throw new OrchestrationError('disallowed_staging_escape', `Unsafe relative path: ${rel}`)
+
+  try {
+    // Phase 1: pre-validate EVERY staged file and destination before mutating anything on disk.
+    const stagedFiles: string[] = []
+    await collectStagedFiles(canonicalStaging, canonicalStaging, platform, stagedFiles)
+    stagedFiles.sort((left, right) => left.localeCompare(right))
+    const baseline = await readStagingBaselineManifest(canonicalWritablePath, input.dispatchId)
+
+    const plan: PlannedCommitEntry[] = []
+    for (const sourceFile of stagedFiles) {
+      const rel = relative(canonicalStaging, sourceFile)
+      const normalizedRel = normalizeRelativeKey(rel)
+      if (
+        !rel ||
+        normalizedRel === '..' ||
+        normalizedRel.startsWith('../') ||
+        normalizedRel === STAGING_DIR_NAME ||
+        normalizedRel.startsWith(`${STAGING_DIR_NAME}/`)
+      ) {
+        throw new OrchestrationError('disallowed_staging_escape', `Unsafe relative path: ${rel}`)
+      }
+      const destination = resolve(canonicalWritablePath, rel)
+      if (!isPathEqualOrUnder(destination, canonicalWritablePath, platform)) {
+        throw new OrchestrationError(
+          'disallowed_staging_escape',
+          `Destination escaped root: ${rel}`
+        )
+      }
+      await assertDestinationAncestorsSafe(canonicalWritablePath, rel, platform)
+      const destStat = await lstat(destination).catch((error: unknown) => {
+        if (isDefinitiveAbsence(error)) {
+          return null
+        }
+        throw error
+      })
+      if (destStat?.isSymbolicLink()) {
+        throw new OrchestrationError('disallowed_staging_symlink', `Target is a symlink: ${rel}`)
+      }
+      if (destStat && !destStat.isFile()) {
+        throw new OrchestrationError(
+          'staging_commit_conflict',
+          `Target path exists and is not a regular file: ${rel}`
+        )
+      }
+      if (destStat) {
+        const canonicalDest = await realpath(destination)
+        if (!isPathEqualOrUnder(canonicalDest, canonicalWritablePath, platform)) {
+          throw new OrchestrationError(
+            'disallowed_staging_escape',
+            `Destination resolved outside writablePath: ${rel}`
+          )
+        }
+      }
+      if (baseline) {
+        const baselineEntry = baseline.files[normalizedRel]
+        if (baselineEntry) {
+          if (!destStat) {
+            throw new OrchestrationError(
+              'staging_commit_conflict',
+              `Target file was concurrently deleted since staging began: ${rel}`
+            )
+          }
+          if ((await sha256File(destination)) !== baselineEntry.sha256) {
+            throw new OrchestrationError(
+              'staging_commit_conflict',
+              `Target file was concurrently modified since staging began: ${rel}`
+            )
+          }
+        } else if (destStat) {
+          throw new OrchestrationError(
+            'staging_commit_conflict',
+            `Target file was concurrently created since staging began: ${rel}`
+          )
+        }
+      }
+      plan.push({ sourceFile, rel, destination, destExisted: destStat !== null })
     }
-    const destination = resolve(canonicalWritablePath, rel)
-    if (!isPathEqualOrUnder(destination, canonicalWritablePath, platform)) {
-      throw new OrchestrationError('disallowed_staging_escape', `Destination escaped root: ${rel}`)
+
+    // Phase 2: back up overwritten targets and apply atomically with full rollback on any failure.
+    const moveFile = input.moveFile ?? defaultMoveFile
+    const applied: { destination: string; backupPath: string | null }[] = []
+    if (plan.some((entry) => entry.destExisted)) {
+      await mkdir(rollbackDir, { recursive: true })
     }
-    await mkdir(dirname(destination), { recursive: true })
-    const destStat = await lstat(destination).catch(() => null)
-    if (destStat?.isSymbolicLink()) {
-      throw new OrchestrationError('disallowed_staging_symlink', `Target is a symlink: ${rel}`)
-    }
+
     try {
-      await rename(sourceFile, destination)
-    } catch {
-      await copyFile(sourceFile, destination)
-      await rm(sourceFile, { force: true })
+      for (const [index, entry] of plan.entries()) {
+        await mkdir(dirname(entry.destination), { recursive: true })
+        let backupPath: string | null = null
+        if (entry.destExisted) {
+          backupPath = join(rollbackDir, `${index}.bak`)
+          await copyFile(entry.destination, backupPath)
+        }
+        await moveFile(entry.sourceFile, entry.destination)
+        applied.push({ destination: entry.destination, backupPath })
+      }
+    } catch (commitError) {
+      for (const entry of applied.toReversed()) {
+        const restore =
+          entry.backupPath !== null
+            ? copyFile(entry.backupPath, entry.destination)
+            : rm(entry.destination, { force: true })
+        await restore.catch(() => {})
+      }
+      throw commitError
     }
-    committedFiles.push(rel)
+
+    return { committedFiles: plan.map((entry) => entry.rel) }
+  } finally {
+    await Promise.all([
+      rm(rollbackDir, { recursive: true, force: true }),
+      rm(canonicalStaging, { recursive: true, force: true }),
+      rm(metaPath, { force: true })
+    ])
   }
-  await rm(canonicalStaging, { recursive: true, force: true })
-  return { committedFiles }
 }

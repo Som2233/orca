@@ -329,6 +329,8 @@ export async function botSessionPreamble<
     /** Connected iMessage bot id on this host, if paired. */
     imessageBotId?: string | null
     location?: BotSessionPlace
+    /** Role and active capability bundle CLI mode trimming for live harness sessions. */
+    harness?: BotPreambleHarnessOptions
   },
   fs: Pick<BotHomeFilesystem, 'readText'> = localBotHomeFilesystem,
   /** `agent` is the one the preamble was rendered for. */
@@ -348,6 +350,7 @@ export async function botSessionPreamble<
     { ...bot, agent, chatApps },
     session.launchDirectory,
     (files, block) => onRead?.(bot, files, agent, block, cliCommand),
-    cliCommand
+    cliCommand,
+    session.harness
   )
 }

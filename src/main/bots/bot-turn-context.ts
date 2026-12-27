@@ -40,7 +40,7 @@ import { endBotTurnMemory } from './bot-turn-end-memory'
 import type { BotAgent } from '../../shared/bot-types'
 import type { AgentSessionBotContextKeys } from '../../shared/agent-session/lifecycle/agent-session-record'
 import type { ChatAppSource } from '../../shared/connectors/chat-app-registry'
-import type { BotRulesOwner } from './bot-preamble'
+import type { BotPreambleHarnessOptions, BotRulesOwner } from './bot-preamble'
 import { botTurnFirstRunRules, carriesBotFirstRunRules } from './bot-turn-first-run'
 import type { BotHomeFilesystem } from './bot-home'
 import { type BotMemoryRecord, createBotMemoryRecord } from './bot-memory-record'
@@ -76,7 +76,9 @@ export function createBotTurnContext(
   currentBot: (botId: string) => BotRulesOwner | null = () => null,
   turnEndWaitMs?: number,
   /** Current connected chat apps, so connection changes refresh an already-running chat on its next turn. */
-  currentBotChatApps?: (botId: string, agent: BotAgent) => readonly ChatAppSource[] | null
+  currentBotChatApps?: (botId: string, agent: BotAgent) => readonly ChatAppSource[] | null,
+  /** Current harness trimming options (`isPrimary`, `cliMode`), refreshed on each turn. */
+  currentBotHarness?: (botId: string) => BotPreambleHarnessOptions | undefined
 ): BotTurnContext {
   const readTopics = (folder: string): Promise<BotMemoryTopics> => readBotMemoryTopics(fs, folder)
   // Per session, in memory: after a host restart, `launched` says what the relaunched agent read.
@@ -135,7 +137,8 @@ export function createBotTurnContext(
         entry.orcaRules,
         entry.botId,
         currentBot(entry.botId),
-        currentBotChatApps
+        currentBotChatApps,
+        currentBotHarness
       ),
       held,
       plan,

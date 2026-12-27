@@ -4,9 +4,25 @@ import { runLifecycleWriteTransaction } from '../runtime/orchestration/db/lifecy
 import type { OrchestrationDb } from '../runtime/orchestration/db/orchestration-db'
 import type { TaskPrimarySurfaceKind } from '../runtime/orchestration/db/orchestration-records'
 import { OrchestrationError } from '../runtime/orchestration/orchestration-error'
-import { commitStagedWritableDir, prepareStagedWritableDir } from './execution-surface-staging'
+import {
+  toWatchdogLeaseRecord,
+  type WatchdogLeaseRecord,
+  type WatchdogLeaseState
+} from './execution-surface-lease-record'
+import {
+  abortStagedWritableDir,
+  commitStagedWritableDir,
+  prepareStagedWritableDir,
+  type CommitStagedWritableDirOptions
+} from './execution-surface-staging'
 
-export { commitStagedWritableDir, prepareStagedWritableDir } from './execution-surface-staging'
+export {
+  abortStagedWritableDir,
+  commitStagedWritableDir,
+  prepareStagedWritableDir,
+  type CommitStagedWritableDirOptions
+} from './execution-surface-staging'
+export type { WatchdogLeaseRecord, WatchdogLeaseState } from './execution-surface-lease-record'
 
 const DEFAULT_LEASE_HEARTBEAT_TTL_MS = 3 * 60 * 1000
 
@@ -17,69 +33,10 @@ export const SLA_TIER_DEADLINE_MS: Readonly<Record<BotCapabilitySlaTier, number>
   heavy_batch: 45 * 60 * 1000
 }
 
-export type WatchdogLeaseState =
-  | 'active'
-  | 'nudged'
-  | 'paused_auth_challenge'
-  | 'interrupted'
-  | 'escalated'
-  | 'resolved'
-  | 'expired'
-
-export type WatchdogLeaseRecord = {
-  askId: string
-  dispatchId: string | null
-  targetBot: string
-  targetChatId: string
-  paneKey: string | null
-  orcaSessionId: string | null
-  boundProcessIncarnation: string | null
-  boundTurnId: string | null
-  primarySurfaceKind: TaskPrimarySurfaceKind
-  mountedResourcesJson: string
-  surfaceLockKey: string | null
-  leaseEpoch: number
-  taintedExternal: boolean
-  slaTier: BotCapabilitySlaTier
-  slaDeadlineAt: number
-  heartbeatAt: number
-  expiresAt: number
-  state: WatchdogLeaseState
-  lastFailureDiffFingerprint: string | null
-  updatedAt: number
-}
-
-type WatchdogLeaseDbRow = Record<string, string | number | null>
-
 const LEASE_SELECT = `ask_id, dispatch_id, target_bot, target_chat_id, pane_key, orca_session_id,
   bound_process_incarnation, bound_turn_id, primary_surface_kind, mounted_resources_json,
   surface_lock_key, lease_epoch, tainted_external, sla_tier, sla_deadline_at, heartbeat_at,
   expires_at, state, last_failure_diff_fingerprint, updated_at`
-
-function toLeaseRecord(row: WatchdogLeaseDbRow): WatchdogLeaseRecord {
-  return {
-    askId: String(row.ask_id),
-    dispatchId: (row.dispatch_id as string | null) ?? null,
-    targetBot: String(row.target_bot),
-    targetChatId: String(row.target_chat_id),
-    paneKey: (row.pane_key as string | null) ?? null,
-    orcaSessionId: (row.orca_session_id as string | null) ?? null,
-    boundProcessIncarnation: (row.bound_process_incarnation as string | null) ?? null,
-    boundTurnId: (row.bound_turn_id as string | null) ?? null,
-    primarySurfaceKind: row.primary_surface_kind as TaskPrimarySurfaceKind,
-    mountedResourcesJson: String(row.mounted_resources_json),
-    surfaceLockKey: (row.surface_lock_key as string | null) ?? null,
-    leaseEpoch: Number(row.lease_epoch),
-    taintedExternal: Number(row.tainted_external) === 1,
-    slaTier: row.sla_tier as BotCapabilitySlaTier,
-    slaDeadlineAt: Number(row.sla_deadline_at),
-    heartbeatAt: Number(row.heartbeat_at),
-    expiresAt: Number(row.expires_at),
-    state: row.state as WatchdogLeaseState,
-    lastFailureDiffFingerprint: (row.last_failure_diff_fingerprint as string | null) ?? null,
-    updatedAt: Number(row.updated_at)
-  }
-}
 
 export type AcquireFencedResourceLeaseInput = {
   askId: string
@@ -104,8 +61,21 @@ export type AcquireFencedResourceLeaseInput = {
 export function getWatchdogLease(db: OrchestrationDb, askId: string): WatchdogLeaseRecord | null {
   const row = db.db
     .prepare(`SELECT ${LEASE_SELECT} FROM cross_bot_watchdog_leases WHERE ask_id = ?`)
-    .get(askId) as WatchdogLeaseDbRow | undefined
-  return row ? toLeaseRecord(row) : null
+    .get(askId)
+  return toWatchdogLeaseRecord(row)
+}
+
+function readMaxLeaseEpoch(db: OrchestrationDb, lockKey: string): number {
+  const raw = db.db
+    .prepare(
+      'SELECT MAX(lease_epoch) AS max_epoch FROM cross_bot_watchdog_leases WHERE surface_lock_key = ?'
+    )
+    .get(lockKey)
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return 0
+  }
+  const maxEpoch = Object.fromEntries(Object.entries(raw)).max_epoch
+  return typeof maxEpoch === 'number' ? maxEpoch : 0
 }
 
 /** Acquires a fenced lease enforcing at most 1 exclusive surface_lock_key per dispatch. */
@@ -126,14 +96,7 @@ export function acquireFencedResourceLease(
   const db = orchestrationDb.db
   try {
     return runLifecycleWriteTransaction(db, 'acquire_fenced_resource_lease', () => {
-      const prior = lockKey
-        ? (db
-            .prepare(
-              'SELECT MAX(lease_epoch) AS max_epoch FROM cross_bot_watchdog_leases WHERE surface_lock_key = ?'
-            )
-            .get(lockKey) as { max_epoch: number | null } | undefined)
-        : undefined
-      const nextEpoch = prior && typeof prior.max_epoch === 'number' ? prior.max_epoch + 1 : 1
+      const nextEpoch = lockKey ? readMaxLeaseEpoch(orchestrationDb, lockKey) + 1 : 1
       db.prepare(
         `INSERT INTO cross_bot_watchdog_leases (
            ask_id, dispatch_id, target_bot, target_chat_id, pane_key, orca_session_id,
@@ -172,6 +135,13 @@ export function acquireFencedResourceLease(
     }
     throw error
   }
+}
+
+export function deleteUncommittedWatchdogLease(
+  orchestrationDb: OrchestrationDb,
+  askId: string
+): void {
+  orchestrationDb.db.prepare('DELETE FROM cross_bot_watchdog_leases WHERE ask_id = ?').run(askId)
 }
 
 function transitionLeaseState(
@@ -268,8 +238,14 @@ export class ExecutionSurfaceProvisioner {
   prepareStaging = (writablePath: string, dispatchId: string) =>
     prepareStagedWritableDir({ ...this.pathOptions, writablePath, dispatchId })
 
-  commitStaging = (writablePath: string, dispatchId: string) =>
-    commitStagedWritableDir({ ...this.pathOptions, writablePath, dispatchId })
+  abortStaging = (writablePath: string, dispatchId: string) =>
+    abortStagedWritableDir({ ...this.pathOptions, writablePath, dispatchId })
+
+  commitStaging = (
+    writablePath: string,
+    dispatchId: string,
+    options?: Pick<CommitStagedWritableDirOptions, 'moveFile'>
+  ) => commitStagedWritableDir({ ...this.pathOptions, ...options, writablePath, dispatchId })
 
   pauseForAuthChallenge = (askId: string, now?: number) =>
     pauseForAuthChallenge(this.orchestrationDb, askId, now)

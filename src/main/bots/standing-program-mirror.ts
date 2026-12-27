@@ -53,6 +53,40 @@ export function controlPlaneProgramMirrorPath(
   return join(controlPlaneDirectory(userDataPath), 'programs', `${safeId}.manifest.json`)
 }
 
+export function parseProgramManifestDbRow(raw: unknown): ProgramManifestDbRow | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return null
+  }
+  const row = Object.fromEntries(Object.entries(raw))
+  const phase = row.phase
+  if (
+    typeof row.program_id !== 'string' ||
+    (phase !== 'setup' && phase !== 'observe' && phase !== 'active' && phase !== 'archived') ||
+    typeof row.manifest_json !== 'string' ||
+    typeof row.approved_by_owner_at !== 'string' ||
+    typeof row.updated_at !== 'string'
+  ) {
+    return null
+  }
+  return {
+    program_id: row.program_id,
+    phase,
+    observe_started_at: typeof row.observe_started_at === 'string' ? row.observe_started_at : null,
+    manifest_json: row.manifest_json,
+    approved_by_owner_at: row.approved_by_owner_at,
+    updated_at: row.updated_at
+  }
+}
+
+export function extractManifestFromDecisionCard(decisionCardJson: string): StandingProgramManifest {
+  const parsed: unknown = JSON.parse(decisionCardJson)
+  const manifest =
+    parsed && typeof parsed === 'object' && !Array.isArray(parsed) && 'manifest' in parsed
+      ? parsed.manifest
+      : undefined
+  return StandingProgramManifestSchema.parse(manifest)
+}
+
 export function toProgramRecord(row: ProgramManifestDbRow): StandingProgramRecord {
   const parsed = StandingProgramManifestSchema.parse(JSON.parse(row.manifest_json))
   return {

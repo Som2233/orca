@@ -29,6 +29,11 @@ import {
 } from '../../shared/execution-host/execution-host'
 import type { BotWorkspacePlace } from '../../shared/bots/bot-spawned-agent-mute'
 import { listeningClients } from './orchestration/federation/client-asks/client-ask-listeners'
+import { botHomeFolder } from '../bots/bot-home'
+import {
+  BotCapabilityBundleStore,
+  registerRuntimeCapabilityBundleStore
+} from '../bot-capabilities/bot-capability-bundle-store'
 import { OrcaRuntimeWithBots } from './orca-runtime-bots'
 
 /** The bot side of the structured chat host and phone attention, layered on the bots it reads. */
@@ -83,9 +88,19 @@ export abstract class OrcaRuntimeWithBotSessionHost extends OrcaRuntimeWithBots 
     store: () => RuntimeStore,
     wire: typeof botStructuredSessionWiring
   ) {
+    const capabilityBundles = new BotCapabilityBundleStore(this.getOrchestrationDb())
+    registerRuntimeCapabilityBundleStore(capabilityBundles)
+    const botsAtInstall = this.store?.getBots?.() ?? []
+    for (const bot of botsAtInstall) {
+      void capabilityBundles
+        .migrateBotHomeCapabilitiesToSql({ botId: bot.id, botHome: botHomeFolder(bot) })
+        .catch((error: unknown) => {
+          console.warn('[bots] migrating bot capabilities to SQLite failed', bot.id, error)
+        })
+    }
     const botDeps = wire({
       store,
-      botsAtInstall: this.store?.getBots?.() ?? [],
+      botsAtInstall,
       bots: this.bots,
       rootOfSession: (sessionId) => createChatOrcaSessionIdResolver()(sessionId),
       chats: botChatJournal(),
@@ -101,7 +116,9 @@ export abstract class OrcaRuntimeWithBotSessionHost extends OrcaRuntimeWithBots 
       pairedBotRosters: this.pairedBotRosters.read,
       clientName: (installationId) => listeningClients(this, installationId)[0]?.name ?? null,
       scrubToolSecrets: (bot, agent) => this.scrubBotToolSecrets(bot, agent),
-      imessageBotId: () => this.imessageHost?.connectedBotId() ?? null
+      imessageBotId: () => this.imessageHost?.connectedBotId() ?? null,
+      capabilityBundles,
+      primaryBotId: () => store().getUI?.()?.primaryBotId ?? null
     })
     return {
       owedItemAttachmentUploads: (stateDirectory: string, root: string) =>

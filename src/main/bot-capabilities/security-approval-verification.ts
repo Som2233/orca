@@ -18,19 +18,60 @@ export type SecurityApprovalRow = {
   expires_at: number
 }
 
+const VALID_SECURITY_APPROVAL_KINDS = new Set<string>([
+  'capability_bundle_apply',
+  'm3_action_grant',
+  'skill_script_promotion',
+  'standing_program_activate'
+])
+
+function isSecurityApprovalKind(value: unknown): value is SecurityApprovalKind {
+  return typeof value === 'string' && VALID_SECURITY_APPROVAL_KINDS.has(value)
+}
+
+function parseSecurityApprovalRow(raw: unknown): SecurityApprovalRow | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return null
+  }
+  const row = Object.fromEntries(Object.entries(raw))
+  if (
+    typeof row.approval_id !== 'string' ||
+    !isSecurityApprovalKind(row.approval_kind) ||
+    typeof row.target_ref_id !== 'string' ||
+    typeof row.payload_digest !== 'string' ||
+    typeof row.decision_card_json !== 'string' ||
+    typeof row.status !== 'string' ||
+    typeof row.expires_at !== 'number'
+  ) {
+    return null
+  }
+  return {
+    approval_id: row.approval_id,
+    approval_kind: row.approval_kind,
+    target_ref_id: row.target_ref_id,
+    payload_digest: row.payload_digest,
+    decision_card_json: row.decision_card_json,
+    status: row.status,
+    decided_by_caller_kind:
+      typeof row.decided_by_caller_kind === 'string' ? row.decided_by_caller_kind : null,
+    expires_at: row.expires_at
+  }
+}
+
 export function readSecurityApprovalRow(
   orchestrationDb: OrchestrationDb,
   approvalId: string,
   expectedKind: SecurityApprovalKind
 ): SecurityApprovalRow {
-  const row = orchestrationDb.db
+  const raw = orchestrationDb.db
     .prepare(
       `SELECT approval_id, approval_kind, target_ref_id, payload_digest, decision_card_json,
               status, decided_by_caller_kind, expires_at
        FROM security_approval_requests
        WHERE approval_id = ?`
     )
-    .get(approvalId) as SecurityApprovalRow | undefined
+    .get(approvalId)
+  const row = parseSecurityApprovalRow(raw)
   if (!row || row.approval_kind !== expectedKind) {
     throw new OrchestrationError(
       'approval_not_found',
