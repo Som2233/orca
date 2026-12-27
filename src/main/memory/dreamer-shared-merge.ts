@@ -19,7 +19,7 @@ import {
   WORKFLOW_VERIFIED_MIN_DISTINCT_ITEMS,
   WORKFLOW_VERIFIED_MIN_SUCCESS,
   type PlannedFileWrite
-} from './dreamer-merge-helpers'
+} from './dreamer-capacity-format'
 import type { ParsedInboxNote } from './dreamer-reconciler'
 import {
   assertContainedMemoryPath,

@@ -2,6 +2,7 @@
 import { callRuntimeRpc } from '@/runtime/rpc/calls/runtime-rpc-call'
 import { targetBotDecisionCard } from '@/lib/agent-session/open/bot-link-item-target'
 import { activateStructuredAgentSessionTab } from '@/lib/agent-session/structured-agent-session-tab-activation'
+import { ownWorkspaceEntries } from '@/lib/workspace/ownership/own-workspace-entries'
 import { appStoreActions } from '@/store/actions'
 import { useAppStore } from '@/store/index'
 import type { SecurityApprovalCardItem } from '../native-chat/bot-items/decision-card/security-approval-client'
@@ -99,7 +100,7 @@ export function jumpToApprovalOriginSession(approval: SecurityApprovalCardItem):
     questionId: approval.approvalId
   })
   const state = useAppStore.getState()
-  for (const [worktreeId, tabs] of Object.entries(state.unifiedTabsByWorktree)) {
+  for (const [worktreeId, tabs] of ownWorkspaceEntries(state.unifiedTabsByWorktree)) {
     const match = tabs.find(
       (tab) => tab.contentType === 'agent-session' && tab.entityId === approval.originSessionId
     )

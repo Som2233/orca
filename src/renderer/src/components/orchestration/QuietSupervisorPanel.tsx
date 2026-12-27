@@ -10,6 +10,7 @@ import {
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useTranslate } from '@/i18n/use-translate'
+import { installWindowVisibilityInterval } from '@/lib/window-activity/window-visibility-interval'
 import { appStoreActions } from '@/store/actions'
 import { NativeChatDecisionActionForm } from '../native-chat/bot-items/decision-card/NativeChatDecisionActionForm'
 import {
@@ -160,13 +161,16 @@ export function QuietSupervisorPanel(): React.JSX.Element | null {
         }
       })
     }
-    run()
     const stopSub = subscribeSecurityApprovalsChanged(run)
-    const timer = window.setInterval(run, POLL_INTERVAL_MS)
+    const stopInterval = installWindowVisibilityInterval({
+      run,
+      intervalMs: POLL_INTERVAL_MS,
+      slowWhileUnfocused: true
+    })
     return () => {
       active = false
       stopSub()
-      window.clearInterval(timer)
+      stopInterval()
     }
   }, [])
 

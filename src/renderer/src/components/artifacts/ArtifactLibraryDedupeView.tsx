@@ -51,12 +51,12 @@ function CasDeliverableRow({ item }: { item: CasDeliverableItemView }): React.JS
         includePreview: true
       })
       setPreview(result)
+      setLoadingPreview(false)
     } catch {
+      setLoadingPreview(false)
       toast.error(
         t('artifacts.casLibrary.previewLoadFailed', 'Could not load deliverable preview.')
       )
-    } finally {
-      setLoadingPreview(false)
     }
   }
 
@@ -257,10 +257,10 @@ export function ArtifactLibraryDedupeView(): React.JSX.Element {
       })
       setItems(response.items)
       setTotalUniqueHashes(response.totalUniqueHashes)
+      setLoading(false)
     } catch {
       setItems([])
       setTotalUniqueHashes(0)
-    } finally {
       setLoading(false)
     }
   }, [])

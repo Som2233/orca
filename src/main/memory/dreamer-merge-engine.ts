@@ -17,7 +17,7 @@ import {
   toReaddHistoryRows,
   topicForKind,
   type PlannedFileWrite
-} from './dreamer-merge-helpers'
+} from './dreamer-capacity-format'
 import type { ParsedInboxNote } from './dreamer-reconciler'
 import { planSharedDomainMerge } from './dreamer-shared-merge'
 import {
@@ -34,7 +34,7 @@ export {
   WORKFLOW_VERIFIED_MIN_DISTINCT_ITEMS,
   WORKFLOW_VERIFIED_MIN_SUCCESS,
   type PlannedFileWrite
-} from './dreamer-merge-helpers'
+} from './dreamer-capacity-format'
 
 export type MergePlanResult = {
   writes: PlannedFileWrite[]

@@ -171,14 +171,14 @@ export function BotCapabilityBundle4DSection({
           : t('botCapabilities.bundle4d.rejectedToast', 'Capability bundle proposal rejected.')
       )
       await onApprovalDecided()
+      setSubmitting(null)
     } catch (error) {
+      setSubmitting(null)
       toast.error(
         error instanceof Error
           ? error.message
           : t('botCapabilities.bundle4d.decisionFailed', 'Failed to decide capability proposal.')
       )
-    } finally {
-      setSubmitting(null)
     }
   }
 

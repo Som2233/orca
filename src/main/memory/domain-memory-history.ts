@@ -6,7 +6,6 @@ import { BOT_MEMORY_HISTORY_DAYS } from '../../shared/bots/bot-memory-history'
 import type { DreamerMode } from '../../shared/memory/three-domain-memory-types'
 import { isPlainRecord } from '../../shared/validation/plain-record'
 import { writeFileDurable, durableWriteTempPath } from '../filesystem/durable-file-write'
-import { writeOwnerOnlyFileDurable } from '../filesystem/owner-only-durable-file-write'
 import { getProfileUserDataPath } from '../orca-profiles/profile-storage-paths'
 import {
   assertContainedMemoryPath,
@@ -17,6 +16,12 @@ import {
 const DAY_MS = 24 * 60 * 60 * 1000
 const MAX_SNAPSHOTS_PER_SCOPE = 200
 export const DOMAIN_MEMORY_HISTORY_DAYS = BOT_MEMORY_HISTORY_DAYS
+
+async function writePrivateJsonDurable(filePath: string, content: string): Promise<void> {
+  await fsp.mkdir(dirname(filePath), { recursive: true })
+  await writeFileDurable(durableWriteTempPath(filePath), filePath, content)
+  await fsp.chmod(filePath, 0o600).catch(() => {})
+}
 
 export type DomainMemoryFileSnapshot = {
   relativePath: string
@@ -157,7 +162,7 @@ export async function appendDomainMemorySnapshot(
   }
   const next = [entry, ...existing].slice(0, MAX_SNAPSHOTS_PER_SCOPE)
   const filePath = domainMemoryHistoryFilePath(safeKey, options.userDataPath)
-  await writeOwnerOnlyFileDurable(filePath, `${JSON.stringify(next, null, 2)}\n`)
+  await writePrivateJsonDurable(filePath, `${JSON.stringify(next, null, 2)}\n`)
   return entry
 }
 
@@ -275,7 +280,7 @@ export async function writeDreamerModeConfig(
     mode,
     updatedAt: new Date(now()).toISOString()
   }
-  await writeOwnerOnlyFileDurable(
+  await writePrivateJsonDurable(
     dreamerConfigPath(userDataPath),
     `${JSON.stringify(config, null, 2)}\n`
   )

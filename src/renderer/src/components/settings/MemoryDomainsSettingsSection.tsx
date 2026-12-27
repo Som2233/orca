@@ -34,9 +34,9 @@ export function MemoryDomainsSettingsSection(): React.JSX.Element {
       const response = await listMemoryDomainsClient()
       setDomains(response.domains)
       setDreamerMode(response.dreamerMode)
+      setLoading(false)
     } catch {
       setDomains([])
-    } finally {
       setLoading(false)
     }
   }, [])
@@ -87,14 +87,14 @@ export function MemoryDomainsSettingsSection(): React.JSX.Element {
           setHistoryRows(updated.rows)
         }
       }
+      setRunningDreamer(false)
     } catch (error) {
+      setRunningDreamer(false)
       toast.error(
         error instanceof Error
           ? error.message
           : t('settings.memoryDomains.dreamerFailed', 'Failed to run Dreamer.')
       )
-    } finally {
-      setRunningDreamer(false)
     }
   }
 
@@ -109,9 +109,9 @@ export function MemoryDomainsSettingsSection(): React.JSX.Element {
     try {
       const response = await listDomainHistoryClient(scope)
       setHistoryRows(response.rows)
+      setLoadingHistory(false)
     } catch {
       setHistoryRows([])
-    } finally {
       setLoadingHistory(false)
     }
   }
@@ -130,14 +130,14 @@ export function MemoryDomainsSettingsSection(): React.JSX.Element {
       if (refreshedHistory) {
         setHistoryRows(refreshedHistory.rows)
       }
+      setUndoingId(null)
     } catch (error) {
+      setUndoingId(null)
       toast.error(
         error instanceof Error
           ? error.message
           : t('settings.memoryDomains.undoFailed', 'Could not undo memory snapshot.')
       )
-    } finally {
-      setUndoingId(null)
     }
   }
 

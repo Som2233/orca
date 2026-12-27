@@ -686,6 +686,8 @@
 1 src/main/mcp-servers/terminal/terminal-mcp-servers.ts # wslGuestOrcaLauncher: the managed WSL CLI launcher, resolved once per data folder per run
 3 src/main/mcp-servers/terminal/terminal-mcp-wsl-servers.ts # resolves the managed WSL CLI launcher (getManagedWslCliDir) once per data folder per run; settleWslAutomountRoot reads a distro mount root once per distro start (cached after)
 1 src/main/memory/hydrate-local-pty-registry.ts
+1 src/main/memory/workflow-skill-exporter.ts # single-transaction SQLite authority write inserting desktop-only skill_script_promotion security_approval_requests row (SRC-34)
+1 src/main/memory/workflow-skill-vault-installer.ts # single-transaction SQLite authority write auto-unmounting broken workflow skill from bot_capability_bundles (SRC-34)
 13 src/main/mimo/hook-service.ts
 1 src/main/muse-usage/muse-usage-provider.ts
 1 src/main/muse-usage/store.ts
