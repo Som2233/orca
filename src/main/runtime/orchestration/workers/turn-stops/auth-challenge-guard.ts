@@ -120,9 +120,11 @@ export async function freezeLeaseForAuthChallenge(
     return lease
   })
 
-  if (input.scopeKey) {
+  const resolvedScopeKey =
+    input.scopeKey?.trim() || (frozen.targetBot ? `bot-${frozen.targetBot}` : '')
+  if (resolvedScopeKey) {
     await transcribePitfallNote({
-      scope: input.scopeKey,
+      scope: resolvedScopeKey,
       reason: 'auth_or_rate_limit_challenge',
       summary: `Auth/rate-limit challenge frozen on ${frozen.surfaceLockKey ?? frozen.askId}: ${input.reason}`,
       evidenceLines: [
@@ -136,7 +138,7 @@ export async function freezeLeaseForAuthChallenge(
       db,
       memoryRoot: input.memoryRoot,
       now: new Date(now)
-    })
+    }).catch(() => undefined)
   }
 
   return { lease: frozen, approvalId, frozenEpoch: frozen.leaseEpoch }

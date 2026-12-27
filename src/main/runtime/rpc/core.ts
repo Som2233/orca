@@ -92,9 +92,7 @@ export type PairingAdminRpcContext = {
   revokeDevice(deviceId: string): PairingRevokeDeviceResult
 }
 
-export type RpcEnvelopeMeta = {
-  runtimeId: string
-}
+export type RpcEnvelopeMeta = { runtimeId: string }
 
 export type RpcSuccess = {
   id: string
@@ -128,6 +126,8 @@ export type RpcRequest = {
   orchestrationPeerRun?: unknown
   compatibilityInvocationId?: string
   orchestrationCompatibilityEvidence?: OrchestrationCompatibilityEvidence
+  /** Out-of-band host-issued session caller token (SRC-14); survives Zod param parsing. */
+  sessionCallerToken?: string
   // Untrusted wire evidence; runtime-source-admission validates it.
   expectedRuntimeSource?: unknown
   // Phone-supplied runtime target; validate at its point of use.
@@ -154,6 +154,8 @@ export type RpcContext = {
   connectionId?: string
   // Local Electron full-window key ('main' or UUID); absent for phones, paired desktops, agents, and CLI.
   windowKey?: string
+  /** Out-of-band host-issued session caller token carried on the RPC envelope (SRC-14). */
+  sessionCallerToken?: string
   // An unsubscribe cannot retire a registration created after its dispatch began.
   subscriptionRegistrationVersion?: number
   structuredAgentCliSourceEvidence?: StructuredAgentCliSourceEvidence

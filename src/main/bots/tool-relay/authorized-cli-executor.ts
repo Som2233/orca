@@ -91,7 +91,7 @@ export function markLeaseTaintedExternal(
   })
 }
 
-const SHELL_METACHAR_ARG_PATTERN = /(?:^|\s)(?:&&|\|\||;|\|)(?:\s|$)|`|\$\(/
+const SHELL_METACHAR_ARG_PATTERN = /(?:&&|\|\||[;|`\r\n]|\$\(|%[A-Za-z_][A-Za-z0-9_]*%)/
 
 export function hasSuspiciousShellInjectionArg(args: readonly string[]): boolean {
   return args.some((arg) => arg.includes('\0') || SHELL_METACHAR_ARG_PATTERN.test(arg))

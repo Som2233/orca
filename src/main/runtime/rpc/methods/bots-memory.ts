@@ -34,10 +34,7 @@ import {
 } from '../../../memory/three-domain-memory-service'
 import { errorMessage } from '../../../../shared/errors/error-message'
 import { sessionCallerOf } from '../../orchestration/addressing/orchestration-caller-identity'
-import {
-  ORCA_SESSION_CALLER_TOKEN_ENV,
-  resolveSessionCallerToken
-} from '../dispatch/caller-session-token-registry'
+import { resolveSessionCallerToken } from '../dispatch/caller-session-token-registry'
 import { namedOrCallerBot } from './bots-caller-bot'
 import { readBotChats } from './bots-chats'
 import { isAgentRpcCaller } from '../callers/rpc-caller-identity'
@@ -175,11 +172,13 @@ function wrapMemoryDomainError(error: unknown): never {
 
 export async function executeMemoryNoteRpc(
   params: Parameters<typeof writeThreeDomainMemoryNote>[0],
-  context: Pick<RpcContext, 'caller' | 'orchestrationCaller' | 'runtime'>,
+  context: Pick<RpcContext, 'caller' | 'orchestrationCaller' | 'sessionCallerToken'> & {
+    runtime: Pick<RpcContext['runtime'], 'getOrchestrationDb'>
+  },
   options?: { memoryRoot?: string }
 ) {
   const authenticatedSession = sessionCallerOf(context.orchestrationCaller)
-  const tokenBinding = resolveSessionCallerToken(process.env[ORCA_SESSION_CALLER_TOKEN_ENV])
+  const tokenBinding = resolveSessionCallerToken(context.sessionCallerToken)
   const authenticatedSessionId =
     authenticatedSession?.orcaSessionId ??
     authenticatedSession?.sessionId ??

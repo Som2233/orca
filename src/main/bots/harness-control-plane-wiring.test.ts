@@ -226,7 +226,7 @@ describe('Harness P1 main wiring: bot items, preamble, Depth-1 & handback (SRC-0
     ).not.toThrow()
   })
 
-  it('exempts auth_challenge from reassignment_count escalation and wakes coordinator mailbox on handback (SRC-13, M-04)', () => {
+  it('exempts auth_challenge from reassignment_count escalation and wakes coordinator mailbox on handback (SRC-13, M-04)', async () => {
     const db = new OrchestrationDb(':memory:')
     try {
       const run = db.createRun({
@@ -274,7 +274,7 @@ describe('Harness P1 main wiring: bot items, preamble, Depth-1 & handback (SRC-0
       // Repeated auth_challenge handbacks NEVER increment reassignment_count or trip escalation
       // and wake the coordinator immediately via runtime.notifyMessageArrived.
       const wakeups: { to: string; type: string }[] = []
-      const firstAuth = executeOrchestrationHandBack(
+      const firstAuth = await executeOrchestrationHandBack(
         {
           getOrchestrationDb: () => db,
           notifyMessageArrived: (to, type) => {

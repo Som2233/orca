@@ -1,6 +1,8 @@
 // Atomic post-probe lease release, SLA timer cancellation, and staging commit for SRC-19.
 import { lstat } from 'node:fs/promises'
 import { join } from 'node:path'
+import { parseOrcaSessionAddress } from '../../../../../../shared/agent-session/identity/orca-session-address'
+import type { DeliverableArtifactMetadata } from '../../../../../../shared/native-chat/artifacts/deliverable-artifact-types'
 import {
   commitCrossBotDispatchStagingOnReply,
   resolveCrossBotDispatchLeaseOnReply
@@ -11,9 +13,66 @@ import {
   type WatchdogLeaseRecord
 } from '../../../../../bots/execution-surface-provisioner'
 import type { MountPathValidationOptions } from '../../../../../bot-capabilities/mount-path-policy'
+import type { OrchestrationEntryCaller } from '../../../../orchestration/addressing/orchestration-caller-identity'
+import {
+  runLiveReplyVerificationPipeline,
+  type LiveReplyVerificationOutput
+} from '../../../../orchestration/coordinator/verification/reply-verification-lifecycle'
 import type { OrchestrationDb } from '../../../../orchestration/db/orchestration-db'
+import type { MessageRow } from '../../../../orchestration/db/orchestration-records'
+import type { OrcaRuntimeService } from '../../../../orca-runtime'
 import type { CrossBotAskWatchdog } from '../../../../orchestration/workers/turn-stops/cross-bot-ask-watchdog'
 import { cancelRuntimeWatchdogLease } from '../../../../orchestration/workers/turn-stops/harness-runtime-lifecycle'
+import {
+  anchorStagedReplyArtifactsToCas,
+  cleanupUnverifiedStagedArtifacts,
+  stageReplyArtifactsForRecipient,
+  type ReplyArtifactInput
+} from './reply-artifacts'
+
+/** Stages reply artifacts without CAS write, runs Step 1/verifier probes, then anchors to CAS only on pass. */
+export async function stageVerifyAndAnchorReplyArtifacts(input: {
+  runtime: OrcaRuntimeService
+  db: OrchestrationDb
+  original: MessageRow
+  recipient: { to: string; runId?: string }
+  orchestrationCaller: OrchestrationEntryCaller | undefined
+  replyBody: string
+  artifacts: readonly ReplyArtifactInput[] | undefined
+}): Promise<{
+  stagedArtifacts: DeliverableArtifactMetadata[]
+  verifiedReply: LiveReplyVerificationOutput
+}> {
+  const recipientSessionId =
+    parseOrcaSessionAddress(input.recipient.to) ??
+    (input.recipient.runId
+      ? (input.db.getRun(input.recipient.runId)?.coordinator_orca_session_id ?? null)
+      : null)
+  const stagedArtifacts = await stageReplyArtifactsForRecipient({
+    runtime: input.runtime,
+    db: input.db,
+    original: input.original,
+    recipient: input.recipient,
+    orchestrationCaller: input.orchestrationCaller,
+    artifacts: input.artifacts,
+    anchorToCas: false
+  })
+  let verifiedReply: LiveReplyVerificationOutput
+  try {
+    verifiedReply = await runLiveReplyVerificationPipeline({
+      db: input.db,
+      askId: input.original.id,
+      replyBody: input.replyBody,
+      recipientSessionId,
+      stagedArtifacts
+    })
+  } catch (error) {
+    await cleanupUnverifiedStagedArtifacts({ stagedArtifacts, recipientSessionId })
+    throw error
+  }
+  await anchorStagedReplyArtifactsToCas({ stagedArtifacts, recipientSessionId })
+  return { stagedArtifacts, verifiedReply }
+}
 
 export type ReleaseLeaseAfterVerifiedReplyResult = {
   released: boolean

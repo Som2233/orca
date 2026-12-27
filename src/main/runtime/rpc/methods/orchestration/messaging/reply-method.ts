@@ -4,12 +4,9 @@ import type { OrchestrationDb } from '../../../../orchestration/db/orchestration
 import type { MessageRow } from '../../../../orchestration/db/orchestration-records'
 import type { OrcaRuntimeService } from '../../../../orca-runtime'
 import { resolveBareOrchestrationRecipient } from './recipient-routing'
-import {
-  isOrcaSessionId,
-  parseOrcaSessionAddress
-} from '../../../../../../shared/agent-session/identity/orca-session-address'
+import { isOrcaSessionId } from '../../../../../../shared/agent-session/identity/orca-session-address'
 import { ORCA_SESSION_ADDRESS_PREFIX } from '../../../../../../shared/agent-session/identity/orca-session-address-prefix'
-import { rejectUnsupportedReplyArtifacts, stageReplyArtifactsForRecipient } from './reply-artifacts'
+import { rejectUnsupportedReplyArtifacts } from './reply-artifacts'
 import { answerSenderRelayReport } from '../../../../orchestration/mailbox/senders/answer-sender-relay-report'
 import { defineOrchestrationMethod } from '../access/orchestration-method-access'
 import { deliverQuestionAnswer } from '../../../../orchestration/mailbox/questions/question-answer-delivery'
@@ -26,8 +23,6 @@ import {
   replayMutationNudge
 } from './mutation-replay-nudge'
 import { botAnswerPayload, groupAnswerTurn } from './bot-request-outcome'
-import { commitCrossBotDispatchStagingOnReply } from '../../../../../bots/cross-bot-dispatch-surface-lifecycle'
-import { runLiveReplyVerificationPipeline } from '../../../../orchestration/coordinator/verification/reply-verification-lifecycle'
 import { runtimeBotGroups } from '../../../../../bots/bot-group-runtime'
 import { resolveCheckedReplyRecipient } from './reply-follow-up'
 import { replyAccess } from './reply-access'
@@ -52,7 +47,10 @@ import {
 } from './legacy-attachment-recipient-refusal'
 import { supersededReplyWarning } from './superseded-reply-warning'
 import { withDeliveryHoldWarning } from './send-delivery-hold'
-import { releaseLeaseAfterVerifiedReply } from './reply-lease-release'
+import {
+  releaseLeaseAfterVerifiedReply,
+  stageVerifyAndAnchorReplyArtifacts
+} from './reply-lease-release'
 
 export const ORCHESTRATION_REPLY_METHOD = defineOrchestrationMethod({
   name: 'orchestration.reply',
@@ -216,22 +214,15 @@ export const ORCHESTRATION_REPLY_METHOD = defineOrchestrationMethod({
     )?.id
     // Read before the reply is stored, so a reply to one's own mail never counts as newer mail.
     const supersededWarning = supersededReplyWarning(db, original)
-    const stagedArtifacts = await stageReplyArtifactsForRecipient({
+    const { stagedArtifacts, verifiedReply } = await stageVerifyAndAnchorReplyArtifacts({
       runtime,
       db,
       original,
       recipient,
       orchestrationCaller,
+      replyBody: params.body,
       artifacts: params.artifacts
     })
-    const verifiedReply = await runLiveReplyVerificationPipeline({
-      db,
-      askId: original.id,
-      replyBody: params.body,
-      recipientSessionId: parseOrcaSessionAddress(recipient.to),
-      stagedArtifacts
-    })
-    await commitCrossBotDispatchStagingOnReply(db, original.id)
     // The answer's record and its mail commit together, so a crash between them can't keep one alone.
     const reply = runLifecycleWriteTransaction(db.db, 'reply_with_answer', () => {
       refuseLegacyAttachedRecipient(runtime, db, recipient.to, 'No reply was sent.')
@@ -255,9 +246,11 @@ export const ORCHESTRATION_REPLY_METHOD = defineOrchestrationMethod({
     if (answerTurn) {
       runtimeBotGroups(runtime).saveAnswer(answerTurn, verifiedReply.body)
     }
-    await releaseLeaseAfterVerifiedReply({ db, askId: original.id, skipStagingCommit: true }).catch(
-      () => undefined
-    )
+    await releaseLeaseAfterVerifiedReply({
+      db,
+      askId: original.id,
+      skipStagingCommit: false
+    }).catch(() => undefined)
 
     const warnings = [recipient.warning, supersededWarning].filter(
       (warning) => warning !== undefined

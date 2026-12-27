@@ -3,11 +3,6 @@ import type { Bot } from '../../shared/bot-types'
 import { createBotProviderSwitchWiring } from './bot-provider-switch-sync'
 import { BoundedMap } from '../../shared/collections/bounded-map'
 import { botHomeFolder, localBotHomeFilesystem } from './bot-home'
-import {
-  issueSessionCallerToken,
-  ORCA_SESSION_CALLER_TOKEN_ENV,
-  revokeCallerTokensForSession
-} from '../runtime/rpc/dispatch/caller-session-token-registry'
 import { createBotContextClearedHook } from './bot-home-clear'
 import { createBotLookupIndex } from '../../shared/bots/bot-lookup-index'
 import {
@@ -89,7 +84,6 @@ export function botStructuredSessionWiring(
     return bot ? getBotMcpWorkspaceKey(bot, deps.store()) : undefined
   }
   const liveSkills = new Set<string>()
-  const issuedTokenSessions = new Set<string>()
   const disabledOf = (bot: Bot | undefined, store = deps.store()) =>
     bot ? getBotProjectDisabledSkills(bot, store) : undefined
   const turnContext = createBotTurnContext(
@@ -175,13 +169,8 @@ export function botStructuredSessionWiring(
     resolveSessionEnv: async (record, launch) => {
       const bot = botOfRecord(record)
       const env = await resolveBotSessionEnv(bot, deps.store(), record.provider, launch)
-      const { token } = issueSessionCallerToken({
-        orcaSessionId: record.sessionId,
-        processIncarnation: launch?.cwd ?? record.sessionId,
-        botId: bot?.id ?? null
-      })
-      issuedTokenSessions.add(record.sessionId)
-      return { ...env, [ORCA_SESSION_CALLER_TOKEN_ENV]: token }
+      const token = harness.mintSessionCallerToken(record.sessionId, bot?.id ?? null)
+      return { ...env, [harness.callerTokenEnvKey]: token }
     },
     // The agent turned its roots down after launch: its next turn gets the list.
     reportSessionLinkedSkills: (sessionId, linkedSkills) => {
@@ -203,9 +192,19 @@ export function botStructuredSessionWiring(
     // Every session: a bot's own tools in its home, and the host's MCP servers where they're on.
     resolveSessionToolServers: async (record, launchDirectory, relays, spawnToken) => {
       const bot = botOfRecord(record)
+      const harnessBundle = bot ? harness.getActiveBundle(bot.id) : null
+      const harnessMcp =
+        bot && harnessBundle
+          ? {
+              enabled: true,
+              sessionId: record.sessionId,
+              callerToken: harness.ensureSessionCallerToken(record.sessionId, bot.id)
+            }
+          : undefined
       const { tools, launched } = await sessionMcpLaunchTools(bot, record, launchDirectory, {
         relays,
         ...(spawnToken ? { spawnToken } : {}),
+        ...(harnessMcp ? { harnessMcp } : {}),
         isHostMcpEnabled: () => botOfRecord(record)?.hostMcpServers === true,
         ...(bot ? { workspaceKey: getBotMcpWorkspaceKey(bot, deps.store()) } : {})
       })
@@ -285,10 +284,7 @@ export function botStructuredSessionWiring(
         deps.turnReplied(sessionId, turnId, placed)
       },
       dispose: () => {
-        for (const sessionId of issuedTokenSessions) {
-          revokeCallerTokensForSession(sessionId)
-        }
-        issuedTokenSessions.clear()
+        harness.revokeIssuedCallerTokens()
         ownSkills.dispose()
       }
     },

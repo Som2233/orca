@@ -1,12 +1,12 @@
 // Individual zero-token Step 1 probe runner implementations (SRC-15).
 import * as fsp from 'node:fs/promises'
-import { extname, join, resolve } from 'node:path'
+import { extname } from 'node:path'
 import type { z } from 'zod'
 import type { ComposableProbeKind } from '#shared/bot-capabilities/bot-capabilities-types'
-import { isPathEqualOrUnder } from '#shared/bot-capabilities/bot-capabilities-sanitizers'
 import { containsSecretText } from '../../../../../shared/bots/bot-text-scan'
 import type { DeliverableArtifactMetadata } from '../../../../../shared/native-chat/artifacts/deliverable-artifact-types'
-import { getProfileUserDataPath } from '../../../../orca-profiles/profile-storage-paths'
+
+export { runVaultSkillCheckScriptProbe } from './composable-script-probes'
 
 const TEXT_EXTENSIONS = new Set([
   '.md',
@@ -276,39 +276,4 @@ export async function runGitWorktreeProbe(
     }
   }
   return { probe: 'git_worktree_clean_and_test', passed: remediations.length === 0, remediations }
-}
-
-export async function runVaultSkillCheckScriptProbe(
-  input: RunComposableStep1ProbesInput,
-  runner: CommandRunnerFn
-): Promise<SingleProbeOutcome> {
-  const remediations: ProbeRemediationItem[] = []
-  const spec = input.vaultSkillCheckScript
-  if (!spec) {
-    return { probe: 'vault_skill_check_script', passed: true, remediations }
-  }
-  const userDataPath = input.userDataPath ?? getProfileUserDataPath()
-  const platform = input.platform ?? process.platform
-  const scriptsRoot = resolve(join(userDataPath, 'control-plane', 'scripts'))
-  const candidateReal = await fsp.realpath(spec.scriptPath).catch(() => null)
-  const rootReal = await fsp.realpath(scriptsRoot).catch(() => scriptsRoot)
-  if (!candidateReal || !isPathEqualOrUnder(candidateReal, rootReal, platform)) {
-    remediations.push({
-      probe: 'vault_skill_check_script',
-      code: 'unapproved_check_script_path',
-      message: 'Skill check script must live inside <userData>/control-plane/scripts/.'
-    })
-    return { probe: 'vault_skill_check_script', passed: false, remediations }
-  }
-  const program = spec.program ?? candidateReal
-  const args = spec.program ? [candidateReal, ...(spec.args ?? [])] : [...(spec.args ?? [])]
-  const res = await runner(program, args, { cwd: spec.cwd, timeoutMs: 60_000 })
-  if (res.exitCode !== 0) {
-    remediations.push({
-      probe: 'vault_skill_check_script',
-      code: 'skill_check_script_failed',
-      message: `Vault skill check script failed with exit code ${res.exitCode}: ${(res.stderr || res.stdout).trim().slice(0, 200)}`
-    })
-  }
-  return { probe: 'vault_skill_check_script', passed: remediations.length === 0, remediations }
 }

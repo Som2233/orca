@@ -35,12 +35,27 @@ import {
   registerRuntimeCapabilityBundleStore
 } from '../bot-capabilities/bot-capability-bundle-store'
 import { tryStampExternalOriginMessageTaint } from '../bots/external-taint-lease-stamp'
-import { installHarnessRuntimeLifecycle } from './orchestration/workers/turn-stops/harness-runtime-lifecycle'
+import {
+  mapAgentProviderToVerifierKind,
+  registerLiveBlindVerifierDispatcher
+} from './orchestration/coordinator/verification/reply-verification-inputs'
+import {
+  installHarnessRuntimeLifecycle,
+  resumeRuntimeAuthChallengeLease
+} from './orchestration/workers/turn-stops/harness-runtime-lifecycle'
+import { getLatestCallerTokenBindingForSession } from './rpc/dispatch/caller-session-token-registry'
 import { OrcaRuntimeWithBots } from './orca-runtime-bots'
 
 /** The bot side of the structured chat host and phone attention, layered on the bots it reads. */
 export abstract class OrcaRuntimeWithBotSessionHost extends OrcaRuntimeWithBots {
+  private harnessLifecycleDispose: (() => void) | null = null
+
   protected abstract scrubBotToolSecrets(bot: WiredBot, agent?: BotAgent): Promise<void>
+
+  protected disposeHarnessRuntimeLifecycle(): void {
+    this.harnessLifecycleDispose?.()
+    this.harnessLifecycleDispose = null
+  }
 
   protected abstract readonly restoredMailRedrive: RestoredMailRedrive
   protected abstract orchestrationDbPath(): string
@@ -93,7 +108,15 @@ export abstract class OrcaRuntimeWithBotSessionHost extends OrcaRuntimeWithBots 
     const orchestrationDb = this.getOrchestrationDb()
     const capabilityBundles = new BotCapabilityBundleStore(orchestrationDb)
     registerRuntimeCapabilityBundleStore(capabilityBundles)
-    installHarnessRuntimeLifecycle(orchestrationDb)
+    this.disposeHarnessRuntimeLifecycle()
+    const lifecycle = installHarnessRuntimeLifecycle(orchestrationDb)
+    this.harnessLifecycleDispose = lifecycle.dispose
+    registerLiveBlindVerifierDispatcher(null, () => {
+      const verifierBot = (this.store?.getBots?.() ?? []).find(
+        (candidate) => candidate.id === 'verifier' || candidate.name.toLowerCase() === 'verifier'
+      )
+      return mapAgentProviderToVerifierKind(verifierBot?.agent)
+    })
     const botsAtInstall = this.store?.getBots?.() ?? []
     for (const bot of botsAtInstall) {
       void capabilityBundles
@@ -128,6 +151,13 @@ export abstract class OrcaRuntimeWithBotSessionHost extends OrcaRuntimeWithBots 
       owedItemAttachmentUploads: (stateDirectory: string, root: string) =>
         this.botItems.owedCommentAttachmentUploads(stateDirectory, root),
       ...botDeps,
+      turnContext: {
+        ...botDeps.turnContext,
+        dispose: () => {
+          this.disposeHarnessRuntimeLifecycle()
+          botDeps.turnContext.dispose?.()
+        }
+      },
       resolveSessionEnv: async (record: AgentSessionRecord, launch?: SessionEnvLaunch) => {
         if (
           botDeps.isBotHome(record.location.workspaceId) ||
@@ -151,6 +181,27 @@ export abstract class OrcaRuntimeWithBotSessionHost extends OrcaRuntimeWithBots 
           message,
           this.wiredBotLookup.byHome(message.workspaceId)?.id ?? null
         )
+        try {
+          const db = this.getOrchestrationDb()
+          const paused = db.db
+            .prepare(
+              `SELECT l.ask_id FROM cross_bot_watchdog_leases l
+               JOIN security_approval_requests a ON a.target_ref_id = l.ask_id
+               WHERE l.orca_session_id = ? AND l.state = 'paused_auth_challenge' AND a.status = 'approved'
+               ORDER BY a.decided_at DESC LIMIT 1`
+            )
+            .get(message.sessionId)
+          if (paused && typeof paused.ask_id === 'string' && !message.joinsRunningTurn) {
+            const binding = getLatestCallerTokenBindingForSession(message.sessionId)
+            resumeRuntimeAuthChallengeLease(db, {
+              askId: paused.ask_id,
+              newTurnId: message.clientMessageId,
+              newProcessIncarnation: binding?.processIncarnation ?? null
+            })
+          }
+        } catch {
+          // Non-fatal resume check when DB is uninitialized.
+        }
         this.onChatMessageAdmitted(message)
       },
       onPermissionPicked: (sessionId: string, callerKey: string) =>

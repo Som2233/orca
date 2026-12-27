@@ -1,16 +1,16 @@
-import { defineMethod } from '../../core'
+import { defineTrackedBrowserMethod } from './browser-tracked-method'
 import { BrowserTarget } from '../../../../../shared/rpc-contract/rpc-param-primitives'
 import { Reload } from '../../../../../shared/rpc-contract/browser/browser-core-params'
 
 export const BROWSER_PAGE_LOAD_METHODS = [
-  defineMethod({
+  defineTrackedBrowserMethod({
     name: 'browser.reload',
     permission: 'workspace',
     share: 'not-shared',
     params: Reload,
     handler: async (params, { runtime }) => runtime.browserReload(params)
   }),
-  defineMethod({
+  defineTrackedBrowserMethod({
     name: 'browser.stop',
     permission: 'workspace',
     share: 'not-shared',

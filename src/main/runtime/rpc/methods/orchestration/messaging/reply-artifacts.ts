@@ -12,6 +12,7 @@ import {
   type DeliverableArtifactMetadata
 } from '../../../../../../shared/native-chat/artifacts/deliverable-artifact-types'
 import { botOfSession } from '../../../../../bots/bot-session-tabs'
+import { nativeChatScratchFolderFor } from '../../../../../native-chat/conversation-files/native-chat-scratch-folder'
 import { getProfileUserDataPath } from '../../../../../orca-profiles/profile-storage-paths'
 import type { OrchestrationEntryCaller } from '../../../../orchestration/addressing/orchestration-caller-identity'
 import { sessionCallerOf } from '../../../../orchestration/addressing/orchestration-caller-identity'
@@ -110,6 +111,8 @@ export async function stageReplyArtifacts(params: {
   stateDirectory: string
   sourceBotName?: string | null
   maxCopyBytes?: number
+  /** When false, caller defers CAS anchoring until after Step 1 verification probes pass (SRC-15/19). */
+  anchorToCas?: boolean
 }): Promise<DeliverableArtifactMetadata[]> {
   if (params.artifacts.length === 0) {
     return []
@@ -165,12 +168,14 @@ export async function stageReplyArtifacts(params: {
         }
       }
       await chmod(dest.filePath, 0o444).catch(() => {})
-      await anchorVerifiedArtifactToCas({
-        sourcePath: dest.filePath,
-        sha256,
-        sanitizedName: dest.fileName,
-        userDataPath: params.stateDirectory
-      })
+      if (params.anchorToCas !== false) {
+        await anchorVerifiedArtifactToCas({
+          sourcePath: dest.filePath,
+          sha256,
+          sanitizedName: dest.fileName,
+          userDataPath: params.stateDirectory
+        })
+      }
       const inferred = isMarkdown ? extractMarkdownArtifactMetadata(markdownPrefix) : {}
       const title = item.title?.trim()
         ? clipArtifactText(item.title, NATIVE_CHAT_ARTIFACT_TITLE_MAX_LENGTH)
@@ -194,6 +199,46 @@ export async function stageReplyArtifacts(params: {
   return staged
 }
 
+/** Anchors staged deliverables into `<userData>/deliverables-cas/` only after Step 1 probes pass. */
+export async function anchorStagedReplyArtifactsToCas(params: {
+  stagedArtifacts: readonly DeliverableArtifactMetadata[]
+  recipientSessionId: string | null
+  stateDirectory?: string
+}): Promise<void> {
+  if (params.stagedArtifacts.length === 0 || !params.recipientSessionId) {
+    return
+  }
+  const stateDirectory = params.stateDirectory ?? getProfileUserDataPath()
+  const scratchDir = nativeChatScratchFolderFor(stateDirectory, params.recipientSessionId)
+  for (const artifact of params.stagedArtifacts) {
+    if (!artifact.sha256) {
+      continue
+    }
+    await anchorVerifiedArtifactToCas({
+      sourcePath: join(scratchDir, artifact.file),
+      sha256: artifact.sha256,
+      sanitizedName: artifact.name,
+      userDataPath: stateDirectory
+    })
+  }
+}
+
+/** Removes staged deliverables when Step 1 verification rejects them before CAS anchoring. */
+export async function cleanupUnverifiedStagedArtifacts(params: {
+  stagedArtifacts: readonly DeliverableArtifactMetadata[]
+  recipientSessionId: string | null
+  stateDirectory?: string
+}): Promise<void> {
+  if (params.stagedArtifacts.length === 0 || !params.recipientSessionId) {
+    return
+  }
+  const stateDirectory = params.stateDirectory ?? getProfileUserDataPath()
+  const scratchDir = nativeChatScratchFolderFor(stateDirectory, params.recipientSessionId)
+  for (const artifact of params.stagedArtifacts) {
+    await unlink(join(scratchDir, artifact.file)).catch(() => {})
+  }
+}
+
 /** Resolve recipient session and sender bot name for `orchestration.reply`, then stage any `--artifact` files. */
 export async function stageReplyArtifactsForRecipient(params: {
   runtime: OrcaRuntimeService
@@ -202,6 +247,7 @@ export async function stageReplyArtifactsForRecipient(params: {
   recipient: { to: string; runId?: string }
   orchestrationCaller: OrchestrationEntryCaller | undefined
   artifacts: readonly ReplyArtifactInput[] | undefined
+  anchorToCas?: boolean
 }): Promise<DeliverableArtifactMetadata[]> {
   if (!params.artifacts || params.artifacts.length === 0) {
     return []
@@ -220,7 +266,8 @@ export async function stageReplyArtifactsForRecipient(params: {
     artifacts: params.artifacts,
     recipientSessionId,
     stateDirectory: getProfileUserDataPath(),
-    sourceBotName
+    sourceBotName,
+    anchorToCas: params.anchorToCas
   })
 }
 

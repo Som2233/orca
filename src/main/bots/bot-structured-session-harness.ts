@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import type { Bot, BotAgent } from '../../shared/bot-types'
 import type { Repo } from '../../shared/repository/repo-types'
@@ -23,6 +24,12 @@ import {
   type BotCapabilityBundleStore
 } from '../bot-capabilities/bot-capability-bundle-store'
 import { appendBotAuthorizedCliInstructions } from '../cli-tools/bot-cli-allowlist-store'
+import {
+  getLatestCallerTokenForSessionLaunch,
+  issueSessionCallerToken,
+  ORCA_SESSION_CALLER_TOKEN_ENV,
+  revokeCallerTokensForSession
+} from '../runtime/rpc/dispatch/caller-session-token-registry'
 import { botHomeFolder } from './bot-home'
 import { resolveBotPreambleHarnessOptions } from './bot-preamble-harness-trim'
 
@@ -77,13 +84,36 @@ export function createBotStructuredSessionHarness(deps: BotStructuredSessionHarn
     string,
     { botId: string; soulFilePath: string; expectedSignature: string }
   >({ maxEntries: 2_000 })
+  const issuedTokenSessions = new Set<string>()
+
+  const mintSessionCallerToken = (sessionId: string, botId: string | null): string => {
+    const { token } = issueSessionCallerToken({
+      orcaSessionId: sessionId,
+      processIncarnation: randomUUID(),
+      botId
+    })
+    issuedTokenSessions.add(sessionId)
+    return token
+  }
+
+  const ensureSessionCallerToken = (sessionId: string, botId: string | null): string =>
+    getLatestCallerTokenForSessionLaunch(sessionId) ?? mintSessionCallerToken(sessionId, botId)
+
+  const revokeIssuedCallerTokens = (): void => {
+    for (const sessionId of issuedTokenSessions) {
+      revokeCallerTokensForSession(sessionId)
+    }
+    issuedTokenSessions.clear()
+  }
+
+  const getActiveBundle = (botId: string) =>
+    deps.capabilityBundles?.getActiveBundle(botId) ?? getRuntimeActiveCapabilityBundle(botId)
 
   const resolveHarness = (botId: string) =>
     resolveBotPreambleHarnessOptions({
       botId,
       primaryBotId: deps.primaryBotId ? deps.primaryBotId() : deps.readUiPrimaryBotId(),
-      activeBundle:
-        deps.capabilityBundles?.getActiveBundle(botId) ?? getRuntimeActiveCapabilityBundle(botId)
+      activeBundle: getActiveBundle(botId)
     })
 
   const prepareSession = async (
@@ -163,5 +193,15 @@ export function createBotStructuredSessionHarness(deps: BotStructuredSessionHarn
       })
   }
 
-  return { resolveHarness, prepareSession, appendAuthorizedClis, checkSoulAtTurnEnd }
+  return {
+    resolveHarness,
+    getActiveBundle,
+    prepareSession,
+    appendAuthorizedClis,
+    checkSoulAtTurnEnd,
+    mintSessionCallerToken,
+    ensureSessionCallerToken,
+    revokeIssuedCallerTokens,
+    callerTokenEnvKey: ORCA_SESSION_CALLER_TOKEN_ENV
+  }
 }

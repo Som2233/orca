@@ -27,22 +27,23 @@ export async function checkBotItemCloseGuard(args: {
   }
   const { botItems } = context.runtime
   const rawLinks = await botItems.store().links(item.uid)
-  if (rawLinks.length === 0) {
-    return { checkedLinks: [] }
-  }
-  context.signal?.throwIfAborted()
-  const links = await botItems.join.readCloseGuardLinkViews(rawLinks)
-  context.signal?.throwIfAborted()
   const orchestrationDb =
     typeof context.runtime.getOrchestrationDb === 'function'
       ? context.runtime.getOrchestrationDb()
       : null
+  if (rawLinks.length === 0 && !orchestrationDb) {
+    return { checkedLinks: [] }
+  }
+  context.signal?.throwIfAborted()
+  const links = rawLinks.length > 0 ? await botItems.join.readCloseGuardLinkViews(rawLinks) : []
+  context.signal?.throwIfAborted()
   const { openWork } = await inspectBotItemCloseGuard(
     links,
     botItems.refreshPrState,
     Date.now,
     context.signal,
-    orchestrationDb
+    orchestrationDb,
+    item.uid
   )
   context.signal?.throwIfAborted()
   assertBotItemCloseAllowed(item, to, openWork)

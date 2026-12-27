@@ -106,6 +106,37 @@ export function isDirectExternalConnectorWrite(method: string, params: unknown):
   return false
 }
 
+const BROWSER_WRITE_RPC_METHODS: ReadonlySet<string> = new Set([
+  'browser.goto',
+  'browser.click',
+  'browser.dblclick',
+  'browser.type',
+  'browser.fill',
+  'browser.select',
+  'browser.selectAll',
+  'browser.clear',
+  'browser.check',
+  'browser.uncheck',
+  'browser.upload',
+  'browser.keypress',
+  'browser.press',
+  'browser.hover',
+  'browser.drag',
+  'browser.focus',
+  'browser.eval',
+  'browser.exec',
+  'browser.back',
+  'browser.forward',
+  'browser.download',
+  'browser.certificate.proceed',
+  'browser.tabSwitch',
+  'browser.tabClose',
+  'browser.tabOpen',
+  'browser.tabNew',
+  'browser.submit',
+  'browser.input'
+])
+
 export function isWriteRpcMethod(method: string, params: unknown): boolean {
   if (READ_ONLY_RPC_METHODS.has(method)) {
     return false
@@ -113,18 +144,7 @@ export function isWriteRpcMethod(method: string, params: unknown): boolean {
   if (method === 'connector.act' && !isDirectExternalConnectorWrite(method, params)) {
     return false
   }
-  if (
-    method.startsWith('browser.') &&
-    (method === 'browser.goto' ||
-      method === 'browser.click' ||
-      method === 'browser.type' ||
-      method === 'browser.fill' ||
-      method === 'browser.select' ||
-      method === 'browser.upload' ||
-      method === 'browser.keypress' ||
-      method === 'browser.eval' ||
-      method === 'browser.exec')
-  ) {
+  if (BROWSER_WRITE_RPC_METHODS.has(method)) {
     return true
   }
   if (isDirectExternalConnectorWrite(method, params)) {

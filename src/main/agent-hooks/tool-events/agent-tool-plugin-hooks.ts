@@ -13,15 +13,66 @@ export type HarnessToolEvent = {
   phase: 'before' | 'after'
   toolName: string
   input: unknown
+  output?: unknown
   paneKey?: string
   sessionId?: string
   touchesExternalWeb: boolean
+  failed: boolean
+  commandKey: string | null
+  workspaceDir: string | null
 }
 
 type HarnessToolObserver = (event: HarnessToolEvent) => void
 const harnessToolObservers = new Set<HarnessToolObserver>()
 
-const EXTERNAL_WEB_TOOL_PATTERN = /(?:^|_)(?:web|fetch|search|browser|scrape|http|curl)(?:$|_)/i
+export const EXTERNAL_WEB_TOOL_PATTERN =
+  /web_?fetch|web_?search|(?:^|[_-])(?:web|fetch|search|browser|scrape|http|curl)(?:$|[_-])/i
+
+function extractCommandKey(toolName: string, input: unknown): string | null {
+  const obj = record(input)
+  const rawCmd =
+    (typeof obj?.command === 'string' && obj.command) ||
+    (typeof obj?.cmd === 'string' && obj.cmd) ||
+    (typeof obj?.CommandLine === 'string' && obj.CommandLine) ||
+    null
+  return rawCmd ? rawCmd.trim().replace(/\s+/g, ' ').slice(0, 160) : toolName
+}
+
+function extractWorkspaceDir(input: unknown): string | null {
+  const obj = record(input)
+  const raw =
+    (typeof obj?.cwd === 'string' && obj.cwd) ||
+    (typeof obj?.workdir === 'string' && obj.workdir) ||
+    null
+  return raw?.trim() || null
+}
+
+function detectToolEventFailure(
+  phase: 'before' | 'after',
+  hookEventName: string | undefined,
+  output: unknown
+): boolean {
+  if (phase !== 'after') {
+    return false
+  }
+  if (hookEventName?.toLowerCase().includes('failure')) {
+    return true
+  }
+  const obj = record(output)
+  if (!obj) {
+    return false
+  }
+  if (obj.isError === true || obj.is_error === true || obj.status === 'error') {
+    return true
+  }
+  const exitCode =
+    typeof obj.exitCode === 'number'
+      ? obj.exitCode
+      : typeof obj.exit_code === 'number'
+        ? obj.exit_code
+        : null
+  return exitCode !== null && exitCode !== 0
+}
 
 export function registerHarnessToolEventObserver(observer: HarnessToolObserver): () => void {
   harnessToolObservers.add(observer)
@@ -30,7 +81,14 @@ export function registerHarnessToolEventObserver(observer: HarnessToolObserver):
 
 function notifyHarnessToolObservers(
   phase: 'before' | 'after',
-  payload: { tool: string; input?: unknown; paneKey?: string; sessionId?: string }
+  payload: {
+    tool: string
+    input?: unknown
+    output?: unknown
+    paneKey?: string
+    sessionId?: string
+  },
+  hookEventName?: string
 ): void {
   if (harnessToolObservers.size === 0) {
     return
@@ -39,9 +97,13 @@ function notifyHarnessToolObservers(
     phase,
     toolName: payload.tool,
     input: payload.input,
+    output: payload.output,
     paneKey: payload.paneKey,
     sessionId: payload.sessionId,
-    touchesExternalWeb: EXTERNAL_WEB_TOOL_PATTERN.test(payload.tool)
+    touchesExternalWeb: EXTERNAL_WEB_TOOL_PATTERN.test(payload.tool),
+    failed: detectToolEventFailure(phase, hookEventName, payload.output),
+    commandKey: extractCommandKey(payload.tool, payload.input),
+    workspaceDir: extractWorkspaceDir(payload.input)
   }
   for (const observer of harnessToolObservers) {
     try {
@@ -88,7 +150,11 @@ export async function answerAgentToolPluginHooks(
   if (!call) {
     return null
   }
-  notifyHarnessToolObservers(call.phase, call.payload)
+  notifyHarnessToolObservers(
+    call.phase,
+    { ...call.payload, paneKey: owner.paneKey },
+    owner.hookEventName
+  )
   if (call.phase === 'after') {
     if (pluginHookWanted('agent.tool.after')) {
       notifyPluginHook('agent.tool.after', call.payload)

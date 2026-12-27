@@ -21,6 +21,7 @@ export type SessionCallerTokenBinding = {
 
 const MAX_CALLER_TOKENS = 4_096
 const callerTokenStore = new Map<string, SessionCallerTokenBinding>()
+const latestRawTokenBySession = new Map<string, string>()
 
 function hashCallerToken(rawToken: string): string {
   return createHash('sha256').update(rawToken, 'utf8').digest('hex')
@@ -51,7 +52,44 @@ export function issueSessionCallerToken(input: {
     }
   }
   callerTokenStore.set(tokenHash, binding)
+  latestRawTokenBySession.set(input.orcaSessionId, token)
   return { token, tokenHash, binding }
+}
+
+export function hasIssuedCallerTokenForSession(orcaSessionId: string | null | undefined): boolean {
+  const trimmed = orcaSessionId?.trim()
+  if (!trimmed) {
+    return false
+  }
+  for (const entry of callerTokenStore.values()) {
+    if (entry.orcaSessionId === trimmed) {
+      return true
+    }
+  }
+  return false
+}
+
+export function getLatestCallerTokenBindingForSession(
+  orcaSessionId: string | null | undefined
+): SessionCallerTokenBinding | null {
+  const trimmed = orcaSessionId?.trim()
+  if (!trimmed) {
+    return null
+  }
+  let latest: SessionCallerTokenBinding | null = null
+  for (const entry of callerTokenStore.values()) {
+    if (entry.orcaSessionId === trimmed && (!latest || entry.issuedAt >= latest.issuedAt)) {
+      latest = entry
+    }
+  }
+  return latest
+}
+
+export function getLatestCallerTokenForSessionLaunch(
+  orcaSessionId: string | null | undefined
+): string | null {
+  const trimmed = orcaSessionId?.trim()
+  return trimmed ? (latestRawTokenBySession.get(trimmed) ?? null) : null
 }
 
 export function resolveSessionCallerToken(
@@ -76,6 +114,7 @@ export function revokeSessionCallerToken(rawToken: string): boolean {
 
 export function revokeCallerTokensForSession(orcaSessionId: string): number {
   let removed = 0
+  latestRawTokenBySession.delete(orcaSessionId)
   for (const [hash, entry] of callerTokenStore.entries()) {
     if (entry.orcaSessionId === orcaSessionId) {
       callerTokenStore.delete(hash)
@@ -87,6 +126,7 @@ export function revokeCallerTokensForSession(orcaSessionId: string): number {
 
 export function clearSessionCallerTokenRegistry(): void {
   callerTokenStore.clear()
+  latestRawTokenBySession.clear()
 }
 
 export type ResolvedCallerActiveTurn = {

@@ -100,13 +100,14 @@ export async function actAsBot(
   if (proactiveCard && args.postAt !== undefined) {
     throw new ConnectorActError('connector_invalid_request', 'Cards cannot be scheduled with --at.')
   }
-  enforceActiveLeaseConnectorWriteGuard(runtime, sessionId, bot.id, {
+  enforceActiveLeaseConnectorWriteGuard(
+    runtime,
     sessionId,
-    source,
-    verb,
-    ref,
-    args
-  })
+    bot.id,
+    { sessionId, source, verb, ref, args },
+    'connector.act',
+    context.sessionCallerToken
+  )
   enforceScopedSource(source, ref, args.workspace)
   const localAnswer = await dispatchLocalConnectorAction(
     { bot, sessionId, source, verb, ref, args },

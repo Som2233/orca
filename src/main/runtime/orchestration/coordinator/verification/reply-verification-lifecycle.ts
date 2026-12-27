@@ -1,5 +1,6 @@
 // Live reply verification pipeline wiring Step 1 composable probes, 4k firewall, and blind verifier (SRC-15).
 import { join } from 'node:path'
+import type { z } from 'zod'
 import type { DeliverableArtifactMetadata } from '../../../../../shared/native-chat/artifacts/deliverable-artifact-types'
 import { BotCapabilityBundleStore } from '../../../../bot-capabilities/bot-capability-bundle-store'
 import { getWatchdogLease } from '../../../../bots/execution-surface-provisioner'
@@ -17,6 +18,16 @@ import {
   type VerifierProviderKind,
   type VerifierVerdict
 } from './composable-verification-gate'
+import {
+  deriveHasStateMutation,
+  extractStatefulReceiptInput,
+  extractWorkflowCandidateFromReply,
+  loadLiveScopeRedlines,
+  resolveApprovedVaultCheckScript,
+  resolveConfiguredVerifierProviderKind,
+  resolveLiveBlindVerifierRunner,
+  resolveLiveWorktreeCheck
+} from './reply-verification-inputs'
 
 export type LiveReplyVerificationInput = {
   db: OrchestrationDb
@@ -26,6 +37,7 @@ export type LiveReplyVerificationInput = {
   stagedArtifacts?: readonly DeliverableArtifactMetadata[]
   userDataPath?: string
   memoryRoot?: string
+  jsonSchema?: z.ZodTypeAny
   verifierProviderKind?: VerifierProviderKind
   runVerifier?: Parameters<typeof dispatchBlindVerifier>[0]['runVerifier']
 }
@@ -75,25 +87,51 @@ export async function runLiveReplyVerificationPipeline(
   const bundle = new BotCapabilityBundleStore(input.db, { userDataPath }).getActiveBundle(
     lease.targetBot
   )
+  const taskId = lease.dispatchId
+    ? (() => {
+        const dispatchRow = input.db.db
+          .prepare('SELECT task_id FROM dispatch_contexts WHERE id = ?')
+          .get(lease.dispatchId)
+        return typeof dispatchRow?.task_id === 'string' ? dispatchRow.task_id : null
+      })()
+    : null
+  const task = taskId ? input.db.getTask(taskId) : undefined
+
   const artifacts = resolveStagedArtifactPaths(
     input.stagedArtifacts,
     input.recipientSessionId,
     userDataPath
   )
+  const hasStateMutation = deriveHasStateMutation(lease, task?.mandate_tier ?? null, bundle)
+  const vaultSkillCheckScript = await resolveApprovedVaultCheckScript(userDataPath, lease.targetBot)
   const activeProbes = resolveActiveProbesForDispatch({
     bundle,
     hasDocumentArtifacts: artifacts.length > 0,
-    hasStateMutation: false
+    hasStateMutation,
+    hasJsonSchema: Boolean(input.jsonSchema),
+    matchedSkillCheckScript: vaultSkillCheckScript?.scriptPath ?? null
   })
+  const statefulReceipt = activeProbes.includes('stateful_ops_receipt')
+    ? await extractStatefulReceiptInput(input.replyBody, artifacts)
+    : undefined
+  const worktreeCheck = activeProbes.includes('git_worktree_clean_and_test')
+    ? await resolveLiveWorktreeCheck(lease.mountedResourcesJson)
+    : undefined
+
   const probeOutcome = await runComposableStep1Probes({
     probes: activeProbes,
     replyBody: input.replyBody,
     artifacts,
+    jsonSchema: input.jsonSchema,
+    statefulReceipt,
+    worktreeCheck,
+    vaultSkillCheckScript,
     userDataPath
   })
+  const scopeKey = `bot-${lease.targetBot}`
   if (!probeOutcome.passed) {
     await transcribePitfallNote({
-      scope: `bot-${lease.targetBot}`,
+      scope: scopeKey,
       reason: 'step1_probe_rejected',
       summary: `Step 1 verification probes rejected reply for ask ${lease.askId}`,
       evidenceLines: probeOutcome.remediations.map((r) => `${r.probe}:${r.code}: ${r.message}`),
@@ -118,36 +156,38 @@ export async function runLiveReplyVerificationPipeline(
   })
 
   let verdict: VerifierVerdict | null = null
-  if (lease.dispatchId) {
-    const dispatchRow = input.db.db
-      .prepare('SELECT task_id FROM dispatch_contexts WHERE id = ?')
-      .get(lease.dispatchId)
-    const taskId = typeof dispatchRow?.task_id === 'string' ? dispatchRow.task_id : null
-    if (taskId) {
-      const task = input.db.getTask(taskId)
-      if (task) {
-        const verified = await dispatchBlindVerifier({
-          db: input.db,
-          taskId: task.id,
-          mandateTier: task.mandate_tier,
-          scopeKey: `bot-${lease.targetBot}`,
-          evidence: {
-            verbatimRequest: task.spec,
-            mandateTier: task.mandate_tier,
-            scopeRedlines: '',
-            stagedArtifacts: input.stagedArtifacts,
-            spillDir
-          },
-          verifierProviderKind: input.verifierProviderKind ?? 'other',
-          runVerifier: input.runVerifier,
-          dispatchId: lease.dispatchId,
-          askId: lease.askId,
-          callerSessionId: lease.orcaSessionId,
-          memoryRoot: input.memoryRoot
-        })
-        verdict = verified.verdict
-      }
-    }
+  if (task) {
+    const scopeRedlines = await loadLiveScopeRedlines(scopeKey, input.memoryRoot)
+    const verifierProviderKind =
+      input.verifierProviderKind ?? resolveConfiguredVerifierProviderKind()
+    const runVerifier = input.runVerifier ?? resolveLiveBlindVerifierRunner(verifierProviderKind)
+    const workflowCandidate = extractWorkflowCandidateFromReply(
+      input.replyBody,
+      task.spec,
+      lease.askId
+    )
+    const verified = await dispatchBlindVerifier({
+      db: input.db,
+      taskId: task.id,
+      mandateTier: task.mandate_tier,
+      scopeKey,
+      evidence: {
+        verbatimRequest: task.spec,
+        mandateTier: task.mandate_tier,
+        scopeRedlines,
+        receipts: statefulReceipt?.receiptData ? [statefulReceipt.receiptData] : undefined,
+        stagedArtifacts: input.stagedArtifacts,
+        spillDir
+      },
+      verifierProviderKind,
+      runVerifier,
+      workflowCandidate,
+      dispatchId: lease.dispatchId,
+      askId: lease.askId,
+      callerSessionId: lease.orcaSessionId,
+      memoryRoot: input.memoryRoot
+    })
+    verdict = verified.verdict
   }
 
   return {

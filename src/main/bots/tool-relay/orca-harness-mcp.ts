@@ -1,6 +1,7 @@
 // Built-in `orca-harness-mcp` loopback MCP endpoint mounted inside BotToolRelay (SRC-14).
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { errorMessage } from '#shared/errors/error-message'
+import { BotCapabilityBundleStore } from '../../bot-capabilities/bot-capability-bundle-store'
 import { writeThreeDomainMemoryNote } from '../../memory/three-domain-memory-note-writer'
 import type { OrchestrationDb } from '../../runtime/orchestration/db/orchestration-db'
 import { OrchestrationError } from '../../runtime/orchestration/orchestration-error'
@@ -31,6 +32,8 @@ export type OrcaHarnessMcpDeps = {
   userDataPath?: string
   memoryRoot?: string
   enableBrowserTools?: boolean
+  /** Require a valid host-issued session caller token on every tool call (default: true). */
+  requireCallerToken?: boolean
   resolveCommand?: (command: string, env: NodeJS.ProcessEnv) => Promise<string | null>
   execFileRunner?: ExecFileNoShellRunner
   env?: NodeJS.ProcessEnv
@@ -64,7 +67,7 @@ export type OrcaHarnessMcpDeps = {
 }
 
 export type OrcaHarnessMcpEndpoint = {
-  listTools: () => HarnessMcpToolDescriptor[]
+  listTools: (botId?: string) => HarnessMcpToolDescriptor[]
   callTool: (
     name: string,
     args: Record<string, unknown>,
@@ -108,8 +111,20 @@ function parseNoteKind(
 
 /** Creates the built-in `orca-harness-mcp` JSON-RPC handler for BotToolRelay (`127.0.0.1`). */
 export function createOrcaHarnessMcpEndpoint(deps: OrcaHarnessMcpDeps): OrcaHarnessMcpEndpoint {
-  const listTools = (): HarnessMcpToolDescriptor[] =>
-    deps.enableBrowserTools
+  const browserAllowedForBot = (botId?: string): boolean => {
+    if (botId) {
+      const bundle = new BotCapabilityBundleStore(deps.db, {
+        userDataPath: deps.userDataPath
+      }).getActiveBundle(botId)
+      if (bundle) {
+        return (bundle.mountsAndLocks.orcaBrowserProfiles?.length ?? 0) > 0
+      }
+    }
+    return deps.enableBrowserTools === true
+  }
+
+  const listTools = (botId?: string): HarnessMcpToolDescriptor[] =>
+    browserAllowedForBot(botId)
       ? [...HARNESS_MCP_CORE_TOOLS, ...HARNESS_MCP_OPTIONAL_BROWSER_TOOLS]
       : [...HARNESS_MCP_CORE_TOOLS]
 
@@ -127,7 +142,11 @@ export function createOrcaHarnessMcpEndpoint(deps: OrcaHarnessMcpDeps): OrcaHarn
       targetResourceKey: asString(args.resourceKey),
       currentOrigin: asString(args.url),
       m3GrantToken: asString(args.m3GrantToken),
-      callerFencing: { callerToken: ctx.callerToken, askId: ctx.askId },
+      callerFencing: {
+        callerToken: ctx.callerToken,
+        askId: ctx.askId,
+        requireCallerToken: deps.requireCallerToken !== false
+      },
       env: deps.env,
       onAuditViolation: deps.onAuditViolation
     })
@@ -190,10 +209,10 @@ export function createOrcaHarnessMcpEndpoint(deps: OrcaHarnessMcpDeps): OrcaHarn
       }
       default: {
         if (name.startsWith('orca_browser_')) {
-          if (!deps.enableBrowserTools || !deps.onBrowserTool) {
+          if (!browserAllowedForBot(ctx.botId) || !deps.onBrowserTool) {
             throw new OrchestrationError(
               'mandate_denied',
-              `Optional browser tool "${name}" is not enabled for this bot.`
+              `Optional browser tool "${name}" is not enabled for bot "${ctx.botId}".`
             )
           }
           return deps.onBrowserTool(name, args, ctx)
@@ -231,7 +250,7 @@ export function createOrcaHarnessMcpEndpoint(deps: OrcaHarnessMcpDeps): OrcaHarn
       }
       if (method === 'tools/list') {
         res.writeHead(200, { 'content-type': 'application/json' })
-        res.end(JSON.stringify({ jsonrpc: '2.0', id, result: { tools: listTools() } }))
+        res.end(JSON.stringify({ jsonrpc: '2.0', id, result: { tools: listTools(botId) } }))
         return
       }
       if (method === 'tools/call') {

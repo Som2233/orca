@@ -40,6 +40,7 @@ import {
   teammateAgentRefusal
 } from '../../../bots/team-share/teammate-call-admission'
 import { rpcCallContext } from '../rpc-call-context'
+import { resolveRpcCallerIdentity } from '../callers/rpc-caller-identity'
 import { teammateHomeFirst } from '../../../bots/team-share/teammate-home-first'
 import { enforceRpcDispatcherMandateGateway } from './mandate-gateway-guard'
 
@@ -116,7 +117,11 @@ export function admitRpcRequest<M extends RpcMethod | RpcStreamingMethod>(
       )
     }
     try {
-      enforceRpcDispatcherMandateGateway(runtime, request.method, parsedParams.value)
+      enforceRpcDispatcherMandateGateway(runtime, request.method, parsedParams.value, {
+        request,
+        caller,
+        transportCaller: resolveRpcCallerIdentity(options)
+      })
     } catch (error) {
       return reject(mapDispatcherError(request, meta, error))
     }

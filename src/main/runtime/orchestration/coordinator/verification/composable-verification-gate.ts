@@ -8,7 +8,6 @@ import {
   transcribePitfallNote,
   transcribeWorkflowCandidate
 } from '../../../../memory/event-note-transcriber'
-import { runLifecycleWriteTransaction } from '../../db/lifecycle-write-transaction-runner'
 import type { OrchestrationDb } from '../../db/orchestration-db'
 import type { TaskVerificationStatus } from '../../db/task-row-record'
 import { truncateOrcaDeliveredPayload } from './payload-firewall'
@@ -175,9 +174,7 @@ function setTaskVerificationStatus(
   taskId: string,
   status: TaskVerificationStatus
 ): void {
-  runLifecycleWriteTransaction(db.db, 'set_task_verification_status', () => {
-    db.db.prepare('UPDATE tasks SET verification_status = ? WHERE id = ?').run(status, taskId)
-  })
+  db.updateTaskVerificationStatus(taskId, status)
 }
 
 /**

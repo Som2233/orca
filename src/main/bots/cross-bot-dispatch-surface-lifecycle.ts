@@ -26,7 +26,12 @@ import {
   armRuntimeWatchdogLease,
   cancelRuntimeWatchdogLease
 } from '../runtime/orchestration/workers/turn-stops/harness-runtime-lifecycle'
+import {
+  getLatestCallerTokenBindingForSession,
+  resolveRpcCallerActiveTurn
+} from '../runtime/rpc/dispatch/caller-session-token-registry'
 import { registerAskWatchdogLease } from '../runtime/rpc/methods/bots-asks'
+import { StandingProgramStore } from './standing-program-store'
 
 export {
   resolveTurnSenderPrincipal,
@@ -68,10 +73,16 @@ export async function prepareCrossBotDispatchSurface(input: {
   const targetBundle = bundleStore.getActiveBundle(input.targetBotId)
   const routerEnabled = isFourDimCapabilityRouterEnabled(input.env)
   const requiredMandateTier = heuristicPrecheckMandate(input.body)
-  let anchorBinding: ScopeAnchorBinding | null = null
+  const anchorBinding: ScopeAnchorBinding | null = findActiveAnchorBinding(
+    input.db,
+    input.anchorKey
+  )
+  const manifestSlaOverrideMs = anchorBinding?.programId
+    ? (new StandingProgramStore(input.db).getProgram(anchorBinding.programId)?.manifest
+        .slaOverrideMs ?? null)
+    : null
 
   if (routerEnabled) {
-    anchorBinding = findActiveAnchorBinding(input.db, input.anchorKey)
     if (anchorBinding && input.senderPrincipal) {
       const l1 = evaluateL1AnchorGate(
         { normalizedPrincipal: input.senderPrincipal, verbatimText: input.body },
@@ -169,12 +180,18 @@ export async function prepareCrossBotDispatchSurface(input: {
       const bareSessionId = targetChatId.startsWith(ORCA_SESSION_ADDRESS_PREFIX)
         ? targetChatId.slice(ORCA_SESSION_ADDRESS_PREFIX.length)
         : targetChatId
+      const tokenBinding = bareSessionId
+        ? getLatestCallerTokenBindingForSession(bareSessionId)
+        : null
+      const activeTurn = bareSessionId ? resolveRpcCallerActiveTurn(bareSessionId) : null
       const lease = registerAskWatchdogLease(input.db, {
         askId: input.askId,
         dispatchId: input.dispatchId ?? null,
         targetBot: input.targetBotId,
         targetChatId,
         orcaSessionId: bareSessionId || null,
+        boundProcessIncarnation: tokenBinding?.processIncarnation ?? null,
+        boundTurnId: activeTurn?.activeTurnId ?? null,
         primarySurfaceKind,
         mountedResources: {
           readOnlyPaths: targetBundle?.mountsAndLocks.readOnlyPaths ?? [],
@@ -185,6 +202,7 @@ export async function prepareCrossBotDispatchSurface(input: {
         exclusiveResources: targetBundle?.mountsAndLocks.exclusiveResources,
         taintedExternal: input.taintedExternal === true,
         slaTier: targetBundle?.routingCard.slaTier ?? 'routine_ops',
+        manifestSlaOverrideMs,
         bundleSlaOverrideMs: targetBundle?.routingCard.slaOverrideMs
       })
       armRuntimeWatchdogLease(input.db, lease)

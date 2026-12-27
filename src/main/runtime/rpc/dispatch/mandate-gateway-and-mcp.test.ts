@@ -176,8 +176,23 @@ describe('SRC-14 Scheme B mandate gateway, caller fencing, orca-harness-mcp, and
 
   it('serves shell-free orca-harness-mcp inside BotToolRelay on 127.0.0.1', async () => {
     const { db, userData } = createHarness()
-    await installActiveBundle(db, userData, { botId: 'bot-mcp' })
+    await installActiveBundle(db, userData, {
+      botId: 'bot-mcp',
+      mountsAndLocks: {
+        readOnlyPaths: [],
+        writablePaths: [],
+        worktreeRepos: [],
+        exclusiveResources: [],
+        secretGrants: [],
+        orcaBrowserProfiles: ['profile-main']
+      }
+    })
     await addCliRegistryEntry({ command: 'safe-cli', label: 'Safe CLI' }, userData)
+    const issued = issueSessionCallerToken({
+      orcaSessionId: 'sess-mcp-1',
+      processIncarnation: 'proc-mcp-1',
+      botId: 'bot-mcp'
+    })
 
     const relay = new BotToolRelay(async () => new Response('{}', { status: 200 }))
     relays.push(relay)
@@ -188,7 +203,6 @@ describe('SRC-14 Scheme B mandate gateway, caller fencing, orca-harness-mcp, and
       createOrcaHarnessMcpEndpoint({
         db,
         userDataPath: userData,
-        enableBrowserTools: true,
         resolveCommand: async () => fakeBin,
         execFileRunner: async () => ({ stdout: 'version 1.0', stderr: '', exitCode: 0 }),
         onMemoryNote: async (args) => ({ savedScope: args.scope })
@@ -226,7 +240,12 @@ describe('SRC-14 Scheme B mandate gateway, caller fencing, orca-harness-mcp, and
 
     const execResp = await fetch(url, {
       method: 'POST',
-      headers: { authorization: `Bearer ${grant.token}`, 'content-type': 'application/json' },
+      headers: {
+        authorization: `Bearer ${grant.token}`,
+        'x-orca-session-caller-token': issued.token,
+        'x-orca-session-id': 'sess-mcp-1',
+        'content-type': 'application/json'
+      },
       body: JSON.stringify({
         jsonrpc: '2.0',
         id: 2,

@@ -43,6 +43,7 @@ import { wakeReplyDrainers } from '../../../../external-conversations/connector-
 import { postToOwner } from '../../../../local-connectors/post-to-owner'
 import { sendLocalFiles } from '../../../../local-connectors/outbound-files'
 import { namedOrCallerBot } from '../bots-caller-bot'
+import { enforceActiveLeaseConnectorWriteGuard } from '../../dispatch/mandate-gateway-guard'
 import { localTextOnlyRefusal } from '../connector-act-error'
 
 export function requireSeam(
@@ -229,6 +230,14 @@ export const CONNECTOR_METHODS = [
     params: ConnectorPostOwner,
     handler: async (params, context) => {
       const { bot, caller } = namedOrCallerBot(params, context)
+      enforceActiveLeaseConnectorWriteGuard(
+        context.runtime,
+        caller ?? '',
+        bot.id,
+        params,
+        'connector.postOwner',
+        context.sessionCallerToken
+      )
       const posted = await postToOwner(context.runtime, {
         botId: bot.id,
         postId: params.postId,

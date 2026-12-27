@@ -16,6 +16,8 @@ import {
 } from './mcp-host-list-launch'
 import { mcpHostListFolder } from './mcp-host-list-folder'
 import { botHostMcpAccess } from './bot-host-mcp-access'
+import { getRuntimeActiveCapabilityBundle } from '../bot-capabilities/bot-capability-bundle-store'
+import { getLatestCallerTokenForSessionLaunch } from '../runtime/rpc/dispatch/caller-session-token-registry'
 import { SessionMcpTools, type SessionHostMcpServers } from './session-mcp-tools'
 
 /** `sessionId`: a chat's, whose agent may keep its tools across a restart (absent: a check's). */
@@ -94,6 +96,8 @@ export async function sessionMcpLaunchTools(
     isHostMcpEnabled?: () => boolean
     /** Optional override workspace key (e.g., bound Project primary repo ID for project-bound bots). */
     workspaceKey?: string | null
+    /** Optional explicit built-in `orca-harness-mcp` launch configuration. */
+    harnessMcp?: { enabled: boolean; sessionId?: string; callerToken?: string | null }
   } = {}
 ): Promise<{ tools: SessionMcpTools; launched: SessionLaunchedTools | null }> {
   const relay = deps.relay ?? botToolRelay
@@ -125,13 +129,23 @@ export async function sessionMcpLaunchTools(
       (hostGen === undefined || relay.hostRevocationGeneration?.(bot.id) === hostGen)
     // A list it can't read keeps the token's reach, so the bot's running chats keep theirs.
     const host = stillEnabled ? (read?.host ?? botHostMcpAccess(true, deps.hostFolder)) : undefined
+    const resolvedHarnessMcp =
+      deps.harnessMcp ??
+      (getRuntimeActiveCapabilityBundle(bot.id)
+        ? {
+            enabled: true,
+            sessionId: record.sessionId,
+            callerToken: getLatestCallerTokenForSessionLaunch(record.sessionId)
+          }
+        : undefined)
     const tools = await SessionMcpTools.for(
       relay,
       {
         bot: { botId: bot.id, folder: launchDirectory },
         agent: record.provider,
         ...keep,
-        ...(hostGen === undefined ? {} : { hostRevocationGeneration: hostGen })
+        ...(hostGen === undefined ? {} : { hostRevocationGeneration: hostGen }),
+        ...(resolvedHarnessMcp ? { harnessMcp: resolvedHarnessMcp } : {})
       },
       { own: own.servers, ...(host ? { host } : {}) }
     )

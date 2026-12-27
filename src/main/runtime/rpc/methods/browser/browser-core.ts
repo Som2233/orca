@@ -38,29 +38,26 @@ import { BROWSER_PAGE_MENU_METHODS } from './browser-page-menu-rpc-methods'
 import { BROWSER_PROFILE_METHODS } from './browser-profile-rpc-methods'
 import { CertificateProceed } from '../../../../../shared/rpc-contract/browser/browser-core-params'
 import { BROWSER_TAB_LIFECYCLE_METHODS } from './browser-tab-lifecycle-rpc-methods'
-import { trackBrowserRpcResponse } from '../../../orchestration/workers/turn-stops/auth-challenge-guard'
+import { defineTrackedBrowserMethod } from './browser-tracked-method'
 
 export const BROWSER_CORE_METHODS = [
-  defineMethod({
+  defineTrackedBrowserMethod({
     name: 'browser.snapshot',
     ...notShared('workspace'),
     params: browserObservationParams.Snapshot,
-    handler: async (params, ctx) =>
-      trackBrowserRpcResponse(ctx, await ctx.runtime.browserSnapshot(params))
+    handler: async (params, { runtime }) => runtime.browserSnapshot(params)
   }),
-  defineMethod({
+  defineTrackedBrowserMethod({
     name: 'browser.click',
     ...notShared('workspace'),
     params: Element,
-    handler: async (params, ctx) =>
-      trackBrowserRpcResponse(ctx, await ctx.runtime.browserClick(params))
+    handler: async (params, { runtime }) => runtime.browserClick(params)
   }),
-  defineMethod({
+  defineTrackedBrowserMethod({
     name: 'browser.goto',
     ...notShared('workspace'),
     params: Goto,
-    handler: async (params, ctx) =>
-      trackBrowserRpcResponse(ctx, await ctx.runtime.browserGoto(params, ctx))
+    handler: async (params, ctx) => ctx.runtime.browserGoto(params, ctx)
   }),
   defineMethod({
     name: 'browser.certificate.proceed',
@@ -90,13 +87,13 @@ export const BROWSER_CORE_METHODS = [
   ...BROWSER_PAGE_LOAD_METHODS,
   ...BROWSER_PAGE_FIND_METHODS,
   ...BROWSER_PAGE_MENU_METHODS,
-  defineMethod({
+  defineTrackedBrowserMethod({
     name: 'browser.screenshot',
     ...notShared('workspace'),
     params: browserObservationParams.Screenshot,
     handler: async (params, { runtime }) => runtime.browserScreenshot(params)
   }),
-  defineMethod({
+  defineTrackedBrowserMethod({
     name: 'browser.eval',
     ...notShared('workspace'),
     params: Eval,
@@ -199,7 +196,7 @@ export const BROWSER_CORE_METHODS = [
     params: BrowserTarget,
     handler: async (params, { runtime }) => runtime.browserPdf(params)
   }),
-  defineMethod({
+  defineTrackedBrowserMethod({
     name: 'browser.fullScreenshot',
     ...notShared('workspace'),
     params: FullScreenshot,
@@ -223,38 +220,37 @@ export const BROWSER_CORE_METHODS = [
     params: Element,
     handler: async (params, { runtime }) => runtime.browserScrollIntoView(params)
   }),
-  defineMethod({
+  defineTrackedBrowserMethod({
     name: 'browser.get',
     ...notShared('workspace'),
     params: Get,
     handler: async (params, { runtime }) => runtime.browserGet(params)
   }),
-  defineMethod({
+  defineTrackedBrowserMethod({
     name: 'browser.is',
     ...notShared('workspace'),
     params: Is,
     handler: async (params, { runtime }) => runtime.browserIs(params)
   }),
-  defineMethod({
+  defineTrackedBrowserMethod({
     name: 'browser.find',
     ...notShared('workspace'),
     params: Find,
     handler: async (params, { runtime }) => runtime.browserFind(params)
   }),
-  defineMethod({
+  defineTrackedBrowserMethod({
     name: 'browser.console',
     ...notShared('workspace'),
     params: LimitParam,
     handler: async (params, { runtime }) => runtime.browserConsoleLog(params)
   }),
-  defineMethod({
+  defineTrackedBrowserMethod({
     name: 'browser.network',
     ...notShared('workspace'),
     params: LimitParam,
-    handler: async (params, ctx) =>
-      trackBrowserRpcResponse(ctx, await ctx.runtime.browserNetworkLog(params))
+    handler: async (params, { runtime }) => runtime.browserNetworkLog(params)
   }),
-  defineMethod({
+  defineTrackedBrowserMethod({
     name: 'browser.exec',
     ...notShared('workspace'),
     params: Exec,
@@ -278,7 +274,7 @@ export const BROWSER_CORE_METHODS = [
     params: SelectorPath,
     handler: async (params, { runtime }) => runtime.browserDownload(params)
   }),
-  defineMethod({
+  defineTrackedBrowserMethod({
     name: 'browser.highlight',
     ...notShared('workspace'),
     params: Highlight,

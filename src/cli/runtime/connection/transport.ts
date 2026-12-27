@@ -239,6 +239,7 @@ export async function sendRequest<TResult>(
       try {
         // The status pre-request carries no orchestration fields: it must not read as the request.
         const orchestration = id === requestId ? envelope : undefined
+        const sessionCallerToken = process.env.ORCA_SESSION_CALLER_TOKEN?.trim() || undefined
         const serialized = `${JSON.stringify({
           id,
           authToken: metadata.authToken,
@@ -249,6 +250,7 @@ export async function sendRequest<TResult>(
           orchestrationRequestId: orchestration?.orchestrationRequestId,
           compatibilityInvocationId: orchestration?.compatibilityInvocationId,
           orchestrationCompatibilityEvidence: orchestration?.orchestrationCompatibilityEvidence,
+          ...(sessionCallerToken ? { sessionCallerToken } : {}),
           expectedRuntimeSource
         })}\n`
         if (Buffer.byteLength(serialized, 'utf8') > MAX_LOCAL_RUNTIME_RPC_MESSAGE_BYTES) {

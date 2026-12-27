@@ -129,6 +129,18 @@ export function consumeM3ApiOrUiStep(
       )
     }
 
+    const actionClass = input.actionClass?.trim().toLowerCase() ?? ''
+    if (
+      grant.finalCommitGate === 'checkout_handoff_to_human' &&
+      actionClass &&
+      HUMAN_HANDOFF_ACTION_CLASSES.has(actionClass)
+    ) {
+      throw new OrchestrationError(
+        'm3_token_required',
+        `Action "${actionClass}" requires checkout_handoff_to_human confirmation by the owner.`
+      )
+    }
+
     if (grant.grantMode === 'single_api') {
       if (grant.consumedAt !== null || grant.usedWriteOps >= grant.maxWriteOps) {
         throw new OrchestrationError(
@@ -162,8 +174,19 @@ export function consumeM3ApiOrUiStep(
       )
     }
 
-    if (input.currentOrigin) {
-      const parsedOrigin = normalizeOrigin(input.currentOrigin)
+    const rawOrigin = input.currentOrigin?.trim() ?? ''
+    if (grant.allowedOrigins.length > 0 && !rawOrigin) {
+      db.prepare(
+        `UPDATE m3_capability_grants SET revoked_reason = 'origin_escape' WHERE grant_token = ?`
+      ).run(grant.grantToken)
+      originEscapeError = new OrchestrationError(
+        'm3_origin_escaped',
+        'M3 bounded_ui_lease requires currentOrigin when allowedOrigins are restricted.'
+      )
+      return null
+    }
+    if (rawOrigin) {
+      const parsedOrigin = normalizeOrigin(rawOrigin)
       const allowedSet = new Set(
         grant.allowedOrigins
           .map((item) => normalizeOrigin(item)?.origin)
@@ -179,13 +202,12 @@ export function consumeM3ApiOrUiStep(
         ).run(grant.grantToken)
         originEscapeError = new OrchestrationError(
           'm3_origin_escaped',
-          `M3 bounded_ui_lease revoked due to origin escape (${input.currentOrigin}).`
+          `M3 bounded_ui_lease revoked due to origin escape (${rawOrigin}).`
         )
         return null
       }
     }
 
-    const actionClass = input.actionClass?.trim().toLowerCase() ?? ''
     if (
       actionClass &&
       grant.allowedActionClasses.length > 0 &&
@@ -194,17 +216,6 @@ export function consumeM3ApiOrUiStep(
       throw new OrchestrationError(
         'mandate_denied',
         `Action class "${actionClass}" is outside the approved M3 bounded_ui_lease.`
-      )
-    }
-
-    if (
-      grant.finalCommitGate === 'checkout_handoff_to_human' &&
-      actionClass &&
-      HUMAN_HANDOFF_ACTION_CLASSES.has(actionClass)
-    ) {
-      throw new OrchestrationError(
-        'm3_token_required',
-        `Action "${actionClass}" requires checkout_handoff_to_human confirmation by the owner.`
       )
     }
 

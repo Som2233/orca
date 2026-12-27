@@ -1,4 +1,4 @@
-import { defineMethod } from '../../core'
+import { defineTrackedBrowserMethod } from './browser-tracked-method'
 import { assertRpcClipboardTextWriteWithinLimit } from '../../clipboard/rpc-clipboard-text-validation'
 import {
   Fill,
@@ -7,7 +7,7 @@ import {
 } from '../../../../../shared/rpc-contract/browser/browser-params'
 
 export const BROWSER_TEXT_METHODS = [
-  defineMethod({
+  defineTrackedBrowserMethod({
     name: 'browser.fill',
     permission: 'workspace',
     share: 'not-shared',
@@ -17,7 +17,7 @@ export const BROWSER_TEXT_METHODS = [
       return runtime.browserFill(params)
     }
   }),
-  defineMethod({
+  defineTrackedBrowserMethod({
     name: 'browser.type',
     permission: 'workspace',
     share: 'not-shared',
@@ -27,7 +27,7 @@ export const BROWSER_TEXT_METHODS = [
       return runtime.browserType(params)
     }
   }),
-  defineMethod({
+  defineTrackedBrowserMethod({
     name: 'browser.keyboardInsertText',
     permission: 'workspace',
     share: 'not-shared',

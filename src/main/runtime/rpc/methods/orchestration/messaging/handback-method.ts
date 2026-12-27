@@ -7,7 +7,7 @@ import type { RpcContext } from '../../../core'
 import { defineOrchestrationMethod } from '../access/orchestration-method-access'
 import { recordReceiptBeforeNudge } from './mutation-replay-nudge'
 
-export function executeOrchestrationHandBack(
+export async function executeOrchestrationHandBack(
   runtime: {
     getOrchestrationDb(): OrchestrationDb
     notifyMessageArrived(to: string, type: string): void
@@ -23,12 +23,12 @@ export function executeOrchestrationHandBack(
     from: params.from
   })
   if (params.reason === 'auth_challenge' && result.leasePaused) {
-    void freezeLeaseForAuthChallenge(db, {
+    await freezeLeaseForAuthChallenge(db, {
       askId: params.id,
       reason: 'auth_challenge',
       channel: 'external_cli',
       detail: params.note
-    }).catch(() => undefined)
+    })
   }
   if (result.coordinatorHandle) {
     const targetHandle = result.coordinatorHandle

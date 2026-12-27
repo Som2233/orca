@@ -140,7 +140,8 @@ export async function inspectBotItemCloseGuard(
   refreshPr: LivePrRefresher,
   now: () => number = Date.now,
   signal?: AbortSignal,
-  orchestrationDb?: OrchestrationDb | null
+  orchestrationDb?: OrchestrationDb | null,
+  itemUid?: string | null
 ): Promise<{ freshLinks: BotItemLinkView[]; openWork: BotItemOpenWork }> {
   const mergeOrchestration = (base: BotItemOpenWork): BotItemOpenWork => {
     if (!orchestrationDb) {
@@ -153,7 +154,8 @@ export async function inspectBotItemCloseGuard(
       .map((link) => link.latest ?? link.ref)
     const { pendingAsks, incompleteVerifications } = inspectLinkedOrchestrationCloseBlockers(
       orchestrationDb,
-      dispatchIds
+      dispatchIds,
+      itemUid
     )
     return {
       ...base,

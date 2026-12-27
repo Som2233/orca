@@ -4,7 +4,6 @@ import { BotCapabilityBundleStore } from '../../../bot-capabilities/bot-capabili
 import type { OrchestrationDb } from '../../orchestration/db/orchestration-db'
 import { OrchestrationError } from '../../orchestration/orchestration-error'
 import {
-  ORCA_SESSION_CALLER_TOKEN_ENV,
   verifyCallerFencingAgainstLease,
   type CallerFencingVerificationInput,
   type VerifiedCallerLeaseContext
@@ -264,51 +263,8 @@ export function enforceMandateGateway(input: EnforceMandateGatewayInput): Mandat
   return { allowed: true, mode, auditedViolation: null, verifiedContext: verified }
 }
 
-/** Guards RpcDispatcher unary calls carrying an explicit ORCA_SESSION_CALLER_TOKEN. */
-export function enforceRpcDispatcherMandateGateway(
-  runtime: { getOrchestrationDb?: () => OrchestrationDb },
-  method: string,
-  params: unknown
-): void {
-  const tokenField =
-    typeof params === 'object' && params !== null && ORCA_SESSION_CALLER_TOKEN_ENV in params
-      ? Reflect.get(params, ORCA_SESSION_CALLER_TOKEN_ENV)
-      : undefined
-  const callerToken = typeof tokenField === 'string' ? tokenField : undefined
-  if (callerToken && typeof runtime.getOrchestrationDb === 'function') {
-    enforceMandateGateway({
-      db: runtime.getOrchestrationDb(),
-      method,
-      params,
-      callerFencing: { callerToken, requireCallerToken: true }
-    })
-  }
-}
-
-/** Guards direct external write verbs in connector.act whenever the calling session holds an active lease. */
-export function enforceActiveLeaseConnectorWriteGuard(
-  runtime: { getOrchestrationDb?: () => OrchestrationDb },
-  sessionId: string,
-  botId: string,
-  params: unknown
-): void {
-  if (!isDirectExternalConnectorWrite('connector.act', params) || !runtime.getOrchestrationDb) {
-    return
-  }
-  const db = runtime.getOrchestrationDb()
-  const activeLease = db.db
-    .prepare(
-      `SELECT ask_id FROM cross_bot_watchdog_leases
-       WHERE orca_session_id = ? AND state IN ('active','nudged') LIMIT 1`
-    )
-    .get(sessionId)
-  if (activeLease && typeof activeLease.ask_id === 'string') {
-    enforceMandateGateway({
-      db,
-      method: 'connector.act',
-      params,
-      botId,
-      callerFencing: { askId: activeLease.ask_id }
-    })
-  }
-}
+export {
+  enforceActiveLeaseConnectorWriteGuard,
+  enforceRpcDispatcherMandateGateway,
+  type RpcDispatcherMandateMeta
+} from './rpc-dispatcher-mandate-guard'
