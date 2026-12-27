@@ -143,5 +143,17 @@ export const PROJECT_COMMAND_SPECS: CommandSpec[] = [
       'Refuses while the project has open terminals or saved workspace details; --force removes it anyway.'
     ],
     examples: ['orca project setup-delete --setup github:stablyai/orca::gpu --json']
+  },
+  {
+    path: ['program', 'propose'],
+    summary: 'Submit a standing program manifest proposal for owner approval',
+    rootHelp: { section: 'Projects' },
+    usage: 'orca program propose --manifest-file <path> [--json]',
+    allowedFlags: [...GLOBAL_FLAGS, 'manifest-file'],
+    notes: [
+      'Creates a pending_owner_approval request in security_approval_requests; local CLI never activates standing programs directly.',
+      'When invoked by a bot session, only the designated primary bot may submit standing program proposals.'
+    ],
+    examples: ['orca program propose --manifest-file ./program.manifest.json --json']
   }
 ]

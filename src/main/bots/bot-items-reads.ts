@@ -129,14 +129,18 @@ export class BotItemsReads extends BotItemsTables {
     const link = query.link
       ? ' AND uid IN (SELECT item_uid FROM item_links WHERE kind = ? AND ref = ?)'
       : ''
+    const programClause = query.programId ? ' AND program_id = ?' : ''
+    const scopeKeyClause = query.scopeKey ? ' AND scope_key = ?' : ''
     const person = peopleScope(query)
-    const scope = `owner_bot_id = ?${chat}${person.sql}${link}`
+    const scope = `owner_bot_id = ?${chat}${person.sql}${link}${programClause}${scopeKeyClause}`
     const chatJson = query.chatIds ? JSON.stringify(query.chatIds) : null
     const scopeArgs = [
       query.botId,
       ...(chatJson !== null ? (query.viaHandoff ? [chatJson, chatJson] : [chatJson]) : []),
       ...person.args,
-      ...(query.link ? [query.link.kind, query.link.ref] : [])
+      ...(query.link ? [query.link.kind, query.link.ref] : []),
+      ...(query.programId ? [query.programId] : []),
+      ...(query.scopeKey ? [query.scopeKey] : [])
     ]
     const counts: Partial<Record<BotItemStatus, number>> = {}
     if (!query.skipCounts) {

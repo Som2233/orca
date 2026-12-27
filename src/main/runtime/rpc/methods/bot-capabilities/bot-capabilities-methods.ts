@@ -1,5 +1,7 @@
 import { errorMessage } from '#shared/errors/error-message'
 import type {
+  BotCapabilitiesBundleProposeResult,
+  BotCapabilitiesBundleShowResult,
   BotCapabilitiesCliListResult,
   BotCapabilitiesCliProbeResult,
   BotCapabilityCliEntry
@@ -10,8 +12,11 @@ import {
   BotCapabilitiesCliProbeParams,
   BotCapabilitiesCliRegistryAddParams,
   BotCapabilitiesCliRegistryListParams,
-  BotCapabilitiesCliRegistryRemoveParams
+  BotCapabilitiesCliRegistryRemoveParams,
+  BotCapabilitiesProposeParams,
+  BotCapabilitiesShowParams
 } from '#shared/rpc-contract/bot-capabilities-params'
+import { BotCapabilityBundleStore } from '../../../../bot-capabilities/bot-capability-bundle-store'
 import { botHomeFolder } from '../../../../bots/bot-home'
 import {
   addBotCliAuthorization,
@@ -167,6 +172,40 @@ export const BOT_CAPABILITIES_METHODS = [
         refresh: params.refresh !== false
       })
       return { results }
+    }
+  }),
+  defineMethod({
+    name: 'bots.capabilities.show',
+    ...notShared('workspace'),
+    params: BotCapabilitiesShowParams,
+    handler: (params, context): BotCapabilitiesBundleShowResult => {
+      const bot = targetBot(params, context)
+      const store = new BotCapabilityBundleStore(context.runtime.getOrchestrationDb())
+      return {
+        botId: bot.id,
+        record: store.getBundleRecord(bot.id)
+      }
+    }
+  }),
+  defineMethod({
+    name: 'bots.capabilities.propose',
+    ...notShared('workspace'),
+    params: BotCapabilitiesProposeParams,
+    handler: async (params, context): Promise<BotCapabilitiesBundleProposeResult> => {
+      refuseFromLook(params, context)
+      const bot = targetBot(params, context)
+      if (params.bundle.botId !== bot.id) {
+        throw new InvalidArgumentError(
+          `Bundle botId "${params.bundle.botId}" does not match target bot "${bot.id}".`
+        )
+      }
+      const store = new BotCapabilityBundleStore(context.runtime.getOrchestrationDb())
+      // Proposals always remain pending_owner_approval in security_approval_requests; never activate here.
+      return store.proposeCapabilityBundle({
+        bundle: params.bundle,
+        originSessionId: params.originSessionId ?? params.callerSessionId ?? null,
+        originMessageId: params.originMessageId ?? null
+      })
     }
   }),
   ...BOT_CAPABILITIES_SKILL_METHODS

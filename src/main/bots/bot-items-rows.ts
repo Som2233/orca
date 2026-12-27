@@ -45,7 +45,9 @@ const ITEM_FIELDS = [
   'created_at',
   'updated_at',
   'closed_at',
-  'others_last_event_id'
+  'others_last_event_id',
+  'program_id',
+  'scope_key'
 ]
 const BOT_ITEM_EVENT_COLUMNS = 'id, item_uid, kind, actor, data, created_at'
 
@@ -161,6 +163,8 @@ export function itemRecordOf(row: SqliteRow): BotItemRecord {
     source: sourceOf(json(row, 'source')),
     madeBy: madeByOf(json(row, 'made_by')),
     actsForAccounts: accountsOf(json(row, 'acts_for_accounts')),
+    programId: optionalText(row, 'program_id'),
+    scopeKey: optionalText(row, 'scope_key'),
     title: text(row, 'title'),
     description: optionalText(row, 'description'),
     doneMeans: optionalText(row, 'done_means'),

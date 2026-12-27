@@ -32,6 +32,12 @@ import { botBackgroundCompletionStartsTurn } from './bot-background-completion-w
 import { teamSharingOn } from './team-share/team-sharing-switch'
 import { windowsSandboxCliEscalationRule } from '../../shared/cli/windows-sandbox-cli-escalation'
 import { BOT_ORCA_CLI, botOrcaCliCommand, type BotSessionPlace } from './bot-orca-cli-command'
+import {
+  applyBotPreambleHarnessTrimming,
+  type BotPreambleHarnessOptions
+} from './bot-preamble-harness-trim'
+
+export type { BotPreambleHarnessOptions } from './bot-preamble-harness-trim'
 
 // Bounded to the notes: a checkout left under memory/ made a recursive grep crawl for an hour.
 // Windows resolves `find` to find.exe, so grep prunes there instead.
@@ -259,11 +265,12 @@ export function botRulesBlock(
   agent: BotAgent,
   bot: BotRulesOwner | null = null,
   chatApps?: readonly ChatAppSource[],
-  cliCommand = BOT_ORCA_CLI
+  cliCommand = BOT_ORCA_CLI,
+  harness?: BotPreambleHarnessOptions
 ): string {
   const hasWakeConnection =
     bot === null || botHasWakeConnection(bot) || (chatApps !== undefined && chatApps.length > 0)
-  return renderBotBlockWithChatApps(
+  const rendered = renderBotBlockWithChatApps(
     cachedBotRulesSections(agent, bot, hasWakeConnection, cliCommand),
     chatApps,
     {
@@ -277,6 +284,7 @@ export function botRulesBlock(
       slackGuideLine: SLACK_GUIDE_LINE
     }
   )
+  return applyBotPreambleHarnessTrimming(rendered, harness)
 }
 
 export type BotHomeFiles = { soul: string | null; memory: string | null }
@@ -298,10 +306,11 @@ export async function readBotPreamble(
   bot: BotRulesOwner & Pick<Bot, 'agent'> & { chatApps?: readonly ChatAppSource[] },
   folder: string,
   onRead?: (files: BotHomeFiles, block: string) => void,
-  cliCommand?: string
+  cliCommand?: string,
+  harness?: BotPreambleHarnessOptions
 ): Promise<string> {
   const files = await readBotHomeFiles(fs, folder)
-  const block = botRulesBlock(bot.agent, bot, bot.chatApps, cliCommand)
+  const block = botRulesBlock(bot.agent, bot, bot.chatApps, cliCommand, harness)
   onRead?.(files, block)
   return buildBotPreamble({ name: bot.name, agent: bot.agent, ...files }, block)
 }

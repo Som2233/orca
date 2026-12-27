@@ -1,9 +1,14 @@
 import { defineMethod } from '../../core'
 import { ownerOnly } from '../bots-caller-gates'
+import { StandingProgramStore } from '../../../../bots/standing-program-store'
+import { sessionCallerOf } from '../../../orchestration/addressing/orchestration-caller-identity'
+import { readRuntimePrimaryBotId } from '../../../orchestration/db/dispatch-depth'
+import { botOfSession } from '../../../../bots/bot-session-tabs'
 import { refuseWindowsDriveGitMembers } from '../../../repositories/windows-drive-folder-exemption'
 import { projectRepoResultVisibilityForClient } from '../../workspace-client-views/repo-visibility-projection'
 import { getHostProjectSecretBindingStore } from '../../../../credentials/project-secrets/host-project-secret-binding-store'
 import {
+  ProgramProposeParams,
   ProjectList,
   ProjectReadInlineIcons,
   ProjectHostSetupClone,
@@ -185,6 +190,29 @@ export const PROJECT_RUNTIME_METHODS = [
         declarations: params.declarations,
         connectors: project?.config?.secretConnectors,
         fresh: params.fresh
+      })
+    }
+  }),
+  defineMethod({
+    name: 'program.propose',
+    permission: 'workspace',
+    share: 'not-shared',
+    params: ProgramProposeParams,
+    handler: async (params, context) => {
+      ownerOnly(context, 'Only the host owner or primary bot can propose a standing program.')
+      const callerSessionId =
+        params.callerSessionId ?? sessionCallerOf(context.orchestrationCaller)?.sessionId ?? null
+      const callerBot = callerSessionId ? botOfSession(context.runtime.bots, callerSessionId) : null
+      const primaryBotId = readRuntimePrimaryBotId(context.runtime)
+      const store = new StandingProgramStore(context.runtime.getOrchestrationDb())
+      // Proposals always remain pending_owner_approval in security_approval_requests; never activate here.
+      return store.proposeStandingProgram({
+        manifest: params.manifest,
+        callerBot,
+        primaryBotId,
+        allowOwnerDirect: callerBot === null,
+        originSessionId: params.originSessionId ?? callerSessionId,
+        originMessageId: params.originMessageId ?? null
       })
     }
   })

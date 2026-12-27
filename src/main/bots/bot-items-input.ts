@@ -101,6 +101,10 @@ export type BotItemAddInput = {
   madeBy?: BotItemMadeBy
   /** The teammates it is for, by Orca account (`botItemPeopleOfChat`); null or absent: the owner's. */
   actsForAccounts?: readonly string[] | null
+  /** Optional standing program id linked to this item. */
+  programId?: string | null
+  /** Optional memory scope key linked to this item. */
+  scopeKey?: string | null
   title: string
   description?: string
   doneMeans?: string

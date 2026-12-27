@@ -8,7 +8,13 @@ import {
   isValidSkillSummaryText,
   isValidVaultSkillId
 } from '../bot-capabilities/bot-capabilities-sanitizers'
-import { MAX_SKILL_SUMMARY_KEY_LENGTH } from '../bot-capabilities/bot-capabilities-types'
+import {
+  BOT_CAPABILITY_MANDATE_TIERS,
+  BOT_CAPABILITY_SLA_TIERS,
+  CLI_EXECUTION_MODES,
+  COMPOSABLE_PROBE_KINDS,
+  MAX_SKILL_SUMMARY_KEY_LENGTH
+} from '../bot-capabilities/bot-capabilities-types'
 
 const BotTargetFields = {
   botId: OptionalString,
@@ -80,7 +86,8 @@ export const BotCapabilitiesCliRegistryAddParams = lazyZodSchema(() =>
     label: z.string().trim().min(1).max(128).optional(),
     description: z.string().trim().max(512).optional(),
     versionArgs: CliVersionArgs.optional(),
-    docsUrl: OptionalHttpUrl
+    docsUrl: OptionalHttpUrl,
+    touchesExternalContent: z.boolean().optional()
   })
 )
 
@@ -158,5 +165,57 @@ export const BotCapabilitiesSkillsRemoveSummaryParams = lazyZodSchema(() =>
   z.strictObject({
     callerSessionId: OptionalString,
     key: SkillSummaryKey
+  })
+)
+
+const NonEmptyBoundedString = lazyZodSchema(() => z.string().trim().min(1).max(256))
+
+export const BotCapabilityBundleSchema = lazyZodSchema(() =>
+  z.strictObject({
+    schemaVersion: z.literal(3),
+    botId: NonEmptyBoundedString,
+    routingCard: z.strictObject({
+      summary: z.string().trim().max(1024),
+      accepts: z.array(NonEmptyBoundedString).max(100),
+      excludes: z.array(NonEmptyBoundedString).max(100),
+      slaTier: z.enum(BOT_CAPABILITY_SLA_TIERS),
+      slaOverrideMs: z.number().int().positive().max(86_400_000).optional()
+    }),
+    toolkit: z.strictObject({
+      cliMode: z.enum(CLI_EXECUTION_MODES),
+      authorizedCliCommands: z.array(CliCommandName).max(128),
+      relayMcpServers: z.array(NonEmptyBoundedString).max(128),
+      vaultSkillIds: z.array(VaultSkillId).max(128)
+    }),
+    mountsAndLocks: z.strictObject({
+      readOnlyPaths: z.array(z.string().trim().min(1).max(1024)).max(128),
+      writablePaths: z.array(z.string().trim().min(1).max(1024)).max(128),
+      worktreeRepos: z.array(NonEmptyBoundedString).max(128),
+      exclusiveResources: z.array(NonEmptyBoundedString).max(128),
+      orcaBrowserProfiles: z.array(NonEmptyBoundedString).max(32).optional(),
+      secretGrants: z.array(NonEmptyBoundedString).max(128)
+    }),
+    policyAndProbes: z.strictObject({
+      maxMandateTier: z.enum(BOT_CAPABILITY_MANDATE_TIERS),
+      m1AllowedRpcMethods: z.array(NonEmptyBoundedString).max(256),
+      m2AllowedRpcMethods: z.array(NonEmptyBoundedString).max(256),
+      m3RequiresTwoPhaseGrant: z.literal(true),
+      verificationProbes: z.array(z.enum(COMPOSABLE_PROBE_KINDS)).max(32)
+    })
+  })
+)
+
+export const BotCapabilitiesShowParams = lazyZodSchema(() =>
+  z.strictObject({
+    ...BotTargetFields
+  })
+)
+
+export const BotCapabilitiesProposeParams = lazyZodSchema(() =>
+  z.strictObject({
+    ...BotTargetFields,
+    bundle: BotCapabilityBundleSchema,
+    originSessionId: OptionalString,
+    originMessageId: OptionalString
   })
 )

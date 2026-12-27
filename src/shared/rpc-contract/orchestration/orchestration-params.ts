@@ -111,6 +111,16 @@ const ReplyArtifactParam = lazyZodSchema(() =>
   })
 )
 
+export const HandBackParams = lazyZodSchema(() =>
+  z.object({
+    id: requiredString('Missing --id'),
+    reason: z.enum(['misrouted', 'out_of_scope', 'auth_challenge']),
+    note: OptionalString,
+    from: OptionalString,
+    run: OptionalString
+  })
+)
+
 export const ReplyParams = lazyZodSchema(() =>
   z.object({
     id: requiredString('Missing --id'),

@@ -11,8 +11,10 @@ import {
 } from '../../../../../bots/bot-held-chat-request'
 import { admitInNewChat, sessionAddress } from './bot-request-conversation'
 import { ownerChatCard } from './bot-request-owner-card'
-import { botRequestPayload } from '../../../../../bots/requests/bot-request-view'
-import type { BotRequestRecord } from '../../../../../bots/requests/bot-request-view'
+import {
+  botRequestPayload,
+  type BotRequestRecord
+} from '../../../../../bots/requests/bot-request-view'
 import { requestAskersOf } from '../../../../../bots/access/bot-request-askers-of'
 import type { BotRequestAdmission } from '../../../../orchestration/db/bot-requests/bot-request-store'
 import {
@@ -22,6 +24,7 @@ import {
   isBotRequestPurpose
 } from '../../../../../bots/requests/bot-request-policy'
 import { generateId } from '../../../../orchestration/db/generated-id'
+import { enforceRuntimeCrossBotDepthOne } from '../../../../orchestration/db/dispatch-depth'
 import { OrchestrationError } from '../../../../orchestration/orchestration-error'
 import type { RunRow } from '../../../../orchestration/db/orchestration-records'
 import type { RpcContext } from '../../../core'
@@ -44,7 +47,11 @@ import { sessionCallerOf } from '../../../../orchestration/addressing/orchestrat
 import { handoffMailbox } from '../../../../orchestration/dock/worker-dock-delegations'
 import { statusNoteInstead } from './bot-status-note'
 import { assertOwnGroupSeat, groupRequestChat } from './bot-group-request-chat'
-import type { SendBotRequestArgs, SendParamsInput } from './bot-request-send-args'
+import {
+  blockedBotRequestReceipt,
+  type SendBotRequestArgs,
+  type SendParamsInput
+} from './bot-request-send-args'
 
 /** Mail that reaches a bot, by any address, is held to who the sending turn is for; null for other mail. */
 export async function sendToBot(
@@ -143,7 +150,7 @@ async function admitBotRequestMail(
   }
   const namesOtherChat = toOtherChat(receiving, acting.sessionId)
   const { bot: target, purpose } = check(namesOtherChat)
-  // Lets the asking worker's turn stop wait for the bot's answer.
+  enforceRuntimeCrossBotDepthOne(runtime, acting, target.id, purpose, receiving.newChat, inGroup)
   const senderDispatchId =
     purpose === 'question' && !args.pairedSender && !args.pairedDevice
       ? acting.dispatchId
@@ -197,19 +204,8 @@ async function admitBotRequestMail(
     toBotId: target.id,
     purpose
   }
-  const blockedReceipt = (
-    blocked: Exclude<BotRequestAdmission, { kind: 'sent' }>
-  ): { sent: false; receipt: unknown } => {
-    const earlier = db.getMessageById(blocked.messageId)
-    return {
-      sent: false,
-      receipt: {
-        ...(earlier ? { message: exposeMessage(earlier) } : {}),
-        duplicate: true,
-        next: `${target.name} already has this request, so no second message was sent.`
-      }
-    }
-  }
+  const blockedReceipt = (blocked: Exclude<BotRequestAdmission, { kind: 'sent' }>) =>
+    blockedBotRequestReceipt(db, target.name, blocked)
   const messageId = args.messageId ?? generateId('msg')
   // Checked before a conversation is made for it; the store checks again as it stores.
   const blocked = db.botRequestBlocked(key)

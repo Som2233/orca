@@ -88,6 +88,50 @@ export function ensureItemsAccountsColumn(db: SyncDatabase): void {
   }
 }
 
+function hasItemsColumn(db: SyncDatabase, column: string): boolean {
+  return !!db.prepare("SELECT 1 FROM pragma_table_info('items') WHERE name = ?").get(column)
+}
+
+function applyItemsProgramScopeColumns(db: SyncDatabase): void {
+  for (const column of ['program_id', 'scope_key'] as const) {
+    if (!hasItemsColumn(db, column)) {
+      db.exec(`ALTER TABLE items ADD COLUMN ${column} TEXT`)
+    }
+  }
+  db.exec(
+    'CREATE INDEX IF NOT EXISTS idx_items_program_scope ON items(owner_bot_id, program_id, scope_key) WHERE program_id IS NOT NULL OR scope_key IS NOT NULL;'
+  )
+}
+
+/** Step 9: additive program_id and scope_key columns for standing-program linkage; keeps write floor at 5. */
+export const BOT_ITEMS_PROGRAM_SCOPE_STEP: SqliteMigration = {
+  raisesWriteFloor: false,
+  sql: 'SELECT 1',
+  apply: applyItemsProgramScopeColumns
+}
+
+/** Idempotent open-time safeguard ensuring program_id and scope_key exist on current-schema files. */
+export function ensureItemsProgramScopeColumns(db: SyncDatabase): void {
+  if (!hasItemsColumn(db, 'program_id') || !hasItemsColumn(db, 'scope_key')) {
+    inWriteTransaction(db, () => {
+      applyItemsProgramScopeColumns(db)
+    })
+  }
+}
+
+export const BOT_ITEMS_MIGRATIONS_AFTER_4: readonly SqliteMigration[] = [
+  BOT_ITEMS_REASSIGN_STEP,
+  BOT_ITEMS_PR_WATCH_STEP,
+  SHARING_PREVIEW_CATCHUP_STEP,
+  BOT_ITEMS_NEEDS_YOU_ACCOUNTS_INDEX_STEP,
+  BOT_ITEMS_PROGRAM_SCOPE_STEP
+]
+
+export function ensureItemsAccountsAndProgramColumns(db: SyncDatabase): void {
+  ensureItemsAccountsColumn(db)
+  ensureItemsProgramScopeColumns(db)
+}
+
 function inWriteTransaction(db: SyncDatabase, write: () => void): void {
   db.exec('BEGIN IMMEDIATE')
   try {

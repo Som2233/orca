@@ -1,8 +1,10 @@
 // What a bot request's admission is given: the mail, who sends it and for whom, and where it lands.
 import type { z } from 'zod'
+import type { BotRequestAdmission } from '../../../../orchestration/db/bot-requests/bot-request-store'
 import type { OrchestrationDb } from '../../../../orchestration/db/orchestration-db'
 import type { OrcaRuntimeService } from '../../../../orca-runtime'
 import type { ActingMail, ActingSender, ReceivingBot } from './bot-recipient'
+import { exposeMessage } from './mailbox-message-receipt'
 import type { SendParams } from './send-params'
 
 export type SendParamsInput = Pick<
@@ -34,4 +36,20 @@ export type SendBotRequestArgs = ActingMail & {
   chatPicked?: boolean
   /** Fall back to Home Chat at admission if the addressed chat is confirmed closed. */
   homeOnceClosed?: true
+}
+
+export function blockedBotRequestReceipt(
+  db: OrchestrationDb,
+  targetName: string,
+  blocked: Exclude<BotRequestAdmission, { kind: 'sent' }>
+): { sent: false; receipt: unknown } {
+  const earlier = db.getMessageById(blocked.messageId)
+  return {
+    sent: false,
+    receipt: {
+      ...(earlier ? { message: exposeMessage(earlier) } : {}),
+      duplicate: true,
+      next: `${targetName} already has this request, so no second message was sent.`
+    }
+  }
 }

@@ -15,13 +15,23 @@ export const BOT_CAPABILITIES_COMMAND_SPECS: CommandSpec[] = [
     path: ['bot', 'cli', 'registry', 'add'],
     summary: 'Add or update a local CLI tool in this host’s CLI registry',
     usage:
-      'orca bot cli registry add <command> [--label <text>] [--description <text>] [--version-args <arg>]... [--docs-url <url>] [--json]',
-    allowedFlags: [...GLOBAL_FLAGS, 'command', 'label', 'description', 'version-args', 'docs-url'],
+      'orca bot cli registry add <command> [--label <text>] [--description <text>] [--version-args <arg>]... [--docs-url <url>] [--touches-external-content] [--json]',
+    allowedFlags: [
+      ...GLOBAL_FLAGS,
+      'command',
+      'label',
+      'description',
+      'version-args',
+      'docs-url',
+      'touches-external-content'
+    ],
     positionalArgs: ['command'],
     repeatableFlags: ['version-args'],
+    booleanFlags: ['touches-external-content'],
     notes: [
       'Command names must match ^[A-Za-z0-9][A-Za-z0-9._-]*$.',
-      'Pass --version-args=--version or repeat --version-args for multi-token version probes (default: --version).'
+      'Pass --version-args=--version or repeat --version-args for multi-token version probes (default: --version).',
+      'Pass --touches-external-content for external browser or web-scraping CLIs so the host marks calling sessions tainted_external.'
     ]
   },
   {
@@ -108,5 +118,25 @@ export const BOT_CAPABILITIES_COMMAND_SPECS: CommandSpec[] = [
     usage: 'orca bot skills summary rm <skill> [--json]',
     allowedFlags: [...GLOBAL_FLAGS, 'skill'],
     positionalArgs: ['skill']
+  },
+  {
+    path: ['bot', 'capabilities', 'show'],
+    summary: 'Show the SQLite-backed 4D capability bundle and pending draft for a bot',
+    usage: 'orca bot capabilities show [<bot>] [--bot <name>] [--json]',
+    allowedFlags: [...GLOBAL_FLAGS, 'bot'],
+    positionalArgs: ['bot'],
+    notes: [
+      'Reads active and pending draft capability bundle state from SQLite authority rather than mutable bot-home JSON files.'
+    ]
+  },
+  {
+    path: ['bot', 'capabilities', 'propose'],
+    summary: 'Submit a 4D capability bundle draft for owner desktop or phone approval',
+    usage: 'orca bot capabilities propose [<bot>] --bundle-file <path> [--bot <name>] [--json]',
+    allowedFlags: [...GLOBAL_FLAGS, 'bot', 'bundle-file'],
+    positionalArgs: ['bot'],
+    notes: [
+      'Always creates a pending_owner_approval entry in security_approval_requests; local CLI never activates capability bundles directly.'
+    ]
   }
 ]

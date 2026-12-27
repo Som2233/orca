@@ -1,7 +1,10 @@
 import { cp, lstat, mkdir, readdir, readFile, realpath, rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
-import type { VaultSkillEntry } from '#shared/bot-capabilities/bot-capabilities-types'
+import type {
+  BotCapabilityBundle,
+  VaultSkillEntry
+} from '#shared/bot-capabilities/bot-capabilities-types'
 import {
   isPathEqualOrUnder,
   isValidVaultSkillId
@@ -12,6 +15,7 @@ import {
   declaredSkillMetadata,
   summarizeSkillMarkdown
 } from '#shared/skills/discovery/skill-metadata'
+import { getRuntimeActiveCapabilityBundle } from './bot-capability-bundle-store'
 import { linkBotOwnSkills } from '../bots/bot-own-skills'
 import { durableWriteTempPath, writeFileDurable } from '../filesystem/durable-file-write'
 import { getProfileUserDataPath } from '../orca-profiles/profile-storage-paths'
@@ -69,6 +73,30 @@ export async function readBotSkillMounts(botHome: string): Promise<BotSkillMount
     }
     return { version: 1, mounts: {} }
   }
+}
+
+/**
+ * Resolves mounted vault skill IDs with SQLite capability bundle authority taking strict
+ * precedence over legacy `<botHome>/.orca/bot-skill-mounts.json` files.
+ */
+export async function resolveBotAuthorizedVaultSkillIds(options: {
+  botId?: string
+  botHome: string
+  activeBundle?: BotCapabilityBundle | null
+}): Promise<string[]> {
+  const bundle =
+    options.activeBundle !== undefined
+      ? options.activeBundle
+      : options.botId
+        ? getRuntimeActiveCapabilityBundle(options.botId)
+        : null
+  if (bundle) {
+    return [...new Set(bundle.toolkit.vaultSkillIds)].sort((a, b) => a.localeCompare(b))
+  }
+  const mounts = await readBotSkillMounts(options.botHome)
+  return Object.values(mounts.mounts)
+    .map((entry) => entry.vaultId)
+    .sort((a, b) => a.localeCompare(b))
 }
 
 async function writeBotSkillMounts(botHome: string, file: BotSkillMountsFile): Promise<void> {

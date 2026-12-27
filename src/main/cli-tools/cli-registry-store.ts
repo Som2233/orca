@@ -50,12 +50,17 @@ function normalizeEntry(raw: unknown): CliRegistryEntry | null {
     typeof candidate.docsUrl === 'string' && candidate.docsUrl.trim().length > 0
       ? candidate.docsUrl.trim()
       : undefined
+  const touchesExternalContent =
+    typeof candidate.touchesExternalContent === 'boolean'
+      ? candidate.touchesExternalContent
+      : undefined
   return {
     command,
     label,
     description,
     ...(versionArgs ? { versionArgs } : {}),
-    ...(docsUrl ? { docsUrl } : {})
+    ...(docsUrl ? { docsUrl } : {}),
+    ...(touchesExternalContent !== undefined ? { touchesExternalContent } : {})
   }
 }
 
@@ -101,6 +106,7 @@ export type AddCliRegistryInput = {
   description?: string
   versionArgs?: string[]
   docsUrl?: string
+  touchesExternalContent?: boolean
 }
 
 export async function addCliRegistryEntry(
@@ -123,7 +129,10 @@ export async function addCliRegistryEntry(
     label: (input.label ? collapseSingleLine(input.label) : '') || command,
     description: input.description ? collapseSingleLine(input.description) : '',
     ...(versionArgs && versionArgs.length > 0 ? { versionArgs } : {}),
-    ...(input.docsUrl?.trim() ? { docsUrl: input.docsUrl.trim() } : {})
+    ...(input.docsUrl?.trim() ? { docsUrl: input.docsUrl.trim() } : {}),
+    ...(input.touchesExternalContent !== undefined
+      ? { touchesExternalContent: input.touchesExternalContent }
+      : {})
   }
   const current = await readCliRegistry(userDataPath)
   const nextEntries = [

@@ -9,12 +9,9 @@ import {
 import { ensureActiveItemLinksTable } from './bot-items-cleanup-holds-read'
 import { ensureItemSlackIntentsTable } from './bot-item-slack-intents'
 import {
-  BOT_ITEMS_NEEDS_YOU_ACCOUNTS_INDEX_STEP,
-  BOT_ITEMS_PR_WATCH_STEP,
-  BOT_ITEMS_REASSIGN_STEP,
-  ensureItemsAccountsColumn,
-  NEEDS_YOU_COVERING_INDEXES_SQL,
-  SHARING_PREVIEW_CATCHUP_STEP
+  BOT_ITEMS_MIGRATIONS_AFTER_4,
+  ensureItemsAccountsAndProgramColumns,
+  NEEDS_YOU_COVERING_INDEXES_SQL
 } from './bot-items-accounts-column'
 import type {
   BotItemActor,
@@ -162,10 +159,7 @@ const BOT_ITEMS_STEPS_THROUGH_4: readonly SqliteMigration[] = [
  *  step 8 rebuilds the Needs you covering indexes to include acts_for_accounts. */
 export const BOT_ITEMS_MIGRATIONS: readonly SqliteMigration[] = [
   ...BOT_ITEMS_STEPS_THROUGH_4,
-  BOT_ITEMS_REASSIGN_STEP,
-  BOT_ITEMS_PR_WATCH_STEP,
-  SHARING_PREVIEW_CATCHUP_STEP,
-  BOT_ITEMS_NEEDS_YOU_ACCOUNTS_INDEX_STEP
+  ...BOT_ITEMS_MIGRATIONS_AFTER_4
 ]
 
 // Indexes only, applied on every open rather than as a step: a step would make this file read-only
@@ -266,7 +260,7 @@ const ACTIVE_ITEM_LINKS_TRIGGERS_SQL = `
 export function migrateBotItems(db: SyncDatabase): SqliteSchemaAccess {
   const access = migrateSqliteSchema(db, BOT_ITEMS_MIGRATIONS)
   if (access === 'current') {
-    ensureItemsAccountsColumn(db)
+    ensureItemsAccountsAndProgramColumns(db)
     db.exec(BOT_ITEMS_INDEX_SQL)
     ensureActiveItemLinksTable(db, ACTIVE_ITEM_LINKS_TRIGGERS_SQL)
     ensureItemSlackIntentsTable(db)
@@ -290,6 +284,10 @@ export type BotItemRecord = {
   madeBy: BotItemMadeBy | null
   /** The teammates it is for, by Orca account, sorted; null: the owner's. */
   actsForAccounts: readonly string[] | null
+  /** Optional standing program id linked to this item. */
+  programId: string | null
+  /** Optional three-domain memory scope key linked to this item. */
+  scopeKey: string | null
   title: string
   description: string | null
   doneMeans: string | null
