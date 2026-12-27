@@ -8,6 +8,7 @@ import {
   transcribePitfallNote,
   transcribeWorkflowCandidate
 } from '../../../../memory/event-note-transcriber'
+import { inferScopeFromMemoryPath, recordMemoryHit } from '../../../../memory/workflow-hit-tracker'
 import type { OrchestrationDb } from '../../db/orchestration-db'
 import type { TaskVerificationStatus } from '../../db/task-row-record'
 import { truncateOrcaDeliveredPayload } from './payload-firewall'
@@ -157,6 +158,7 @@ export type DispatchBlindVerifierInput = {
     steps: readonly string[]
     verificationCommand?: string
   } | null
+  referencedMemoryPaths?: readonly string[]
   memoryRoot?: string
   now?: Date
 }
@@ -186,6 +188,18 @@ export async function dispatchBlindVerifier(
 ): Promise<DispatchBlindVerifierResult> {
   if (input.mandateTier === 'M1_READ_AND_REPORT') {
     setTaskVerificationStatus(input.db, input.taskId, 'step1_passed')
+    for (const memPath of input.referencedMemoryPaths ?? []) {
+      await recordMemoryHit(
+        {
+          path: memPath,
+          scope: inferScopeFromMemoryPath(memPath),
+          runId: input.dispatchId ?? input.taskId,
+          actor: input.callerSessionId ?? 'worker',
+          used: true
+        },
+        { memoryRoot: input.memoryRoot, now: input.now ? () => input.now!.getTime() : undefined }
+      ).catch(() => undefined)
+    }
     return {
       verificationStatus: 'step1_passed',
       dispatchedVerifier: false,
@@ -217,6 +231,18 @@ export async function dispatchBlindVerifier(
   const verdict = await input.runVerifier({ bundle, readOnlyPlan })
   if (verdict.verdict === 'PASS') {
     setTaskVerificationStatus(input.db, input.taskId, 'verified')
+    for (const memPath of input.referencedMemoryPaths ?? []) {
+      await recordMemoryHit(
+        {
+          path: memPath,
+          scope: inferScopeFromMemoryPath(memPath),
+          runId: input.dispatchId ?? input.taskId,
+          actor: input.callerSessionId ?? 'verifier',
+          used: true
+        },
+        { memoryRoot: input.memoryRoot, now: input.now ? () => input.now!.getTime() : undefined }
+      ).catch(() => undefined)
+    }
     if (input.workflowCandidate && input.workflowCandidate.steps.length >= 2) {
       await transcribeWorkflowCandidate({
         scope: 'shared',

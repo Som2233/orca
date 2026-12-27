@@ -5,6 +5,11 @@ import { BotCapabilityBundleStore } from '../../../../bot-capabilities/bot-capab
 import { promoteApprovedSkillScript } from '../../../../bot-capabilities/skill-script-promotion'
 import type { SecurityApprovalKind } from '../../../../bot-capabilities/security-approval-verification'
 import { StandingProgramStore } from '../../../../bots/standing-program-store'
+import {
+  installApprovedWorkflowSkillToVault,
+  type ApprovedSkillVaultInstallPayload,
+  type CheckScriptLanguage
+} from '../../../../memory/workflow-skill-exporter'
 import { runLifecycleWriteTransaction } from '../../../orchestration/db/lifecycle-write-transaction-runner'
 import type { OrchestrationDb } from '../../../orchestration/db/orchestration-db'
 import { OrchestrationError } from '../../../orchestration/orchestration-error'
@@ -65,6 +70,33 @@ function parseFinalCommitGate(value: unknown): M3FinalCommitGate {
   return value === 'bounded_lease_only' ? 'bounded_lease_only' : 'checkout_handoff_to_human'
 }
 
+function parseScriptLanguage(value: unknown): CheckScriptLanguage {
+  if (value === 'powershell' || value === 'sh') {
+    return value
+  }
+  return 'node'
+}
+
+function parseSkillVaultInstallPayload(
+  card: Record<string, unknown>,
+  fallbackSlug: string
+): ApprovedSkillVaultInstallPayload | null {
+  const slug = typeof card.slug === 'string' && card.slug.trim() ? card.slug.trim() : fallbackSlug
+  const checkScriptContent =
+    typeof card.checkScriptContent === 'string' ? card.checkScriptContent : null
+  if (!checkScriptContent) {
+    return null
+  }
+  return {
+    slug,
+    trigger: typeof card.trigger === 'string' ? card.trigger : `Workflow ${slug}`,
+    roles: parseStringArray(card.roles) ?? ['worker'],
+    stepsMd: typeof card.stepsMd === 'string' ? card.stepsMd : '',
+    scriptLanguage: parseScriptLanguage(card.scriptLanguage),
+    checkScriptContent
+  }
+}
+
 /**
  * Decides a security approval strictly on `security_approval_requests` (0 bot-items writes,
  * 0 external IM mirroring) and atomically executes m-03 live activation on approval.
@@ -73,7 +105,7 @@ export async function decideSecurityApprovalRpc(
   db: OrchestrationDb,
   params: HarnessApprovalsDecideInput,
   context: SecurityApprovalCallerContext,
-  options: { now?: () => number; userDataPath?: string; homeDir?: string } = {}
+  options: { now?: () => number; userDataPath?: string; homeDir?: string; memoryRoot?: string } = {}
 ): Promise<DecideSecurityApprovalResult> {
   const decidedByCallerKind = assertHighAssuranceApprovalCaller(context)
   const now = (options.now ?? Date.now)()
@@ -216,27 +248,49 @@ export async function decideSecurityApprovalRpc(
         }
       } else {
         const card = decided.card
-        const slug =
-          typeof card.slug === 'string' && card.slug.trim() ? card.slug.trim() : decided.targetRefId
-        const promoted = await promoteApprovedSkillScript({
-          slug,
-          sourceDir: typeof card.sourceDir === 'string' ? card.sourceDir : undefined,
-          skillMarkdown: typeof card.skillMarkdown === 'string' ? card.skillMarkdown : undefined,
-          checkScriptPath:
-            typeof card.checkScriptPath === 'string' ? card.checkScriptPath : undefined,
-          checkScriptName:
-            typeof card.checkScriptName === 'string' ? card.checkScriptName : undefined,
-          checkScriptContent:
-            typeof card.checkScriptContent === 'string' ? card.checkScriptContent : undefined,
-          interpreter: typeof card.interpreter === 'string' ? card.interpreter : undefined,
-          ...(options.userDataPath ? { userDataPath: options.userDataPath } : {})
-        })
-        finalActivation = {
-          kind: 'skill_script_promotion',
-          targetRefId: decided.targetRefId,
-          slug: promoted.slug,
-          vaultSkillDir: promoted.vaultSkillDir,
-          checkScriptPath: promoted.checkScriptPath
+        const hasDirectSource =
+          (typeof card.sourceDir === 'string' && card.sourceDir.trim().length > 0) ||
+          (typeof card.skillMarkdown === 'string' && card.skillMarkdown.trim().length > 0)
+        const workflowPayload = hasDirectSource
+          ? null
+          : parseSkillVaultInstallPayload(card, decided.targetRefId)
+        if (workflowPayload) {
+          const installed = await installApprovedWorkflowSkillToVault(workflowPayload, {
+            userDataPath: options.userDataPath,
+            memoryRoot: options.memoryRoot
+          })
+          finalActivation = {
+            kind: 'skill_script_promotion',
+            targetRefId: decided.targetRefId,
+            slug: installed.slug,
+            vaultSkillDir: installed.skillDir,
+            checkScriptPath: installed.checkScriptPath
+          }
+        } else {
+          const slug =
+            typeof card.slug === 'string' && card.slug.trim()
+              ? card.slug.trim()
+              : decided.targetRefId
+          const promoted = await promoteApprovedSkillScript({
+            slug,
+            sourceDir: typeof card.sourceDir === 'string' ? card.sourceDir : undefined,
+            skillMarkdown: typeof card.skillMarkdown === 'string' ? card.skillMarkdown : undefined,
+            checkScriptPath:
+              typeof card.checkScriptPath === 'string' ? card.checkScriptPath : undefined,
+            checkScriptName:
+              typeof card.checkScriptName === 'string' ? card.checkScriptName : undefined,
+            checkScriptContent:
+              typeof card.checkScriptContent === 'string' ? card.checkScriptContent : undefined,
+            interpreter: typeof card.interpreter === 'string' ? card.interpreter : undefined,
+            ...(options.userDataPath ? { userDataPath: options.userDataPath } : {})
+          })
+          finalActivation = {
+            kind: 'skill_script_promotion',
+            targetRefId: decided.targetRefId,
+            slug: promoted.slug,
+            vaultSkillDir: promoted.vaultSkillDir,
+            checkScriptPath: promoted.checkScriptPath
+          }
         }
       }
     } catch (error) {

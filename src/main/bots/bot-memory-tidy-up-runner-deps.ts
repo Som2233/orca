@@ -45,4 +45,6 @@ export type BotTidyUpRunnerDeps = {
   changed?: (botId: string) => void
   now: () => number
   unsettled?: UnsettledBotSessions
+  /** Opts in to scheduled 02:00 multi-domain Dreamer ticks in runtime hosts. */
+  domainDreamerEnabled?: boolean
 }

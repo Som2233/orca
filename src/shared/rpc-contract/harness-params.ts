@@ -43,9 +43,30 @@ export const HarnessOutboxSubmitParams = lazyZodSchema(() =>
 
 export const HarnessAttentionReportComposingParams = GlobalComposingStateSchema
 
+export const HarnessSupervisorSnapshotParams = lazyZodSchema(() => z.strictObject({}).optional())
+
+export const HarnessDeliverablesListParams = lazyZodSchema(() =>
+  z
+    .strictObject({
+      query: z.string().max(256).optional(),
+      limit: z.number().int().min(1).max(500).optional()
+    })
+    .optional()
+)
+
+export const HarnessDeliverablesReadParams = lazyZodSchema(() =>
+  z.strictObject({
+    sha256: z.string().regex(SHA256_HEX_PATTERN, 'sha256 must be a 64-char sha256 hex'),
+    fileName: z.string().trim().min(1).max(256),
+    includePreview: z.boolean().optional()
+  })
+)
+
 export type HarnessApprovalsListInput = z.infer<typeof HarnessApprovalsListParams>
 export type HarnessApprovalsDecideInput = z.infer<typeof HarnessApprovalsDecideParams>
 export type HarnessOutboxSubmitInput = z.infer<typeof HarnessOutboxSubmitParams>
 export type HarnessAttentionReportComposingInput = z.infer<
   typeof HarnessAttentionReportComposingParams
 >
+export type HarnessDeliverablesListInput = z.infer<typeof HarnessDeliverablesListParams>
+export type HarnessDeliverablesReadInput = z.infer<typeof HarnessDeliverablesReadParams>

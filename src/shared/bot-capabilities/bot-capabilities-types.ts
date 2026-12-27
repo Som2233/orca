@@ -75,6 +75,7 @@ export type BotCapabilityCliEntry = {
   label: string
   description: string
   docsUrl?: string
+  touchesExternalContent?: boolean
   versionArgs: string[]
   source: 'bot-mounted'
   present: boolean

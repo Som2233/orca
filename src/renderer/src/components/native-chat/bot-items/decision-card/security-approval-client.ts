@@ -56,7 +56,11 @@ export function subscribeSecurityApprovalsChanged(listener: () => void): () => v
 
 export function notifySecurityApprovalsChanged(): void {
   for (const listener of securityApprovalListeners) {
-    listener()
+    try {
+      listener()
+    } catch {
+      // Ignore subscriber errors
+    }
   }
 }
 

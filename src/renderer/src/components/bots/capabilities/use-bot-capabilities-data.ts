@@ -4,6 +4,7 @@ import type {
   BotCapabilitiesCliProbeResult,
   BotCapabilitiesSkillDetail,
   BotCapabilitiesSkillsResult,
+  BotCapabilityBundleRecord,
   BotCapabilityCliEntry,
   BotCapabilitySkillEntry
 } from '#shared/bot-capabilities/bot-capabilities-types'
@@ -26,6 +27,10 @@ import {
   runSetSkillSummary,
   runUnmountSkill
 } from './bot-capabilities-actions'
+import {
+  subscribeSecurityApprovalsChanged,
+  type SecurityApprovalCardItem
+} from '../../native-chat/bot-items/decision-card/security-approval-client'
 import { buildBotCapabilityMcpItems, type BotCapabilityMcpItem } from './bot-capabilities-mcp-items'
 
 export type BotCapabilitiesData = {
@@ -34,6 +39,8 @@ export type BotCapabilitiesData = {
   skills: BotCapabilitySkillEntry[]
   builtins: BotCapabilitySkillEntry[]
   builtinCount: number
+  bundleRecord: BotCapabilityBundleRecord | null
+  pendingBundleApproval: SecurityApprovalCardItem | null
   loading: boolean
   refreshing: boolean
   probingCommand: string | null
@@ -65,6 +72,9 @@ export function useBotCapabilitiesData(options: {
   const [hostMcpList, setHostMcpList] = useState<McpServerList | null>(null)
   const [cliEntries, setCliEntries] = useState<BotCapabilityCliEntry[]>([])
   const [skillsData, setSkillsData] = useState<BotCapabilitiesSkillsResult>(EMPTY_SKILLS_RESULT)
+  const [bundleRecord, setBundleRecord] = useState<BotCapabilityBundleRecord | null>(null)
+  const [pendingBundleApproval, setPendingBundleApproval] =
+    useState<SecurityApprovalCardItem | null>(null)
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [probingCommand, setProbingCommand] = useState<string | null>(null)
@@ -92,6 +102,8 @@ export function useBotCapabilitiesData(options: {
       setCliEntries(snapshot.cliEntries)
       setSkillsData(snapshot.skillsData)
       setHostMcpList(snapshot.hostMcpList)
+      setBundleRecord(snapshot.bundleRecord)
+      setPendingBundleApproval(snapshot.pendingBundleApproval)
       setLoading(false)
       setRefreshing(false)
     },
@@ -100,6 +112,7 @@ export function useBotCapabilitiesData(options: {
 
   useEffect(() => {
     void fetchCustomCapabilities(false)
+    return subscribeSecurityApprovalsChanged(() => void fetchCustomCapabilities(false))
   }, [fetchCustomCapabilities])
 
   const mcpItems = useMemo(() => {
@@ -284,6 +297,8 @@ export function useBotCapabilitiesData(options: {
     skills: skillsData.skills,
     builtins: skillsData.builtins,
     builtinCount: skillsData.builtinCount,
+    bundleRecord,
+    pendingBundleApproval,
     loading: loading && toolsView.status === 'loading',
     refreshing,
     probingCommand,

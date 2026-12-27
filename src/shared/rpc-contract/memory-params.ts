@@ -1,6 +1,7 @@
 import * as z from 'zod'
 import { lazyZodSchema } from '../schema/lazy-zod-schema'
 import {
+  DreamerModeSchema,
   MemoryNoteKindSchema,
   MemoryScopeKeySchema,
   MemoryTrustLevelSchema
@@ -76,7 +77,42 @@ export const MemoryStatusParams = lazyZodSchema(() =>
   })
 )
 
+export const MemoryDomainsListParams = lazyZodSchema(() => z.strictObject({}).optional())
+
+export const MemoryDreamerRunParams = lazyZodSchema(() =>
+  z
+    .strictObject({
+      mode: DreamerModeSchema.optional(),
+      scopes: z.array(MemoryScopeKeySchema).max(64).optional(),
+      force: z.boolean().optional()
+    })
+    .optional()
+)
+
+export const MemoryDreamerModeSetParams = lazyZodSchema(() =>
+  z.strictObject({
+    mode: DreamerModeSchema
+  })
+)
+
+export const MemoryHistoryListParams = lazyZodSchema(() =>
+  z.strictObject({
+    scope: MemoryScopeKeySchema
+  })
+)
+
+export const MemoryHistoryUndoParams = lazyZodSchema(() =>
+  z.strictObject({
+    scope: MemoryScopeKeySchema,
+    snapshotId: z.string().trim().min(1).max(128)
+  })
+)
+
 export type MemoryShowInput = z.infer<typeof MemoryShowParams>
 export type MemorySearchInput = z.infer<typeof MemorySearchParams>
 export type MemoryNoteInput = z.infer<typeof MemoryNoteParams>
 export type MemoryStatusInput = z.infer<typeof MemoryStatusParams>
+export type MemoryDreamerRunInput = z.infer<typeof MemoryDreamerRunParams>
+export type MemoryDreamerModeSetInput = z.infer<typeof MemoryDreamerModeSetParams>
+export type MemoryHistoryListInput = z.infer<typeof MemoryHistoryListParams>
+export type MemoryHistoryUndoInput = z.infer<typeof MemoryHistoryUndoParams>

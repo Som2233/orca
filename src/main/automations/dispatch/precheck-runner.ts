@@ -321,8 +321,7 @@ export async function runAutomationPrecheck(args: {
   target: AutomationPrecheckExecutionTarget
   env?: Readonly<Record<string, string>>
   signal?: AbortSignal
-}): Promise<AutomationPrecheckResult> {
-  return args.target.type === 'ssh'
+}): Promise<AutomationPrecheckResult> =>
+  args.target.type === 'ssh'
     ? runSshPrecheck(args.precheck, args.target, args.signal)
     : runLocalPrecheck(args.precheck, args.target, args.env)
-}

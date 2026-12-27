@@ -705,7 +705,10 @@ import {
   HarnessApprovalsDecideParams,
   HarnessApprovalsListParams,
   HarnessAttentionReportComposingParams,
-  HarnessOutboxSubmitParams
+  HarnessDeliverablesListParams,
+  HarnessDeliverablesReadParams,
+  HarnessOutboxSubmitParams,
+  HarnessSupervisorSnapshotParams
 } from './harness-params'
 import {
   AgentCliAutoPlanParams,
@@ -824,6 +827,11 @@ import {
   McpServersList
 } from './mcp-servers-params'
 import {
+  MemoryDomainsListParams,
+  MemoryDreamerModeSetParams,
+  MemoryDreamerRunParams,
+  MemoryHistoryListParams,
+  MemoryHistoryUndoParams,
   MemoryNoteParams,
   MemorySearchParams,
   MemoryShowParams,
@@ -2219,7 +2227,10 @@ export const RPC_PARAMS_BY_METHOD = {
   'harness.approvals.decide': HarnessApprovalsDecideParams,
   'harness.approvals.list': HarnessApprovalsListParams,
   'harness.attention.reportComposing': HarnessAttentionReportComposingParams,
+  'harness.deliverables.list': HarnessDeliverablesListParams,
+  'harness.deliverables.read': HarnessDeliverablesReadParams,
   'harness.outbox.submit': HarnessOutboxSubmitParams,
+  'harness.supervisor.snapshot': HarnessSupervisorSnapshotParams,
   'host.declareAccount': DeclareOrcaAccountParamsSchema,
   'host.declareClient': OrcadDeclareClientParamsSchema,
   'host.gitBash.isAvailable': null,
@@ -2349,6 +2360,11 @@ export const RPC_PARAMS_BY_METHOD = {
   'mcpServers.signIn.wait': McpServerSignInWait,
   'mcpServers.signOut': McpServerTarget,
   'mcpServers.update': McpServerUpdate,
+  'memory.domains.list': MemoryDomainsListParams,
+  'memory.dreamer.mode.set': MemoryDreamerModeSetParams,
+  'memory.dreamer.run': MemoryDreamerRunParams,
+  'memory.history.list': MemoryHistoryListParams,
+  'memory.history.undo': MemoryHistoryUndoParams,
   'memory.note': MemoryNoteParams,
   'memory.search': MemorySearchParams,
   'memory.show': MemoryShowParams,

@@ -32,6 +32,7 @@ import {
   showThreeDomainMemory,
   writeThreeDomainMemoryNote
 } from '../../../memory/three-domain-memory-service'
+import { MEMORY_DREAMER_RPC_METHODS } from './memory-dreamer-methods'
 import { errorMessage } from '../../../../shared/errors/error-message'
 import { sessionCallerOf } from '../../orchestration/addressing/orchestration-caller-identity'
 import { resolveSessionCallerToken } from '../dispatch/caller-session-token-registry'
@@ -263,5 +264,6 @@ export const MEMORY_DOMAIN_RPC_METHODS = [
         wrapMemoryDomainError(error)
       }
     }
-  })
+  }),
+  ...MEMORY_DREAMER_RPC_METHODS
 ] as const

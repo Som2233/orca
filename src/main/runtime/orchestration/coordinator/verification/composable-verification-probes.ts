@@ -4,6 +4,7 @@ import type {
   BotCapabilityBundle,
   ComposableProbeKind
 } from '#shared/bot-capabilities/bot-capabilities-types'
+import { recordWorkflowSkillProbeOutcome } from '../../../../memory/workflow-skill-exporter'
 import {
   runArtifactNonEmptyCleanProbe,
   runGitWorktreeProbe,
@@ -130,9 +131,23 @@ export async function runComposableStep1Probes(
       case 'git_worktree_clean_and_test':
         probeResults.push(await runGitWorktreeProbe(input, runner))
         break
-      case 'vault_skill_check_script':
-        probeResults.push(await runVaultSkillCheckScriptProbe(input, runner))
+      case 'vault_skill_check_script': {
+        const outcome = await runVaultSkillCheckScriptProbe(input, runner)
+        probeResults.push(outcome)
+        const cfg = input.vaultSkillCheckScript
+        if (cfg?.skillSlug) {
+          await recordWorkflowSkillProbeOutcome({
+            slug: cfg.skillSlug,
+            passed: outcome.passed,
+            memoryRoot: cfg.memoryRoot,
+            botId: cfg.botId,
+            botHome: cfg.botHome,
+            db: cfg.db,
+            userDataPath: input.userDataPath
+          }).catch(() => undefined)
+        }
         break
+      }
     }
   }
 

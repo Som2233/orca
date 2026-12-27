@@ -3,7 +3,10 @@ import {
   HarnessApprovalsDecideParams,
   HarnessApprovalsListParams,
   HarnessAttentionReportComposingParams,
-  HarnessOutboxSubmitParams
+  HarnessDeliverablesListParams,
+  HarnessDeliverablesReadParams,
+  HarnessOutboxSubmitParams,
+  HarnessSupervisorSnapshotParams
 } from '#shared/rpc-contract/harness-params'
 import { submitOutboxSendIntent } from '../../../../notifications/host-outbox-dispatcher'
 import { updateGlobalComposingState } from '../../../../notifications/global-composing-focus-state'
@@ -11,14 +14,17 @@ import { sessionCallerOf } from '../../../orchestration/addressing/orchestration
 import type { OrchestrationDb } from '../../../orchestration/db/orchestration-db'
 import { OrchestrationError } from '../../../orchestration/orchestration-error'
 import { getInstalledHostOutboxDispatcher } from '../../../orchestration/workers/turn-stops/harness-runtime-lifecycle'
+import { errorMessage } from '#shared/errors/error-message'
 import { isAgentRpcCaller } from '../../callers/rpc-caller-identity'
-import { defineMethod, notShared, type RpcContext } from '../../core'
+import { defineMethod, InvalidArgumentError, notShared, type RpcContext } from '../../core'
 import { resolveSessionCallerToken } from '../../dispatch/caller-session-token-registry'
+import { listCasDeliverables, readCasDeliverable } from './deliverables-cas-store'
 import {
   assertHighAssuranceApprovalCaller,
   decideSecurityApprovalRpc,
   listSecurityApprovalsRpc
 } from './security-approval-methods'
+import { readQuietSupervisorSnapshot } from './supervisor-snapshot'
 
 function isLeaseTaintedExternal(
   db: OrchestrationDb,
@@ -127,6 +133,31 @@ export const HARNESS_RPC_METHODS = [
     handler: async (params, context) => {
       assertHighAssuranceApprovalCaller(context)
       return { state: updateGlobalComposingState(params) }
+    }
+  }),
+  defineMethod({
+    name: 'harness.supervisor.snapshot',
+    ...notShared('workspace'),
+    params: HarnessSupervisorSnapshotParams,
+    handler: async (_params, context) =>
+      readQuietSupervisorSnapshot(context.runtime.getOrchestrationDb())
+  }),
+  defineMethod({
+    name: 'harness.deliverables.list',
+    ...notShared('workspace'),
+    params: HarnessDeliverablesListParams,
+    handler: async (params) => listCasDeliverables(params ?? {})
+  }),
+  defineMethod({
+    name: 'harness.deliverables.read',
+    ...notShared('workspace'),
+    params: HarnessDeliverablesReadParams,
+    handler: async (params) => {
+      try {
+        return await readCasDeliverable(params)
+      } catch (error) {
+        throw new InvalidArgumentError(errorMessage(error))
+      }
     }
   })
 ]

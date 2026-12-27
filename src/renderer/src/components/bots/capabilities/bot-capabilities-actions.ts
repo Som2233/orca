@@ -1,8 +1,10 @@
 import type {
+  BotCapabilitiesBundleShowResult,
   BotCapabilitiesCliListResult,
   BotCapabilitiesCliProbeResult,
   BotCapabilitiesSkillDetail,
   BotCapabilitiesSkillsResult,
+  BotCapabilityBundleRecord,
   BotCapabilityCliEntry
 } from '#shared/bot-capabilities/bot-capabilities-types'
 import {
@@ -15,12 +17,19 @@ import { callBotRpc } from '@/lib/bot-hosts'
 import { removeBotTool } from '../tools/bot-tools-client'
 import { readMcpServerList, type McpServerList } from '@/runtime/mcp-servers/mcp-servers-client'
 
+import {
+  listSecurityApprovals,
+  type SecurityApprovalCardItem
+} from '../../native-chat/bot-items/decision-card/security-approval-client'
+
 export type AsyncOutcome<T> = { ok: true; value: T } | { ok: false; error: unknown }
 
 export type CapabilitiesSnapshot = {
   cliEntries: BotCapabilityCliEntry[]
   skillsData: BotCapabilitiesSkillsResult
   hostMcpList: McpServerList | null
+  bundleRecord: BotCapabilityBundleRecord | null
+  pendingBundleApproval: SecurityApprovalCardItem | null
 }
 
 export const EMPTY_SKILLS_RESULT: BotCapabilitiesSkillsResult = {
@@ -38,9 +47,15 @@ export async function loadCapabilitiesSnapshot(params: {
 }): Promise<CapabilitiesSnapshot> {
   const { bot, restrictedView, includeBuiltins, refresh, stableMcpTarget } = params
   if (restrictedView) {
-    return { cliEntries: [], skillsData: EMPTY_SKILLS_RESULT, hostMcpList: null }
+    return {
+      cliEntries: [],
+      skillsData: EMPTY_SKILLS_RESULT,
+      hostMcpList: null,
+      bundleRecord: null,
+      pendingBundleApproval: null
+    }
   }
-  const [cliResult, skillsResult, hostMcpList] = await Promise.all([
+  const [cliResult, skillsResult, hostMcpList, bundleResult, pendingApprovals] = await Promise.all([
     callBotRpc<BotCapabilitiesCliListResult>(bot, 'bots.capabilities.cli.list', {
       botId: bot.id,
       ...(refresh ? { refresh: true } : {})
@@ -50,12 +65,22 @@ export async function loadCapabilitiesSnapshot(params: {
       includeBuiltins,
       ...(refresh ? { refresh: true } : {})
     }).catch(() => EMPTY_SKILLS_RESULT),
-    readMcpServerList(stableMcpTarget).catch(() => null)
+    readMcpServerList(stableMcpTarget).catch(() => null),
+    callBotRpc<BotCapabilitiesBundleShowResult>(bot, 'bots.capabilities.show', {
+      botId: bot.id
+    }).catch(() => ({ botId: bot.id, record: null })),
+    listSecurityApprovals({ status: 'pending', includeChatless: true }).catch(() => [])
   ])
+  const pendingBundleApproval =
+    pendingApprovals.find(
+      (item) => item.approvalKind === 'capability_bundle_apply' && item.targetRefId === bot.id
+    ) ?? null
   return {
     cliEntries: cliResult.entries,
     skillsData: skillsResult,
-    hostMcpList
+    hostMcpList,
+    bundleRecord: bundleResult.record ?? null,
+    pendingBundleApproval
   }
 }
 

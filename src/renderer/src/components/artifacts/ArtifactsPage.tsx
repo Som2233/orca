@@ -5,6 +5,7 @@ import { useOrcaTeamFeatureBlocked } from '@/lib/orca-team-policy'
 import { isImeOwnedKeyboardEvent } from '@/lib/text-input/ime/ime-composition-keyboard-event'
 import { ORCA_CLOUD_TEAM_POLICY_FLAGS } from '../../../../shared/orca-profiles/orca-cloud-team-policy'
 import { ArtifactCollection } from './ArtifactCollection'
+import { ArtifactLibraryDedupeView } from './ArtifactLibraryDedupeView'
 import { RailPage } from '@/components/rail-page/RailPage'
 import { RailPageHeader, RailPageRefreshButton } from '@/components/rail-page/RailPageHeader'
 import { ArtifactDetailDrawer } from './ArtifactDetailDrawer'
@@ -52,6 +53,7 @@ export default function ArtifactsPage(): React.JSX.Element {
     settings ? settings.artifactSharingEnabled !== true : false
   )
   const [selectedSlug, setSelectedSlug] = useState<string | null>(null)
+  const [libraryTab, setLibraryTab] = useState<'published' | 'deliverables'>('deliverables')
   const signedIn = authStatus?.state === 'connected'
   const needsReconnect = authStatus?.state === 'reconnect-required'
   const openAccountSettings = (): void => {
@@ -144,18 +146,54 @@ export default function ArtifactsPage(): React.JSX.Element {
     <RailPage as="main" id={pageId} tabIndex={-1} className="outline-none">
       <RailPageHeader
         title={t('auto.components.artifacts.ArtifactsPage.title', 'Artifacts')}
-        count={artifactCount}
+        count={libraryTab === 'published' ? artifactCount : null}
         actions={
-          signedIn ? (
-            <RailPageRefreshButton
-              label={t('auto.components.artifacts.ArtifactsPage.refresh', 'Refresh')}
-              busy={loading}
-              onRefresh={() => void loadArtifacts()}
-            />
-          ) : null
+          <div className="flex items-center gap-2">
+            <div
+              role="tablist"
+              aria-label={t('artifacts.casLibrary.viewSwitchAria', 'Library views')}
+              className="flex items-center gap-0.5 rounded-md border border-border bg-muted/40 p-0.5"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={libraryTab === 'deliverables'}
+                onClick={() => setLibraryTab('deliverables')}
+                className={
+                  libraryTab === 'deliverables'
+                    ? 'cursor-pointer rounded bg-background px-2 py-1 text-xs font-medium text-foreground shadow-xs'
+                    : 'cursor-pointer rounded px-2 py-1 text-xs font-medium text-muted-foreground hover:text-foreground'
+                }
+              >
+                {t('artifacts.casLibrary.tabDeliverables', 'Deliverables')}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={libraryTab === 'published'}
+                onClick={() => setLibraryTab('published')}
+                className={
+                  libraryTab === 'published'
+                    ? 'cursor-pointer rounded bg-background px-2 py-1 text-xs font-medium text-foreground shadow-xs'
+                    : 'cursor-pointer rounded px-2 py-1 text-xs font-medium text-muted-foreground hover:text-foreground'
+                }
+              >
+                {t('artifacts.casLibrary.tabPublished', 'Published')}
+              </button>
+            </div>
+            {libraryTab === 'published' && signedIn ? (
+              <RailPageRefreshButton
+                label={t('auto.components.artifacts.ArtifactsPage.refresh', 'Refresh')}
+                busy={loading}
+                onRefresh={() => void loadArtifacts()}
+              />
+            ) : null}
+          </div>
         }
       />
-      {!signedIn ? (
+      {libraryTab === 'deliverables' ? (
+        <ArtifactLibraryDedupeView />
+      ) : !signedIn ? (
         <>
           {errorNotice}
           <ArtifactsPageAuthState

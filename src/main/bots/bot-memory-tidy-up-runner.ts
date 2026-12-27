@@ -48,6 +48,8 @@ import {
 } from './bot-memory-tidy-up-completion'
 
 import { startTidyUpTurn, TidyUpHistoryReads, tidyUpReply } from './bot-memory-tidy-up-reply'
+import { DomainDreamerScheduler, type UnifiedDreamerDomainKind } from './bot-memory-tidy-up-dreamer'
+export type { UnifiedDreamerDomainKind }
 
 export class BotTidyUpRunner {
   /** Runs this process started; only a recorded run outside it was cut off by a restart. */
@@ -56,6 +58,7 @@ export class BotTidyUpRunner {
   readonly slots = new BotTidyUpSlots((botId) => this.deps.changed?.(botId))
   private readonly history: TidyUpHistoryReads
   private readonly unsettled: UnsettledBotSessions
+  private readonly domainDreamer = new DomainDreamerScheduler(this.slots)
   private ticking = false
   private checkedAbandoned = false
 
@@ -101,6 +104,10 @@ export class BotTidyUpRunner {
     return { started: true }
   }
 
+  /** Manual trigger ("Run Dreamer Now") for `domain_scope` and `shared` domains using shared concurrency slots. */
+  runDomainDreamer = (options?: Parameters<DomainDreamerScheduler['runNow']>[0]) =>
+    this.domainDreamer.runNow(options)
+
   /** Called on the automation scheduler's tick. */
   async tick(): Promise<void> {
     if (this.ticking) {
@@ -114,6 +121,7 @@ export class BotTidyUpRunner {
       bots
         .filter((bot) => tidyUpOfferedNow(bot, tidyUpState(this.deps.store.get(bot.id)), now))
         .forEach((bot) => this.change(bot.id, (state) => tidyUpOfferedNow(bot, state, now)))
+      this.domainDreamer.maybeStartScheduled(now, this.deps)
       // Never in a dark wake, where the host sleeps again within seconds. Read every tick while
       // a bot tidies, so the awake clock keeps sampling and sees a sleep without power events.
       const due = (list: readonly Bot[]) => list.filter((bot) => this.scheduledMayStart(bot, now))

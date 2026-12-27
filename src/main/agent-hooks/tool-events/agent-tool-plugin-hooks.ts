@@ -20,6 +20,7 @@ export type HarnessToolEvent = {
   failed: boolean
   commandKey: string | null
   workspaceDir: string | null
+  memoryReadPath: string | null
 }
 
 type HarnessToolObserver = (event: HarnessToolEvent) => void
@@ -45,6 +46,39 @@ function extractWorkspaceDir(input: unknown): string | null {
     (typeof obj?.workdir === 'string' && obj.workdir) ||
     null
   return raw?.trim() || null
+}
+
+function extractMemoryReadPath(toolName: string, input: unknown): string | null {
+  const lowerTool = toolName.toLowerCase()
+  if (
+    !lowerTool.includes('read') &&
+    !lowerTool.includes('view') &&
+    !lowerTool.includes('open') &&
+    !lowerTool.includes('grep') &&
+    !lowerTool.includes('memory')
+  ) {
+    return null
+  }
+  const obj = record(input)
+  const raw =
+    (typeof obj?.file_path === 'string' && obj.file_path) ||
+    (typeof obj?.filePath === 'string' && obj.filePath) ||
+    (typeof obj?.path === 'string' && obj.path) ||
+    (typeof obj?.Path === 'string' && obj.Path) ||
+    null
+  if (!raw) {
+    return null
+  }
+  const normalized = raw.replace(/\\/g, '/')
+  const marker = '/.orca/memory/'
+  const idx = normalized.toLowerCase().indexOf(marker)
+  if (idx !== -1) {
+    return normalized.slice(idx + marker.length)
+  }
+  if (/^(?:scopes|shared|projects)\//i.test(normalized)) {
+    return normalized
+  }
+  return null
 }
 
 function detectToolEventFailure(
@@ -103,7 +137,8 @@ function notifyHarnessToolObservers(
     touchesExternalWeb: EXTERNAL_WEB_TOOL_PATTERN.test(payload.tool),
     failed: detectToolEventFailure(phase, hookEventName, payload.output),
     commandKey: extractCommandKey(payload.tool, payload.input),
-    workspaceDir: extractWorkspaceDir(payload.input)
+    workspaceDir: extractWorkspaceDir(payload.input),
+    memoryReadPath: phase === 'after' ? extractMemoryReadPath(payload.tool, payload.input) : null
   }
   for (const observer of harnessToolObservers) {
     try {

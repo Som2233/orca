@@ -6,6 +6,8 @@ import type { ComposableProbeKind } from '#shared/bot-capabilities/bot-capabilit
 import { containsSecretText } from '../../../../../shared/bots/bot-text-scan'
 import type { DeliverableArtifactMetadata } from '../../../../../shared/native-chat/artifacts/deliverable-artifact-types'
 
+import type { OrchestrationDb } from '../../db/orchestration-db'
+
 export { runVaultSkillCheckScriptProbe } from './composable-script-probes'
 
 const TEXT_EXTENSIONS = new Set([
@@ -66,6 +68,12 @@ export type RunComposableStep1ProbesInput = {
     program?: string
     args?: readonly string[]
     cwd?: string
+    /** Optional workflow skill feedback context: runtime failures increment `fail` and auto-demote/unmount. */
+    skillSlug?: string
+    botId?: string
+    botHome?: string
+    memoryRoot?: string
+    db?: OrchestrationDb | null
   }
   userDataPath?: string
   platform?: NodeJS.Platform

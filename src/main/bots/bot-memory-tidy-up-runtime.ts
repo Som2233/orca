@@ -177,7 +177,8 @@ export function runtimeTidyUpRunner(runtime: OrcaRuntimeService): BotTidyUpRunne
     },
     power: systemBackgroundRunPower(),
     changed: (botId) => runtime.notifyBotsChanged({ botIds: [botId], kinds: ['lookAround'] }),
-    now: Date.now
+    now: Date.now,
+    domainDreamerEnabled: true
   })
   runners.set(runtime, runner)
   return runner

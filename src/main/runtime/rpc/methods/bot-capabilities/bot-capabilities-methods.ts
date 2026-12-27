@@ -65,6 +65,7 @@ async function buildBotCliList(
       label: reg?.label ?? command,
       description: reg?.description ?? '',
       ...(reg?.docsUrl ? { docsUrl: reg.docsUrl } : {}),
+      ...(reg?.touchesExternalContent ? { touchesExternalContent: true } : {}),
       versionArgs: reg ? effectiveVersionArgs(reg) : ['--version'],
       source: 'bot-mounted',
       present: status?.present ?? false,
