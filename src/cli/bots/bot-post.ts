@@ -21,10 +21,16 @@ export const BOT_POST_HANDLERS: Record<string, CommandHandler> = {
     }
     const text = await readMessageText(flags, cwd, true)
     const selector = getPresentStringFlag(flags, 'bot')
+    const m3GrantToken = getPresentStringFlag(flags, 'm3-grant-token')
+    const rawSeverity = getPresentStringFlag(flags, 'severity')
+    const severity =
+      rawSeverity === 'L0' || rawSeverity === 'L1' || rawSeverity === 'L2' ? rawSeverity : undefined
     const botId = selector ? (await findBot(client, selector)).id : undefined
     const result = await client.call<BotPostResult>('connector.postOwner', {
       ...callerChat(),
       ...(botId ? { botId } : {}),
+      ...(m3GrantToken ? { m3GrantToken } : {}),
+      ...(severity ? { severity } : {}),
       postId: randomUUID(),
       text
     })

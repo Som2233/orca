@@ -101,6 +101,13 @@ const SERVICE_GROUPS = [
     ])
     return MEMORY_DOMAIN_RPC_METHODS
   }),
+  group(['harness.'], async () => {
+    const [{ HARNESS_RPC_METHODS }] = await Promise.all([
+      import('./harness/harness-rpc-methods'),
+      loadOrchestrationDbClass()
+    ])
+    return HARNESS_RPC_METHODS
+  }),
   group(
     ['orchestration.'],
     async () => {

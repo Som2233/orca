@@ -125,7 +125,8 @@ export function botStructuredSessionWiring(
     (botId) => botById(botId) ?? null,
     undefined,
     botTurnChatApps(botById, deps.imessageBotId),
-    harness.resolveHarness
+    harness.resolveHarness,
+    deps.situationBlockProvider
   )
   // The host's bots at install move their saved values out now, not when each next launches.
   deps.botsAtInstall?.forEach((bot) => {

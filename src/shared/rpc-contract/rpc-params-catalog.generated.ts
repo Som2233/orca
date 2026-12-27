@@ -702,6 +702,12 @@ import {
   GmailSendParams
 } from './google-write-params'
 import {
+  HarnessApprovalsDecideParams,
+  HarnessApprovalsListParams,
+  HarnessAttentionReportComposingParams,
+  HarnessOutboxSubmitParams
+} from './harness-params'
+import {
   AgentCliAutoPlanParams,
   AgentCliAutoResultParams,
   AgentCliAutoRunParams,
@@ -2210,6 +2216,10 @@ export const RPC_PARAMS_BY_METHOD = {
   'google.signIn.start': GoogleSignInStartParams,
   'google.signIn.wait': GoogleSignInWaitParams,
   'google.status': GoogleStatusParams,
+  'harness.approvals.decide': HarnessApprovalsDecideParams,
+  'harness.approvals.list': HarnessApprovalsListParams,
+  'harness.attention.reportComposing': HarnessAttentionReportComposingParams,
+  'harness.outbox.submit': HarnessOutboxSubmitParams,
   'host.declareAccount': DeclareOrcaAccountParamsSchema,
   'host.declareClient': OrcadDeclareClientParamsSchema,
   'host.gitBash.isAvailable': null,

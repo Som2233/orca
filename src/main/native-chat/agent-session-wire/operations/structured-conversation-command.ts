@@ -49,6 +49,8 @@ export type ConversationCommandParams = {
   userSend?: true
   /** /compact only: Orca compacts an idle chat on its own. */
   idle?: true
+  /** Idle /clear guard (SRC-21): returns true if a concurrent human input or late reply woke the session. */
+  shouldAbortIdleClear?: () => boolean
 }
 export function runStructuredConversationCommand(
   context: StructuredAgentSessionMutationContext,
@@ -127,6 +129,16 @@ async function clearUnderSerialize(
       // No committed clear means no effects, so replay can safely rerun it.
       rerunWhenReplayMissing: () => true,
       run: async (ctx) => {
+        if (command === 'clear' && params.shouldAbortIdleClear?.()) {
+          return {
+            ok: false,
+            refusal: {
+              code: 'agent_session_operation_invalid',
+              message: 'Idle /clear aborted because a concurrent message woke the session.',
+              details: { reason: 'turnActive' }
+            }
+          }
+        }
         const record = store.requireWritableRecord(sessionId)
         const blocked = await conversationCommandBlocked(
           ctx,
@@ -138,6 +150,16 @@ async function clearUnderSerialize(
           return { ok: false, refusal: blocked }
         }
         await context.stopAgent(sessionId, { cause: 'context-clear' })
+        if (command === 'clear' && params.shouldAbortIdleClear?.()) {
+          return {
+            ok: false,
+            refusal: {
+              code: 'agent_session_operation_invalid',
+              message: 'Idle /clear aborted because a concurrent message woke the session.',
+              details: { reason: 'turnActive' }
+            }
+          }
+        }
         const stopped = store.requireWritableRecord(sessionId)
         const fence = stopped.lease.runtimeFence
         const rechecked = await conversationCommandBlocked(

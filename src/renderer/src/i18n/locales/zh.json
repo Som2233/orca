@@ -24509,7 +24509,13 @@
         "viewOriginalPlan": "查看原方案",
         "hideOriginalPlan": "收起原方案",
         "readerClose": "关闭精读视图",
-        "readerArchivedNotice": "已归档的拍板记录（只读回溯）"
+        "readerArchivedNotice": "已归档的拍板记录（只读回溯）",
+        "securityApprovalBadge": "安全审批",
+        "securityApprovalQuestion": "是否批准此安全门禁操作？",
+        "securityApprove": "批准",
+        "securityApproveDetail": "核验载荷摘要并激活此项安全审批。",
+        "securityReject": "拒绝",
+        "securityRejectDetail": "拒绝此请求且不执行任何变更。"
       },
       "decisionDock": {
         "singleLabel": "待拍板：{{summary}}",

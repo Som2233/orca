@@ -26,6 +26,11 @@ import {
   type OffscreenDecisionCard,
   type StickyDockCandidate
 } from './decision-sticky-dock-model'
+import {
+  filterSessionSecurityApprovals,
+  toSecurityApprovalStickyCandidate
+} from './decision-card-slots'
+import { useSessionSecurityApprovals } from './security-approval-client'
 
 export {
   computeOffscreenDecisionCards,
@@ -168,6 +173,7 @@ export function NativeChatDecisionStickyDock({
 }): React.JSX.Element | null {
   const traySlot = useNativeChatComposerDecisionDockSlot()
   const needsYou = useBotNeedsYouItems(bot)
+  const { approvals: sessionSecurityApprovals } = useSessionSecurityApprovals(sessionId)
   const liveVersion = useLiveReadVersion()
   const [offscreenCards, setOffscreenCards] = useState<OffscreenDecisionCard[]>([])
   const [cursorIndex, setCursorIndex] = useState<number | null>(null)
@@ -240,9 +246,18 @@ export function NativeChatDecisionStickyDock({
           })
         }
 
+        for (const approval of filterSessionSecurityApprovals(
+          sessionSecurityApprovals,
+          sessionId
+        )) {
+          if (!byUid.has(approval.approvalId)) {
+            byUid.set(approval.approvalId, toSecurityApprovalStickyCandidate(approval))
+          }
+        }
+
         return [...byUid.values()]
       }),
-    [bot, liveVersion, needsYou.read?.items, sessionId, slots]
+    [bot, liveVersion, needsYou.read?.items, sessionId, sessionSecurityApprovals, slots]
   )
 
   // Compute offscreen decision cards from scroll geometry inside an effect (never during render).

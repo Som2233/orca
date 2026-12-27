@@ -41,6 +41,10 @@ import {
 } from '../../../../external-conversations/local-connector-replies'
 import { wakeReplyDrainers } from '../../../../external-conversations/connector-replies-filled'
 import { postToOwner } from '../../../../local-connectors/post-to-owner'
+import {
+  isHostOutboxOnlyEnabled,
+  submitOutboxSendIntent
+} from '../../../../notifications/host-outbox-dispatcher'
 import { sendLocalFiles } from '../../../../local-connectors/outbound-files'
 import { namedOrCallerBot } from '../bots-caller-bot'
 import { enforceActiveLeaseConnectorWriteGuard } from '../../dispatch/mandate-gateway-guard'
@@ -238,6 +242,37 @@ export const CONNECTOR_METHODS = [
         'connector.postOwner',
         context.sessionCallerToken
       )
+      if (isHostOutboxOnlyEnabled() && typeof context.runtime.getOrchestrationDb === 'function') {
+        const ownerAnchor = `owner_dm:${bot.id}`
+        const gated = await submitOutboxSendIntent(
+          context.runtime.getOrchestrationDb(),
+          {
+            proposerSessionId: caller ?? `bot:${bot.id}`,
+            targetChannelAnchor: ownerAnchor,
+            severity: params.severity ?? 'L2',
+            renderedBody: params.text,
+            m3GrantToken: params.m3GrantToken ?? null,
+            targetBot: bot.id
+          },
+          { anchoredChannels: new Set([ownerAnchor]) }
+        )
+        if (gated.intent.gateStatus === 'rejected_policy') {
+          throw new InvalidArgumentError(
+            `Outbox policy rejected post (${gated.rejectedReason ?? 'rejected_policy'}).`
+          )
+        }
+        if (
+          gated.intent.gateStatus === 'suppressed_l0' ||
+          gated.intent.gateStatus === 'coalesced_l1' ||
+          gated.deferredForComposing
+        ) {
+          return {
+            status: 'queued' as const,
+            source: 'lark' as const,
+            place: ownerAnchor
+          }
+        }
+      }
       const posted = await postToOwner(context.runtime, {
         botId: bot.id,
         postId: params.postId,

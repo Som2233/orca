@@ -36,6 +36,10 @@ import {
 } from '../bot-capabilities/bot-capability-bundle-store'
 import { tryStampExternalOriginMessageTaint } from '../bots/external-taint-lease-stamp'
 import {
+  buildControlPlaneSituationBlock,
+  ContextWaterlineGuard
+} from '../bots/bot-context-waterline-guard'
+import {
   mapAgentProviderToVerifierKind,
   registerLiveBlindVerifierDispatcher
 } from './orchestration/coordinator/verification/reply-verification-inputs'
@@ -90,6 +94,7 @@ export abstract class OrcaRuntimeWithBotSessionHost extends OrcaRuntimeWithBots 
   protected assertStructuredQueuedMessageAllowed(_sessionId: string, _messageId: string): void {}
 
   private readonly wiredBotLookup = createBotLookupIndex(() => this.wiredBots())
+  protected readonly primaryContextWaterlineGuard = new ContextWaterlineGuard()
 
   /** The linked-project skills folder every chat of the bot homed at this workspace loads. */
   botLinkedSkillsFolderOfHome(workspaceId: string | null | undefined): string | null {
@@ -154,7 +159,8 @@ export abstract class OrcaRuntimeWithBotSessionHost extends OrcaRuntimeWithBots 
       scrubToolSecrets: (bot, agent) => this.scrubBotToolSecrets(bot, agent),
       imessageBotId: () => this.imessageHost?.connectedBotId() ?? null,
       capabilityBundles,
-      primaryBotId: () => store().getUI?.()?.primaryBotId ?? null
+      primaryBotId: () => store().getUI?.()?.primaryBotId ?? null,
+      situationBlockProvider: () => buildControlPlaneSituationBlock(orchestrationDb)
     })
     return {
       owedItemAttachmentUploads: (stateDirectory: string, root: string) =>
@@ -210,6 +216,16 @@ export abstract class OrcaRuntimeWithBotSessionHost extends OrcaRuntimeWithBots 
           }
         } catch {
           // Non-fatal resume check when DB is uninitialized.
+        }
+        if (message.body.kind === 'message') {
+          const text = message.body.blocks
+            .map((block) => (block.type === 'text' ? block.text : ''))
+            .join('\n')
+          if (message.body.from) {
+            this.primaryContextWaterlineGuard.recordLateReplyWakeup(message.sessionId)
+          } else if (text.trim()) {
+            this.primaryContextWaterlineGuard.recordHumanInput(message.sessionId, text)
+          }
         }
         this.onChatMessageAdmitted(message)
       },

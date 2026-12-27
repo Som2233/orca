@@ -4,6 +4,7 @@ import type {
 } from '../../shared/automations/automation-definition'
 import type { AutomationRun } from '../../shared/automations/history/automation-run'
 import type { Bot } from '../../shared/bot-types'
+import { resolveHarnessAutomationTargetPolicy } from '../../shared/automation-bot-target'
 import type { BotRunCompletion } from '../bots/bot-run-results'
 import type { BotRunSend, BotTurnWatch } from '../bots/bot-run-turn-watch'
 import type { ConversationKey } from '../external-conversations/external-conversation-types'
@@ -59,14 +60,19 @@ export async function watchAndDeliverBotRun({
         error: new AutomationLaunchWithdrawnError().message
       }
     }
+    const trigger = run.event ? 'event' : run.trigger === 'manual' ? 'manual' : 'schedule'
+    const policy = resolveHarnessAutomationTargetPolicy(
+      { runsIn, letBotReact: automation.bot?.letBotReact },
+      { isPrimaryOrHarnessBot: bot.harnessRole !== undefined, trigger }
+    )
     const delivered = await results.deliver({
       automation,
       run,
       bot,
       target: {
-        runsIn,
+        runsIn: policy.runsIn,
         resultsTo,
-        letBotReact: automation.bot?.letBotReact === true,
+        letBotReact: policy.letBotReact,
         ...(threadPost ? { threadPost } : {})
       },
       sessionId: send.sessionId,

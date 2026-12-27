@@ -1,4 +1,5 @@
 import type { AgentMessageSource } from '../../shared/agent-session/journal/agent-session-message-source'
+import type { AgentSessionCapabilities } from '../../shared/agent-session/capabilities/agent-session-capabilities'
 import { agentSessionSendBodyFingerprint } from '../../shared/agent-session/requests/structured-agent-session-send-mutation'
 import {
   sendAgentTurn,
@@ -13,6 +14,11 @@ import {
   botRunAdmission,
   type BotRunFields
 } from './bot-run-message-body'
+import {
+  primaryInboxPriorityScheduler,
+  type PrimaryInboxPriorityScheduler
+} from './bot-primary-priority-scheduler'
+import { isVerifiedOwnerPrimaryDelivery } from './bot-typed-in-orca'
 import type { BotChatHost } from './bot-chat-session'
 
 export { botMessageBody, type BotRunFields } from './bot-run-message-body'
@@ -30,7 +36,35 @@ export type Delivered = {
   fingerprint: string
 }
 
-/** Sends one bot chat turn into `sessionId`, as the sender `from` names. */
+export type BotDeliverPriorityOptions = {
+  scheduler?: PrimaryInboxPriorityScheduler
+  capabilities?: Pick<AgentSessionCapabilities, 'steering'> | null
+  isTurnRunning?: boolean
+  emergencyStop?: boolean
+  interruptTurn?: (sessionId: string) => Promise<void>
+}
+
+function readHostSessionCapabilities(
+  host: Pick<BotChatHost, 'deps'>,
+  sessionId: string
+): Pick<AgentSessionCapabilities, 'steering'> | null {
+  const provider = host.deps.store.getConversation(sessionId)?.provider
+  if (!provider) {
+    return null
+  }
+  const agents =
+    'agents' in host.deps && host.deps.agents && typeof host.deps.agents === 'object'
+      ? host.deps.agents
+      : null
+  const capsFn = agents && 'capabilities' in agents ? agents.capabilities : undefined
+  if (typeof capsFn !== 'function') {
+    return null
+  }
+  const caps = capsFn.call(agents, provider)
+  return caps && typeof caps === 'object' && 'steering' in caps ? caps : null
+}
+
+/** Sends one bot chat turn into `sessionId`, scheduled via PrimaryInboxPriorityScheduler (SRC-20). */
 export const deliver = async (
   host: Pick<BotChatHost, 'deps'>,
   /** Sends the turn; the lock is released once it is admitted. */
@@ -39,7 +73,8 @@ export const deliver = async (
   sessionId: string,
   text: string,
   from?: BotChatSender,
-  run?: BotRunFields
+  run?: BotRunFields,
+  priorityOptions?: BotDeliverPriorityOptions
 ): Promise<Delivered> => {
   const sender =
     from === 'bot-created' || from === 'card-answer'
@@ -52,21 +87,41 @@ export const deliver = async (
   const body = { ...botMessageBody(text, run), ...sender }
   const operationId = run?.messageId ?? mintAgentSessionOperationId(Date.now())
   assertBotRunWanted(run)
-  const outcome = await sendAgentTurn({
-    kind: 'structured-session',
-    host: turnHost,
+  const isOwnerMessage = isVerifiedOwnerPrimaryDelivery({
+    from,
+    origin: body.origin,
+    memorySource: body.memorySource
+  })
+  const scheduler = priorityOptions?.scheduler ?? primaryInboxPriorityScheduler
+  const capabilities =
+    priorityOptions?.capabilities !== undefined
+      ? priorityOptions.capabilities
+      : readHostSessionCapabilities(host, sessionId)
+
+  const outcome = await scheduler.enqueue({
     sessionId,
-    callerKey: `bot-chat:${botId}`,
-    turn: {
-      body,
-      ...(from || body.origin || body.memorySource ? {} : { personsMessage: true }),
-      operationId,
-      expectedRuntimeFence: host.deps.store.requireWritableRecord(sessionId).lease.runtimeFence,
-      delivery: 'queue',
-      // Asked again once a mutation queued ahead of it lets the send run.
-      ...(run?.beforeDelivery ? { beforeRun: () => assertBotRunWanted(run) } : {}),
-      ...botRunAdmission(run, () => assertBotRunWanted(run), sessionId, operationId, body)
-    }
+    priority: isOwnerMessage ? 'owner' : 'background',
+    capabilities,
+    isTurnRunning: priorityOptions?.isTurnRunning,
+    emergencyStop: priorityOptions?.emergencyStop,
+    interruptTurn: priorityOptions?.interruptTurn,
+    run: (deliveryMode) =>
+      sendAgentTurn({
+        kind: 'structured-session',
+        host: turnHost,
+        sessionId,
+        callerKey: `bot-chat:${botId}`,
+        turn: {
+          body,
+          ...(isOwnerMessage ? { personsMessage: true } : {}),
+          operationId,
+          expectedRuntimeFence: host.deps.store.requireWritableRecord(sessionId).lease.runtimeFence,
+          delivery: deliveryMode === 'inject' ? 'now' : 'queue',
+          // Asked again once a mutation queued ahead of it lets the send run.
+          ...(run?.beforeDelivery ? { beforeRun: () => assertBotRunWanted(run) } : {}),
+          ...botRunAdmission(run, () => assertBotRunWanted(run), sessionId, operationId, body)
+        }
+      })
   })
   return { sessionId, outcome, fingerprint: agentSessionSendBodyFingerprint(sessionId, body) }
 }

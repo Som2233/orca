@@ -19,6 +19,7 @@ import {
 } from '../../shared/notifications/notification-source-gate'
 import { notificationDeliveryId } from '../../shared/notifications/notification-delivery-id'
 import { unscopeSharedFolderWorkspaceKey } from '../../shared/workspace/identity/shared-folder-workspace-id'
+import { isGlobalUserComposingActive } from './global-composing-focus-state'
 
 type NativeNotificationReservation = {
   isCurrent: () => boolean
@@ -255,6 +256,10 @@ export function createNotificationDeliveryService(
           delivered: false,
           reason: !settings.enabled ? 'disabled' : hostMuted ? 'host-muted' : 'source-disabled'
         }
+      }
+
+      if (request.source !== 'test' && isGlobalUserComposingActive(deps.now())) {
+        return { delivered: false, reason: 'suppressed-focus' }
       }
 
       const browserWindow = deps.findActiveWindow(request)

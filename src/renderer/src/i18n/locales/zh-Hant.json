@@ -25743,7 +25743,13 @@
         "viewOriginalPlan": "檢視原方案",
         "hideOriginalPlan": "收起原方案",
         "readerClose": "關閉精讀檢視",
-        "readerArchivedNotice": "已封存的拍板紀錄（唯讀回溯）"
+        "readerArchivedNotice": "已封存的拍板紀錄（唯讀回溯）",
+        "securityApprovalBadge": "安全審批",
+        "securityApprovalQuestion": "是否核准此安全門禁操作？",
+        "securityApprove": "核准",
+        "securityApproveDetail": "驗證載荷摘要並啟用此項安全審批。",
+        "securityReject": "拒絕",
+        "securityRejectDetail": "拒絕此請求且不套用任何變更。"
       },
       "decisionDock": {
         "singleLabel": "待拍板：{{summary}}",

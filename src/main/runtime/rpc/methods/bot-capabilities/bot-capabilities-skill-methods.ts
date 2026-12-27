@@ -91,6 +91,12 @@ export const BOT_CAPABILITIES_SKILL_METHODS = [
     handler: async (params, context) => {
       refuseFromLook(params, context)
       const bot = targetBot(params, context)
+      const store = new BotCapabilityBundleStore(context.runtime.getOrchestrationDb())
+      if (store.getBundleRecord(bot.id) !== null) {
+        throw new InvalidArgumentError(
+          `Bot "${bot.id}" is governed by SQLite capability bundles; submit skill changes via \`bots.capabilities.propose\` and desktop owner approval.`
+        )
+      }
       try {
         const mounted = await mountVaultSkillToBot({
           botHome: botHomeFolder(bot),
@@ -114,6 +120,12 @@ export const BOT_CAPABILITIES_SKILL_METHODS = [
     handler: async (params, context) => {
       refuseFromLook(params, context)
       const bot = targetBot(params, context)
+      const store = new BotCapabilityBundleStore(context.runtime.getOrchestrationDb())
+      if (store.getBundleRecord(bot.id) !== null) {
+        throw new InvalidArgumentError(
+          `Bot "${bot.id}" is governed by SQLite capability bundles; submit skill changes via \`bots.capabilities.propose\` and desktop owner approval.`
+        )
+      }
       try {
         return await unmountSkillFromBot({
           botHome: botHomeFolder(bot),

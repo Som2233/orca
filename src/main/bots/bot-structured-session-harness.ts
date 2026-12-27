@@ -58,6 +58,8 @@ export type BotStructuredSessionWiringDeps = BotProviderSwitchSyncOptions & {
   memoryRoot?: string
   /** Optional userDataPath override for CLI registry lookups in isolated tests. */
   cliRegistryUserDataPath?: string
+  /** Authoritative <= 1,200 tok SQLite situation block provider re-injected after compaction (SRC-21). */
+  situationBlockProvider?: (sessionId: string) => string | null
 } & Omit<BotStructuredSessionHarnessDeps, 'readUiPrimaryBotId'>
 
 export type SoulBaselineTamperEvent = {

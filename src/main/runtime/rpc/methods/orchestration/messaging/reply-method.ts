@@ -4,7 +4,10 @@ import type { OrchestrationDb } from '../../../../orchestration/db/orchestration
 import type { MessageRow } from '../../../../orchestration/db/orchestration-records'
 import type { OrcaRuntimeService } from '../../../../orca-runtime'
 import { resolveBareOrchestrationRecipient } from './recipient-routing'
-import { isOrcaSessionId } from '../../../../../../shared/agent-session/identity/orca-session-address'
+import {
+  isOrcaSessionId,
+  parseOrcaSessionAddress
+} from '../../../../../../shared/agent-session/identity/orca-session-address'
 import { ORCA_SESSION_ADDRESS_PREFIX } from '../../../../../../shared/agent-session/identity/orca-session-address-prefix'
 import { rejectUnsupportedReplyArtifacts } from './reply-artifacts'
 import { answerSenderRelayReport } from '../../../../orchestration/mailbox/senders/answer-sender-relay-report'
@@ -23,6 +26,7 @@ import {
   replayMutationNudge
 } from './mutation-replay-nudge'
 import { botAnswerPayload, groupAnswerTurn } from './bot-request-outcome'
+import { maybeBypassTrack34ReplyOnHost } from '../../../../../bots/four-track-session-router'
 import { runtimeBotGroups } from '../../../../../bots/bot-group-runtime'
 import { resolveCheckedReplyRecipient } from './reply-follow-up'
 import { replyAccess } from './reply-access'
@@ -229,6 +233,11 @@ export const ORCHESTRATION_REPLY_METHOD = defineOrchestrationMethod({
         verifiedReply.verdict.reasons.join(' ').trim() || 'Blind verifier rejected reply.',
         { effectsApplied: false, reasons: verifiedReply.verdict.reasons }
       )
+    }
+    const bypass = maybeBypassTrack34ReplyOnHost({ db, recipientSessionId: parseOrcaSessionAddress(recipient.to), askId: original.id, verificationPassed: true, hasAnomaly: false, artifacts: stagedArtifacts })
+    if (bypass) {
+      await releaseLeaseAfterVerifiedReply({ db, askId: original.id, verdict: verifiedReply.verdict, skipStagingCommit: false }).catch(() => undefined)
+      return bypass
     }
     // The answer's record and its mail commit together, so a crash between them can't keep one alone.
     const reply = runLifecycleWriteTransaction(db.db, 'reply_with_answer', () => {

@@ -2,6 +2,7 @@
 import type { AgentJournalMessageItem } from '../../shared/agent-session/journal/agent-session-journal-types'
 import { type BotMemoryTopics, readBotMemoryTopics } from './bot-turn-memory-update'
 import { createScopeMemoryTurnTracker } from '../memory/scope-memory-turn-delta'
+import { createSituationReinjectTracker } from './bot-context-situation-block'
 import { botListKey, botTurnListsUpdate, unknownBotLists } from './bot-turn-lists'
 import { carriedBotTurn, createBotTurnStore, unrunBotTurn } from './bot-turn-carried'
 import type { BotTurnNotes } from './bot-turn-notes'
@@ -72,12 +73,15 @@ export function createBotTurnContext(
   /** Current connected chat apps, so connection changes refresh an already-running chat on its next turn. */
   currentBotChatApps?: BotTurnChatAppsLookup,
   /** Current harness trimming options (`isPrimary`, `cliMode`), refreshed on each turn. */
-  currentBotHarness?: (botId: string) => BotPreambleHarnessOptions | undefined
+  currentBotHarness?: (botId: string) => BotPreambleHarnessOptions | undefined,
+  /** Authoritative <= 1,200 tok SQLite situation block provider re-injected after compaction (SRC-21). */
+  situationBlockProvider?: (sessionId: string) => string | null
 ): BotTurnContext {
   const readTopics = (folder: string): Promise<BotMemoryTopics> => readBotMemoryTopics(fs, folder)
   // Per session, in memory: after a host restart, `launched` says what the relaunched agent read.
   const given = new Map<string, Given>()
   const scopeMemory = createScopeMemoryTurnTracker()
+  const situationReinject = createSituationReinjectTracker(situationBlockProvider)
   const compactions = new Map<string, number>()
   /** What a chat compacted before its first launch here held, so its resend isn't called an edit. */
   const heldAtRest = new Map<string, AgentSessionBotContextKeys>()
@@ -165,6 +169,7 @@ export function createBotTurnContext(
         current.lists === entry.lists
       )
     }
+    const situationBlock = situationReinject.plan(sessionId)
     const said = [
       rules,
       ...home.updates,
@@ -172,7 +177,8 @@ export function createBotTurnContext(
       lists?.text,
       work,
       unanswered?.text,
-      scopeDelta?.deltaText
+      scopeDelta?.deltaText,
+      situationBlock
     ].filter(Boolean)
     if (said.length === 0 && !unanswered) {
       return withOrcaRules(sessionId, entry, held, null, id)
@@ -195,7 +201,9 @@ export function createBotTurnContext(
           id,
           carriedBotTurn(home, skillsNow, rules, unanswered, scopeDelta?.changed)
         )
-        if (!isCurrent()) {
+        const current = isCurrent()
+        situationReinject.commit(sessionId, situationBlock, id, current)
+        if (!current) {
           return
         }
         scopeMemory.commitDelta(sessionId, scopeDelta, id)
@@ -264,6 +272,7 @@ export function createBotTurnContext(
     compacted: (sessionId, held) => {
       compactions.set(sessionId, (compactions.get(sessionId) ?? 0) + 1)
       scopeMemory.reanchorAfterCompaction(sessionId)
+      situationReinject.markCompacted(sessionId)
       const entry = given.get(sessionId)
       if (entry) {
         update(sessionId, clearedBotTurnFiles(entry))
@@ -273,11 +282,12 @@ export function createBotTurnContext(
     },
     compactionGeneration,
     unrun: (sessionId, id) => {
-      const rolledBackScope = scopeMemory.rollbackDelta(sessionId, id)
+      const rolledBack =
+        scopeMemory.rollbackDelta(sessionId, id) || situationReinject.rollback(sessionId, id)
       const entry = given.get(sessionId)
       const withdrawn = entry && unrunBotTurn(entry, id)
       if (!withdrawn) {
-        return rolledBackScope ? { keys: {} } : undefined
+        return rolledBack ? { keys: {} } : undefined
       }
       entry.carried.find((turn) => turn.id === id)?.unsayNote?.()
       update(sessionId, withdrawn.fields)

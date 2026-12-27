@@ -4,6 +4,7 @@ import {
   type AutomationRun,
   type AutomationRunOutputSnapshot
 } from '../../../shared/automations/history/automation-run'
+import { isQuietBotResult } from '../../../shared/bot-quiet-result'
 import type { AutomationRunFailureCodeFields } from '../../../shared/automations/history/automation-run-failure-copy'
 import { yieldToEventLoop } from '../../../shared/concurrency/event-loop-yield'
 import type { OnRunAccepted } from '../run-history/run-writer'
@@ -15,6 +16,18 @@ export type AutomationRunCompletionObservation = {
   outputSnapshot?: AutomationRunOutputSnapshot | null
   error?: string | null
 } & AutomationRunFailureCodeFields
+
+/** True when an automation outcome (`skipped_precheck` or `NO_REPLY`) must produce 0 memory writes (SRC-22). */
+export function isZeroMemoryWriteAutomationOutcome(input: {
+  status?: string | null
+  outputSnapshot?: Pick<AutomationRunOutputSnapshot, 'content'> | null
+}): boolean {
+  if (input.status === 'skipped_precheck') {
+    return true
+  }
+  const content = input.outputSnapshot?.content?.trim() ?? ''
+  return content.length > 0 && isQuietBotResult(content)
+}
 
 export type AutomationRunTerminalObserver = {
   /** Only an accepted failure may notify the owner. */
@@ -52,6 +65,7 @@ export class AutomationRunCompletionWatcher {
   private readonly observer: AutomationRunTerminalObserver
   private readonly readRun: (automationId: string, runId: string) => AutomationRun | null
   private readonly markDispatchResult: MarkWatchedDispatchResult
+  private readonly onMemoryCandidate?: (run: AutomationRun, outputText: string) => void
   private readonly watching = new Map<string, AbortController>()
   private readonly isHostQuitting: () => boolean
   private readonly reconciler: RetainedRunReconciler
@@ -61,12 +75,15 @@ export class AutomationRunCompletionWatcher {
     observer: AutomationRunTerminalObserver
     readRun: (automationId: string, runId: string) => AutomationRun | null
     markDispatchResult: MarkWatchedDispatchResult
+    /** Invoked only for non-quiet completed runs; never called for skipped_precheck or NO_REPLY. */
+    onMemoryCandidate?: (run: AutomationRun, outputText: string) => void
     /** True once a quit or update restart is under way, before will-quit disposes us. */
     isHostQuitting?: () => boolean
   }) {
     this.observer = opts.observer
     this.readRun = opts.readRun
     this.markDispatchResult = opts.markDispatchResult
+    this.onMemoryCandidate = opts.onMemoryCandidate
     this.isHostQuitting = opts.isHostQuitting ?? (() => false)
     this.reconciler = new RetainedRunReconciler({
       attach: (run) => this.attachRetainedRun(run),
@@ -211,6 +228,16 @@ export class AutomationRunCompletionWatcher {
         accepted.error === result.error
       ) {
         this.observer.onBlocked?.(accepted, observation.blockedReason, accepted.error ?? '')
+      }
+      if (
+        accepted.status === 'completed' &&
+        !isZeroMemoryWriteAutomationOutcome({
+          status: accepted.status,
+          outputSnapshot: accepted.outputSnapshot
+        }) &&
+        accepted.outputSnapshot?.content
+      ) {
+        this.onMemoryCandidate?.(accepted, accepted.outputSnapshot.content)
       }
     })
   }

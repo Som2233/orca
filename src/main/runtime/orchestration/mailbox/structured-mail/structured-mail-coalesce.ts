@@ -4,6 +4,8 @@ import type { OrchestrationDb } from '../../db/orchestration-db'
 
 /** How long FYI-only mail waits before it starts an idle chat, so a burst lands in one turn. */
 export const STRUCTURED_MAIL_COALESCE_MS = 2_000
+/** Sliding window for coalescing background Track 3/4 anomalies and summaries (SRC-23). */
+export const ANOMALY_SUMMARY_COALESCE_WINDOW_MS = 60_000
 
 type CoalesceFields = Pick<
   MessageRow,
@@ -139,5 +141,47 @@ export class StructuredMailBurstWait {
       waiting.cancel()
       this.waiting.delete(mailboxHandle)
     }
+  }
+}
+
+export type CoalescedBackgroundEntry = {
+  id: string
+  kind: 'anomaly' | 'summary'
+  summary: string
+  createdAt: number
+}
+
+/** 60-second sliding-window coalescer for background anomalies and summaries (SRC-23). */
+export class SlidingWindowMailCoalescer {
+  private readonly buckets = new Map<
+    string,
+    { entries: CoalescedBackgroundEntry[]; lastAddedAt: number }
+  >()
+
+  constructor(private readonly windowMs = ANOMALY_SUMMARY_COALESCE_WINDOW_MS) {}
+
+  add(mailboxKey: string, entry: CoalescedBackgroundEntry): number {
+    const existing = this.buckets.get(mailboxKey)
+    if (existing) {
+      existing.entries.push(entry)
+      existing.lastAddedAt = entry.createdAt
+      return existing.entries.length
+    }
+    this.buckets.set(mailboxKey, { entries: [entry], lastAddedAt: entry.createdAt })
+    return 1
+  }
+
+  /** Flushes and returns coalesced entries once the sliding window has elapsed since the latest item. */
+  flushReady(mailboxKey: string, nowMs: number): CoalescedBackgroundEntry[] | null {
+    const bucket = this.buckets.get(mailboxKey)
+    if (!bucket || nowMs - bucket.lastAddedAt < this.windowMs) {
+      return null
+    }
+    this.buckets.delete(mailboxKey)
+    return bucket.entries
+  }
+
+  pendingCount(mailboxKey: string): number {
+    return this.buckets.get(mailboxKey)?.entries.length ?? 0
   }
 }

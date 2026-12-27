@@ -25775,7 +25775,13 @@
         "viewOriginalPlan": "View details",
         "hideOriginalPlan": "Hide details",
         "readerClose": "Close reader",
-        "readerArchivedNotice": "Archived decision record (read-only)"
+        "readerArchivedNotice": "Archived decision record (read-only)",
+        "securityApprovalBadge": "Security approval",
+        "securityApprovalQuestion": "Approve this security-gated action?",
+        "securityApprove": "Approve",
+        "securityApproveDetail": "Verify payload digest and activate this security approval.",
+        "securityReject": "Reject",
+        "securityRejectDetail": "Deny this request without applying changes."
       },
       "decisionDock": {
         "singleLabel": "Decision needed: {{summary}}",
