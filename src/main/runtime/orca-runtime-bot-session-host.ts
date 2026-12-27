@@ -39,6 +39,8 @@ import {
   buildControlPlaneSituationBlock,
   ContextWaterlineGuard
 } from '../bots/bot-context-waterline-guard'
+import { PrimaryContextWaterlineScheduler } from '../bots/bot-context-waterline-scheduler'
+import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import {
   mapAgentProviderToVerifierKind,
   registerLiveBlindVerifierDispatcher
@@ -57,6 +59,7 @@ import { OrcaRuntimeWithBots } from './orca-runtime-bots'
 /** The bot side of the structured chat host and phone attention, layered on the bots it reads. */
 export abstract class OrcaRuntimeWithBotSessionHost extends OrcaRuntimeWithBots {
   private harnessLifecycleDispose: (() => void) | null = null
+  private primaryContextWaterlineScheduler: PrimaryContextWaterlineScheduler | null = null
 
   protected abstract scrubBotToolSecrets(bot: WiredBot, agent?: BotAgent): Promise<void>
 
@@ -66,6 +69,8 @@ export abstract class OrcaRuntimeWithBotSessionHost extends OrcaRuntimeWithBots 
   }
 
   protected disposeHarnessRuntimeLifecycle(): void {
+    this.primaryContextWaterlineScheduler?.dispose()
+    this.primaryContextWaterlineScheduler = null
     this.harnessLifecycleDispose?.()
     this.harnessLifecycleDispose = null
     registerLiveBlindVerifierDispatcher(null, null)
@@ -162,6 +167,21 @@ export abstract class OrcaRuntimeWithBotSessionHost extends OrcaRuntimeWithBots 
       primaryBotId: () => store().getUI?.()?.primaryBotId ?? null,
       situationBlockProvider: () => buildControlPlaneSituationBlock(orchestrationDb)
     })
+    this.primaryContextWaterlineScheduler = new PrimaryContextWaterlineScheduler({
+      guard: this.primaryContextWaterlineGuard,
+      getDb: () => this.getOrchestrationDb(),
+      isPrimarySession: (sessionId) => {
+        const primaryId = store().getUI?.()?.primaryBotId
+        if (!primaryId) {
+          return false
+        }
+        const workspaceId =
+          getStructuredAgentSessionHost()?.deps.store.getRecord(sessionId)?.location.workspaceId
+        return Boolean(workspaceId && this.wiredBotLookup.byHome(workspaceId)?.id === primaryId)
+      },
+      resolveCanonicalSessionId: (sessionId) => createChatOrcaSessionIdResolver()(sessionId),
+      onRotated: (_seedText, childSessionId) => botDeps.turnContext.compacted?.(childSessionId)
+    })
     return {
       owedItemAttachmentUploads: (stateDirectory: string, root: string) =>
         this.botItems.owedCommentAttachmentUploads(stateDirectory, root),
@@ -223,8 +243,10 @@ export abstract class OrcaRuntimeWithBotSessionHost extends OrcaRuntimeWithBots 
             .join('\n')
           if (message.body.from) {
             this.primaryContextWaterlineGuard.recordLateReplyWakeup(message.sessionId)
+            this.primaryContextWaterlineScheduler?.cancelTimer(message.sessionId)
           } else if (text.trim()) {
             this.primaryContextWaterlineGuard.recordHumanInput(message.sessionId, text)
+            this.primaryContextWaterlineScheduler?.scheduleIdleCheck(message.sessionId)
           }
         }
         this.onChatMessageAdmitted(message)

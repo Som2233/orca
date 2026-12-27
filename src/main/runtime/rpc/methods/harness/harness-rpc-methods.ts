@@ -7,6 +7,7 @@ import {
 } from '#shared/rpc-contract/harness-params'
 import { submitOutboxSendIntent } from '../../../../notifications/host-outbox-dispatcher'
 import { updateGlobalComposingState } from '../../../../notifications/global-composing-focus-state'
+import { getInstalledHostOutboxDispatcher } from '../../../orchestration/workers/turn-stops/harness-runtime-lifecycle'
 import { defineMethod, notShared } from '../../core'
 import {
   assertHighAssuranceApprovalCaller,
@@ -34,8 +35,9 @@ export const HARNESS_RPC_METHODS = [
     name: 'harness.outbox.submit',
     ...notShared('workspace'),
     params: HarnessOutboxSubmitParams,
-    handler: async (params, context) =>
-      submitOutboxSendIntent(context.runtime.getOrchestrationDb(), {
+    handler: async (params, context) => {
+      const db = context.runtime.getOrchestrationDb()
+      const input = {
         proposerSessionId: params.proposerSessionId,
         targetChannelAnchor: params.targetChannelAnchor,
         severity: params.severity,
@@ -44,7 +46,10 @@ export const HARNESS_RPC_METHODS = [
         m3GrantToken: params.m3GrantToken,
         dispatchId: params.dispatchId,
         targetBot: params.targetBot
-      })
+      }
+      const installed = getInstalledHostOutboxDispatcher(db)
+      return installed ? installed.submit(input) : submitOutboxSendIntent(db, input)
+    }
   }),
   defineMethod({
     name: 'harness.attention.reportComposing',

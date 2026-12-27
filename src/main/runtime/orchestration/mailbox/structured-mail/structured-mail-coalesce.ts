@@ -68,6 +68,7 @@ export class StructuredMailBurstWait {
     string,
     { fired: boolean; through: number; cancel: () => void }
   >()
+  readonly anomalyCoalescer = new SlidingWindowMailCoalescer()
 
   constructor(
     private readonly deps: {
@@ -132,7 +133,17 @@ export class StructuredMailBurstWait {
     }
     const entry = { fired: false, through: scan.through, cancel }
     this.waiting.set(mailboxHandle, entry)
+    this.anomalyCoalescer.add(mailboxHandle, {
+      id: `${mailboxHandle}:${scan.through}`,
+      kind: 'summary',
+      summary: `coalesced_${batch.length}_fyi`,
+      createdAt: Date.now()
+    })
     return true
+  }
+
+  flushReadyBackgroundSummaries(mailboxHandle: string, nowMs = Date.now()) {
+    return this.anomalyCoalescer.flushReady(mailboxHandle, nowMs)
   }
 
   end(mailboxHandle: string): void {

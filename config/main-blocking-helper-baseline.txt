@@ -97,6 +97,7 @@
 4 src/main/bots/bot-tools-sign-in.ts
 1 src/main/bots/bot-tools-snapshot.ts # moved from bot-tools-file.ts with the snapshot read of the credential store
 2 src/main/bots/execution-surface-provisioner.ts # single-transaction SQLite authority writes for fenced surface lock acquisition and lease_epoch transitions
+1 src/main/bots/four-track-session-router.ts # single-transaction SQLite authority write closing Track 3/4 task and supervisor state on host bypass (SRC-23)
 1 src/main/bots/shared-with-me/shared-bot-host-store.ts # per pairing or held-message change writeSecureFileAsync keeps only its renameSync, as bot-share-device-store does
 1 src/main/bots/sharing/bot-package-apply.ts
 1 src/main/bots/sharing/bot-share-client.ts
@@ -725,6 +726,7 @@
 1 src/main/node-runtime/managed-runtime-release-users.ts # the windows-process-tree loader: one cached readFileSync per process (relay addon check); read only when a launch runs from a managed release
 1 src/main/node-runtime/managed-runtime-release.ts
 9 src/main/notebook/python-environments.ts
+3 src/main/notifications/host-outbox-intent-store.ts # single-transaction SQLite authority writes for outbox intent persistence, status transition, and atomic composing-idle claim (SRC-24)
 4 src/main/observability/bundle.ts
 4 src/main/observability/index.ts
 4 src/main/observability/local-file-sink.ts
@@ -1107,6 +1109,7 @@
 2 src/main/runtime/orchestration/workers/lifecycle/context-only-dispatch-release.ts
 1 src/main/runtime/orchestration/workers/turn-stops/auth-challenge-guard.ts # single-transaction SQLite authority write freezing lease and inserting desktop-only L2 security_approval_requests row on 2FA/auth challenge (SRC-18)
 4 src/main/runtime/orchestration/workers/turn-stops/cross-bot-ask-watchdog.ts # single-transaction SQLite authority writes for host-derived heartbeat, TDD diff guard failure tracking, progress reset, and SLA expiry (SRC-17)
+1 src/main/runtime/orchestration/workers/turn-stops/harness-mcp-live-callbacks.ts # single-transaction SQLite authority write for live loopback MCP orchestration reply (SRC-14)
 1 src/main/runtime/orchestration/workers/turn-stops/worker-presence-report.ts # one savepoint per real worker presence change, around orchestration DB writes that were already synchronous, so the report and its record commit together
 1 src/main/runtime/orchestration/workers/turn-stops/worker-turn-failure-settlement.ts # one savepoint per worker turn that ended on an unrecoverable provider failure, around orchestration DB writes that were already synchronous, so the settlement and its mail commit together
 1 src/main/runtime/orchestration/workers/turn-stops/worker-turn-stop-report.ts # one savepoint per real worker presence change, around orchestration DB writes that were already synchronous, so the report and its record commit together
@@ -1124,6 +1127,7 @@
 1 src/main/runtime/rpc/methods/browser/browser-identity-rpc.ts
 15 src/main/runtime/rpc/methods/computer/computer.ts
 1 src/main/runtime/rpc/methods/google-files.ts
+2 src/main/runtime/rpc/methods/harness/security-approval-methods.ts # single-transaction SQLite authority writes for atomic security_approval_requests decision and m-03 activation (SRC-24)
 1 src/main/runtime/rpc/methods/host-management/managed-runtime-install.ts
 1 src/main/runtime/rpc/methods/mcp-servers-sign-in.ts # the host MCP list reuses the bot tools file and its synchronous credential store, read per user action as bots-tools.ts does
 2 src/main/runtime/rpc/methods/mcp-servers.ts # the host MCP list reuses the bot tools file and its synchronous credential store, read per user action as bots-tools.ts does

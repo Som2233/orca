@@ -22,6 +22,10 @@ import {
 } from '../../../../notifications/global-composing-focus-state'
 import { OrchestrationDb } from '../../../orchestration/db/orchestration-db'
 import { freezeLeaseForAuthChallenge } from '../../../orchestration/workers/turn-stops/auth-challenge-guard'
+import {
+  getInstalledHostOutboxDispatcher,
+  installHarnessRuntimeLifecycle
+} from '../../../orchestration/workers/turn-stops/harness-runtime-lifecycle'
 import { DESKTOP_RPC_CALLER, LOCAL_CLI_RPC_CALLER } from '../../callers/rpc-caller-identity'
 import { ORCA_SESSION_CALLER_TOKEN_ENV } from '../../dispatch/caller-session-token-registry'
 import { getM3Grant } from '../../dispatch/m3-capability-grant-store'
@@ -622,5 +626,52 @@ describe('SRC-24 + m-03: harness.approvals.decide transport guard, TOCTOU, zero 
     const mainRes = service.dispatch({ source: 'agent-task-complete', worktreeId: 'ws-1' })
     expect(mainRes).toEqual({ delivered: false, reason: 'suppressed-focus' })
     expect(deliverNative).not.toHaveBeenCalled()
+  })
+
+  it('SRC-24 live installHarnessRuntimeLifecycle wires HostOutboxDispatcher auto-flush and disposes cleanly', async () => {
+    const { db } = makeTestDb()
+    const delivered: string[] = []
+    const lifecycle = installHarnessRuntimeLifecycle(db, {
+      mountToolRelay: false,
+      deliverOutboxIntent: (intent) => {
+        delivered.push(intent.intentId)
+      }
+    })
+    try {
+      const dispatcher = getInstalledHostOutboxDispatcher(db)
+      expect(dispatcher).not.toBeNull()
+
+      updateGlobalComposingState({
+        active: true,
+        surfaces: ['chat_input'],
+        lastKeystrokeAt: Date.now(),
+        updatedAt: Date.now()
+      })
+      const deferred = await dispatcher!.submit(
+        {
+          proposerSessionId: 'sess-primary',
+          targetChannelAnchor: 'owner_dm:primary',
+          severity: 'L2',
+          renderedBody: 'Deferred while typing'
+        },
+        { anchoredChannels: new Set(['owner_dm:primary']) }
+      )
+      expect(deferred.deferredForComposing).toBe(true)
+      expect(delivered).toEqual([])
+
+      // Flipping composing off triggers the live HostOutboxDispatcher listener to flush automatically.
+      updateGlobalComposingState({
+        active: false,
+        surfaces: [],
+        lastKeystrokeAt: null,
+        updatedAt: Date.now()
+      })
+      await new Promise((resolve) => setTimeout(resolve, 25))
+      expect(delivered).toEqual([deferred.intent.intentId])
+    } finally {
+      lifecycle.dispose()
+      expect(getInstalledHostOutboxDispatcher(db)).toBeNull()
+      db.close()
+    }
   })
 })

@@ -14,6 +14,7 @@ import {
   isZeroMemoryWriteAutomationOutcome
 } from '../automations/observation/run-completion-watcher'
 import {
+  chatMailPlace,
   resolveTrack2SideChatReplyRoute,
   type ExternalConversationLinkStore
 } from '../external-conversations/external-conversation-links'
@@ -37,6 +38,7 @@ import {
   PRIMARY_IDLE_ROTATION_MS,
   shouldRotatePrimaryContext
 } from './bot-context-waterline-guard'
+import { PrimaryContextWaterlineScheduler } from './bot-context-waterline-scheduler'
 import {
   PrimaryInboxPriorityScheduler,
   resolvePrimaryDeliveryMode
@@ -582,6 +584,29 @@ describe('SRC-22 & SRC-23: Ephemeral Track 3/4 automations, zero-noise precheck,
       conversation: { source: 'slack', externalId: 'T1:C1:1700.1' },
       answersInExternalThread: true
     })
+    // Live chatMailPlace delegates through resolveTrack2SideChatReplyRoute
+    const place = chatMailPlace(sideStore, 'side-chat-1', {
+      kind: 'agent',
+      senders: [
+        {
+          party: {
+            address: `orca_session_id:${workerSessionId}`,
+            terminalHandle: null,
+            orcaSessionId: workerSessionId
+          },
+          name: 'Worker',
+          toConversation: true,
+          relation: 'coordinator'
+        }
+      ],
+      orchestration: {
+        message: 'mail-notice',
+        mailbox: 'orca_session_id:side-chat-1',
+        dispatchId: null,
+        messages: []
+      }
+    })
+    expect(place?.answersThere).toBe(true)
 
     // 60s sliding window coalescing
     const coalescer = new SlidingWindowMailCoalescer(ANOMALY_SUMMARY_COALESCE_WINDOW_MS)
@@ -590,5 +615,82 @@ describe('SRC-22 & SRC-23: Ephemeral Track 3/4 automations, zero-noise precheck,
     expect(coalescer.flushReady('primary', 99_999)).toBeNull()
     const flushed = coalescer.flushReady('primary', 100_000)
     expect(flushed?.map((e) => e.id)).toEqual(['a1', 'a2'])
+  })
+
+  it('SRC-21 live PrimaryContextWaterlineScheduler drives serial /clear with shouldAbortIdleClear and disposes timers cleanly', async () => {
+    const dir = makeTempDir('orca-w2b-waterline-sched-')
+    const db = new OrchestrationDb(join(dir, 'orchestration.sqlite'))
+    try {
+      const guard = new ContextWaterlineGuard()
+      const baseNow = 2_000_000_000
+      for (let i = 0; i < 25; i += 1) {
+        guard.recordHumanInput('primary-home-1', `Owner check ${i}`, baseNow + i)
+      }
+      const rotatedCalls: string[] = []
+      const commandCalls: { command: string; abortCheckResult: boolean }[] = []
+      const scheduler = new PrimaryContextWaterlineScheduler({
+        guard,
+        getDb: () => db,
+        isPrimarySession: (sid) => sid === 'primary-home-1',
+        resolveCanonicalSessionId: (sid) => sid,
+        onRotated: (_seed, childId) => rotatedCalls.push(childId),
+        idleDelayMs: 60_000,
+        getHost: () => ({
+          deps: {
+            store: {
+              getRecord: (sid) =>
+                sid === 'primary-home-1'
+                  ? { provider: 'claude', lease: { runtimeFence: 7 } }
+                  : undefined
+            },
+            agents: {
+              capabilities: () => ({ compact: false })
+            }
+          },
+          conversationCommand: async (_caller, params) => {
+            const shouldAbort = params.shouldAbortIdleClear?.() ?? false
+            commandCalls.push({ command: params.command, abortCheckResult: shouldAbort })
+            if (shouldAbort) {
+              return {
+                ok: false,
+                refusal: {
+                  code: 'agent_session_operation_invalid',
+                  message: 'aborted_by_wakeup'
+                }
+              }
+            }
+            return {
+              ok: true,
+              value: {
+                command: 'clear',
+                runtimeFence: 7,
+                operationId: params.envelope.clientOperationId,
+                callerKey: 'harness:context-waterline',
+                phase: 'committed',
+                state: 'completed'
+              }
+            }
+          }
+        })
+      })
+
+      scheduler.scheduleIdleCheck('primary-home-1')
+      expect(scheduler.pendingCount()).toBe(1)
+
+      const res = await scheduler.evaluateSession(
+        'primary-home-1',
+        baseNow + PRIMARY_IDLE_ROTATION_MS + 1_000
+      )
+      expect(res.rotated).toBe(true)
+      expect(commandCalls).toEqual([{ command: 'clear', abortCheckResult: false }])
+      expect(rotatedCalls).toEqual(['primary-home-1'])
+
+      scheduler.dispose()
+      expect(scheduler.pendingCount()).toBe(0)
+      const afterDispose = await scheduler.evaluateSession('primary-home-1')
+      expect(afterDispose).toEqual({ rotated: false, abortedReason: 'scheduler_disposed' })
+    } finally {
+      db.close()
+    }
   })
 })

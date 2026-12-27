@@ -25,6 +25,7 @@ import { parseWslDistroHold } from '../../../shared/remote-runtime/wsl-hosts/wsl
 import { errorMessage } from '../../../shared/errors/error-message'
 import { AwakeDeadlineError, withinAwakeDeadline } from '../../power/awake-deadline'
 import { dispatchStep, precheckStep, type AutomationLaunchStep } from './automation-launch-steps'
+import { isSkippedPrecheckOutcome } from './precheck-runner'
 import { createAutomationLaunchGate } from '../launch/automation-launch-gate'
 import type { TrackRunCompletion } from '../run-history/run-writer'
 
@@ -97,7 +98,10 @@ export async function runAutomationLaunch<Target extends RunTarget>(
       })
     )
   }
-  if (precheckResult && !didAutomationPrecheckPass(precheckResult)) {
+  if (
+    precheckResult &&
+    (isSkippedPrecheckOutcome(precheckResult) || !didAutomationPrecheckPass(precheckResult))
+  ) {
     return ctx.transition({
       status: 'skipped_precheck',
       workspaceId: automation.workspaceId,

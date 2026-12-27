@@ -108,12 +108,18 @@ export function chatMailPlace(
   sessionId: string,
   from: AgentMessageSource
 ): ChatMailPlace | null {
-  const linked = findLinkForSession(store, sessionId)
-  if (!linked || linked.link.bot?.kind === 'bot-chat') {
+  const route = resolveTrack2SideChatReplyRoute(store, sessionId, from)
+  if (!route) {
     return null
   }
-  const mail = { kind: 'message' as const, role: 'user' as const, blocks: [], from }
-  return { place: conversationPlaceText(linked.link), answersThere: isConversationReport(mail) }
+  const linked = findLink(store, route.conversation)
+  if (!linked) {
+    return null
+  }
+  return {
+    place: conversationPlaceText(linked.link),
+    answersThere: route.answersInExternalThread
+  }
 }
 
 export type Track2SideChatReplyRoute = {

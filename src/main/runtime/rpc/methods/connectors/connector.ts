@@ -45,6 +45,7 @@ import {
   isHostOutboxOnlyEnabled,
   submitOutboxSendIntent
 } from '../../../../notifications/host-outbox-dispatcher'
+import { getInstalledHostOutboxDispatcher } from '../../../orchestration/workers/turn-stops/harness-runtime-lifecycle'
 import { sendLocalFiles } from '../../../../local-connectors/outbound-files'
 import { namedOrCallerBot } from '../bots-caller-bot'
 import { enforceActiveLeaseConnectorWriteGuard } from '../../dispatch/mandate-gateway-guard'
@@ -243,19 +244,21 @@ export const CONNECTOR_METHODS = [
         context.sessionCallerToken
       )
       if (isHostOutboxOnlyEnabled() && typeof context.runtime.getOrchestrationDb === 'function') {
+        const db = context.runtime.getOrchestrationDb()
         const ownerAnchor = `owner_dm:${bot.id}`
-        const gated = await submitOutboxSendIntent(
-          context.runtime.getOrchestrationDb(),
-          {
-            proposerSessionId: caller ?? `bot:${bot.id}`,
-            targetChannelAnchor: ownerAnchor,
-            severity: params.severity ?? 'L2',
-            renderedBody: params.text,
-            m3GrantToken: params.m3GrantToken ?? null,
-            targetBot: bot.id
-          },
-          { anchoredChannels: new Set([ownerAnchor]) }
-        )
+        const outboxInput = {
+          proposerSessionId: caller ?? `bot:${bot.id}`,
+          targetChannelAnchor: ownerAnchor,
+          severity: params.severity ?? 'L2',
+          renderedBody: params.text,
+          m3GrantToken: params.m3GrantToken ?? null,
+          targetBot: bot.id
+        }
+        const outboxDeps = { anchoredChannels: new Set([ownerAnchor]) }
+        const installedOutbox = getInstalledHostOutboxDispatcher(db)
+        const gated = installedOutbox
+          ? await installedOutbox.submit(outboxInput, outboxDeps)
+          : await submitOutboxSendIntent(db, outboxInput, outboxDeps)
         if (gated.intent.gateStatus === 'rejected_policy') {
           throw new InvalidArgumentError(
             `Outbox policy rejected post (${gated.rejectedReason ?? 'rejected_policy'}).`

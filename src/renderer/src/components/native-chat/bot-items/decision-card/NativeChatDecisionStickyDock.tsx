@@ -182,68 +182,70 @@ export function NativeChatDecisionStickyDock({
   const candidates = useMemo<StickyDockCandidate[]>(
     () =>
       recomputeOn([liveVersion], () => {
-        if (!bot || !sessionId) {
+        if (!sessionId) {
           return []
         }
         const byUid = new Map<string, StickyDockCandidate>()
-        const needsYouItemsByUid = new Map(
-          (needsYou.read?.items ?? []).map((item) => [item.uid, item] as const)
-        )
+        if (bot) {
+          const needsYouItemsByUid = new Map(
+            (needsYou.read?.items ?? []).map((item) => [item.uid, item] as const)
+          )
 
-        slots.forEach((slot, slotIndex) => {
-          if (slot.kind !== 'message' || !slot.needsYou?.length) {
-            return
-          }
-          const ownerBotId = slot.message.botItemNote?.owner?.botId ?? bot.id
-          const itemBot = { hostId: bot.hostId, id: ownerBotId }
-          for (const asked of slot.needsYou) {
-            if (isDecisionCardSubmittingByUid(asked.uid)) {
+          slots.forEach((slot, slotIndex) => {
+            if (slot.kind !== 'message' || !slot.needsYou?.length) {
+              return
+            }
+            const ownerBotId = slot.message.botItemNote?.owner?.botId ?? bot.id
+            const itemBot = { hostId: bot.hostId, id: ownerBotId }
+            for (const asked of slot.needsYou) {
+              if (isDecisionCardSubmittingByUid(asked.uid)) {
+                continue
+              }
+              const live =
+                getLiveItem(liveItemKey(itemBot, asked.uid)) ?? needsYouItemsByUid.get(asked.uid)
+              if (!live) {
+                continue
+              }
+              if (!isBotAskedItemWaiting(asked, live)) {
+                continue
+              }
+              const summary =
+                live.question?.gist ||
+                botItemQuestionLine(live.question?.text || asked.question) ||
+                live.title
+              byUid.set(asked.uid, {
+                itemUid: asked.uid,
+                questionId: asked.questionId ?? live.waitingAsk ?? live.question?.eventId ?? null,
+                summary,
+                slotIndex,
+                lastActivityAt: live.lastActivityAt
+              })
+            }
+          })
+
+          for (const item of needsYou.read?.items ?? []) {
+            if (item.status !== 'needs_you' || byUid.has(item.uid)) {
               continue
             }
-            const live =
-              getLiveItem(liveItemKey(itemBot, asked.uid)) ?? needsYouItemsByUid.get(asked.uid)
-            if (!live) {
+            if (isDecisionCardSubmittingByUid(item.uid)) {
               continue
             }
-            if (!isBotAskedItemWaiting(asked, live)) {
+            const target = resolveDecisionCardChatTarget(bot, item)
+            if (target.sessionId !== sessionId) {
               continue
             }
             const summary =
-              live.question?.gist ||
-              botItemQuestionLine(live.question?.text || asked.question) ||
-              live.title
-            byUid.set(asked.uid, {
-              itemUid: asked.uid,
-              questionId: asked.questionId ?? live.waitingAsk ?? live.question?.eventId ?? null,
+              item.question?.gist ||
+              (item.question?.text ? botItemQuestionLine(item.question.text) : '') ||
+              item.title
+            byUid.set(item.uid, {
+              itemUid: item.uid,
+              questionId: item.waitingAsk ?? item.question?.eventId ?? null,
               summary,
-              slotIndex,
-              lastActivityAt: live.lastActivityAt
+              slotIndex: null,
+              lastActivityAt: item.lastActivityAt
             })
           }
-        })
-
-        for (const item of needsYou.read?.items ?? []) {
-          if (item.status !== 'needs_you' || byUid.has(item.uid)) {
-            continue
-          }
-          if (isDecisionCardSubmittingByUid(item.uid)) {
-            continue
-          }
-          const target = resolveDecisionCardChatTarget(bot, item)
-          if (target.sessionId !== sessionId) {
-            continue
-          }
-          const summary =
-            item.question?.gist ||
-            (item.question?.text ? botItemQuestionLine(item.question.text) : '') ||
-            item.title
-          byUid.set(item.uid, {
-            itemUid: item.uid,
-            questionId: item.waitingAsk ?? item.question?.eventId ?? null,
-            summary,
-            slotIndex: null,
-            lastActivityAt: item.lastActivityAt
-          })
         }
 
         for (const approval of filterSessionSecurityApprovals(
@@ -263,7 +265,7 @@ export function NativeChatDecisionStickyDock({
   // Compute offscreen decision cards from scroll geometry inside an effect (never during render).
   useLayoutEffect(() => {
     const root = scrollRef.current
-    if (!bot || !sessionId || !root || candidates.length === 0) {
+    if (!sessionId || !root || candidates.length === 0) {
       setOffscreenCards((prev) => (prev.length === 0 ? prev : []))
       return
     }

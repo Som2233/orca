@@ -13,6 +13,10 @@ import {
   createOrcaHarnessMcpEndpoint,
   type HarnessMcpToolContext
 } from '../../../../bots/tool-relay/orca-harness-mcp'
+import {
+  HostOutboxDispatcher,
+  type OutboxDeliveryAdapter
+} from '../../../../notifications/host-outbox-dispatcher'
 import { registerHarnessAgentStatusObserver } from '../../../../plugins/events/plugin-agent-status-event'
 import type { OrchestrationDb } from '../../db/orchestration-db'
 import { resumeLeaseAfterAuthChallenge } from './auth-challenge-guard'
@@ -35,6 +39,7 @@ export {
 
 type InstalledHarnessLifecycle = {
   watchdog: CrossBotAskWatchdog
+  outboxDispatcher: HostOutboxDispatcher
   probeDeps: RuntimeWatchdogProbeDeps
   dispose: () => void
 }
@@ -44,6 +49,7 @@ export type InstallHarnessRuntimeLifecycleOptions = CrossBotAskWatchdogOptions &
     mountToolRelay?: boolean
     userDataPath?: string
     notifyMessageArrived?: (to: string, type: string) => void
+    deliverOutboxIntent?: OutboxDeliveryAdapter
     runBrowserTool?: (
       toolName: string,
       args: Record<string, unknown>,
@@ -102,6 +108,9 @@ export function installHarnessRuntimeLifecycle(
       ((target, askId) => {
         interruptRuntimeLeaseTurn(db, target, askId, probeDeps)
       })
+  })
+  const outboxDispatcher = new HostOutboxDispatcher(db, {
+    deliver: options.deliverOutboxIntent
   })
 
   const mountRelay = options.mountToolRelay !== false
@@ -164,6 +173,7 @@ export function installHarnessRuntimeLifecycle(
   const dispose = (): void => {
     stopToolObserver()
     stopStatusObserver()
+    outboxDispatcher.dispose()
     watchdog.dispose()
     if (mountRelay) {
       setRelayHarnessMcpEndpoint(botToolRelay, null)
@@ -171,13 +181,17 @@ export function installHarnessRuntimeLifecycle(
     lifecyclesByDb.delete(db)
   }
 
-  const installed: InstalledHarnessLifecycle = { watchdog, probeDeps, dispose }
+  const installed: InstalledHarnessLifecycle = { watchdog, outboxDispatcher, probeDeps, dispose }
   lifecyclesByDb.set(db, installed)
   return installed
 }
 
 export function getInstalledHarnessWatchdog(db: OrchestrationDb): CrossBotAskWatchdog | null {
   return lifecyclesByDb.get(db)?.watchdog ?? null
+}
+
+export function getInstalledHostOutboxDispatcher(db: OrchestrationDb): HostOutboxDispatcher | null {
+  return lifecyclesByDb.get(db)?.outboxDispatcher ?? null
 }
 
 /** Arms the live runtime watchdog SLA timer for a newly acquired cross-bot lease with real liveness probe. */

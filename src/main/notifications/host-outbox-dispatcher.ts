@@ -197,8 +197,12 @@ export class HostOutboxDispatcher {
     })
   }
 
-  submit(input: SubmitOutboxSendIntentInput): Promise<SubmitOutboxSendIntentResult> {
-    return submitOutboxSendIntent(this.db, input, this.deps)
+  submit(
+    input: SubmitOutboxSendIntentInput,
+    overrideDeps?: SubmitOutboxSendIntentDeps
+  ): Promise<SubmitOutboxSendIntentResult> {
+    const mergedDeps = overrideDeps ? { ...this.deps, ...overrideDeps } : this.deps
+    return submitOutboxSendIntent(this.db, input, mergedDeps)
   }
 
   flushQueuedIntents(): Promise<OutboxSendIntent[]> {
