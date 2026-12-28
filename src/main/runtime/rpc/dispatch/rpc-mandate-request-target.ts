@@ -1,16 +1,28 @@
-// Request-target resolution and cross-bot defense-in-depth helpers for the RPC mandate guard.
-import { botOfSession } from '../../../bots/bot-session-tabs'
+// Syntactic request-target extraction for the RPC mandate gateway (SRC-14).
+import { physicalWorkspaceOf } from '../../../../shared/workspace/identity/person-workspace-key'
+import {
+  folderWorkspaceKey,
+  isWorkspaceKey,
+  workspaceKeyOfRow
+} from '../../../../shared/workspace/identity/workspace-scope'
+import type { botOfSession } from '../../../bots/bot-session-tabs'
+import { isNativeChatScratchFolderName } from '../../../native-chat/conversation-files/native-chat-scratch-folder'
 import type { OrchestrationEntryCaller } from '../../orchestration/addressing/orchestration-caller-identity'
 import { sessionCallerOf } from '../../orchestration/addressing/orchestration-caller-identity'
 import type { OrchestrationDb } from '../../orchestration/db/orchestration-db'
 import type { RpcCallerIdentity } from '../callers/rpc-caller-identity'
 import type { RpcCallerScope } from '../callers/rpc-caller-scope'
 import type { RpcRequest } from '../core'
-import {
-  getLatestCallerTokenBindingForSession,
-  hasIssuedCallerTokenForOtherBot,
-  ORCA_SESSION_CALLER_TOKEN_ENV
-} from './caller-session-token-registry'
+import { ORCA_SESSION_CALLER_TOKEN_ENV } from './caller-session-token-registry'
+
+const PATH_SELECTOR_PREFIX = 'path:'
+const ID_SELECTOR_PREFIX = 'id:'
+
+const WILDCARD_SESSION_IDS_WRITE_METHODS: ReadonlySet<string> = new Set([
+  'agentSession.restartContinue',
+  'agentSession.restartResumableDismiss',
+  'agentSession.restartResume'
+])
 
 export type GuardableRuntime = {
   getOrchestrationDb?: () => OrchestrationDb
@@ -30,6 +42,10 @@ export type RpcDispatcherMandateMeta = {
 export type ResolvedMandateRequestTarget = {
   callerToken: string | null
   callerSessionId: string | null
+  targetSessionIds: readonly string[]
+  scratchFolderNames: readonly string[]
+  targetWorkspaceId: string | null
+  isWildcardSessionWrite: boolean
   compatAgentSessionId: string | null
   paramBotId: string | null
   scopeBotId: string | null
@@ -39,7 +55,7 @@ export type ResolvedMandateRequestTarget = {
   actionClass: string | null
 }
 
-function readNonEmptyString(value: unknown): string | null {
+export function readNonEmptyString(value: unknown): string | null {
   return typeof value === 'string' && value.trim().length > 0 ? value.trim() : null
 }
 
@@ -57,26 +73,75 @@ function readNestedParamString(params: unknown, outerKey: string, innerKey: stri
   return readParamString(Reflect.get(params, outerKey), innerKey)
 }
 
+function readParamStringArray(params: unknown, key: string): string[] {
+  if (typeof params !== 'object' || params === null || !(key in params)) {
+    return []
+  }
+  const raw = Reflect.get(params, key)
+  if (!Array.isArray(raw)) {
+    return []
+  }
+  const result: string[] = []
+  for (const item of raw) {
+    const str = readNonEmptyString(item)
+    if (str) {
+      result.push(str)
+    }
+  }
+  return result
+}
+
+function extractScratchFolderNames(raw: string | null, requirePathPrefix: boolean): string[] {
+  if (!raw) {
+    return []
+  }
+  const hasPathPrefix = raw.startsWith(PATH_SELECTOR_PREFIX)
+  if (requirePathPrefix && !hasPathPrefix) {
+    return []
+  }
+  const pathBody = hasPathPrefix ? raw.slice(PATH_SELECTOR_PREFIX.length) : raw
+  const matches: string[] = []
+  for (const segment of pathBody.split(/[/\\]+/)) {
+    const lower = segment.toLowerCase()
+    if (isNativeChatScratchFolderName(lower)) {
+      matches.push(lower)
+    }
+  }
+  return matches
+}
+
+export function normalizeWorkspaceTarget(raw: string | null): string | null {
+  if (!raw) {
+    return null
+  }
+  const stripped = raw.startsWith(ID_SELECTOR_PREFIX)
+    ? raw.slice(ID_SELECTOR_PREFIX.length).trim()
+    : raw
+  if (!stripped || stripped.startsWith(PATH_SELECTOR_PREFIX)) {
+    return null
+  }
+  return physicalWorkspaceOf(stripped)
+}
+
+export function sameWorkspaceTarget(left: string | null | undefined, right: string): boolean {
+  const normalizedLeft = normalizeWorkspaceTarget(readNonEmptyString(left))
+  if (!normalizedLeft) {
+    return false
+  }
+  return (
+    normalizedLeft === right ||
+    workspaceKeyOfRow(normalizedLeft) === workspaceKeyOfRow(right) ||
+    (!isWorkspaceKey(right) && normalizedLeft === folderWorkspaceKey(right)) ||
+    (!isWorkspaceKey(normalizedLeft) && folderWorkspaceKey(normalizedLeft) === right)
+  )
+}
+
 function resolveScopeBotId(callerScope: RpcCallerScope | undefined): string | null {
   return callerScope?.kind === 'bot-share' ? readNonEmptyString(callerScope.botId) : null
 }
 
-export function resolveBotIdForSession(
-  runtime: GuardableRuntime,
-  sessionId: string | null,
-  params: unknown,
-  scopeBotId: string | null
-): string | null {
-  if (sessionId && runtime.bots && runtime.bots.enabled?.() !== false) {
-    const bot = botOfSession(runtime.bots, sessionId)
-    if (bot) {
-      return bot.id
-    }
-  }
-  return readParamString(params, 'botId') ?? scopeBotId
-}
-
 export function resolveMandateRequestTarget(
+  method: string,
   params: unknown,
   meta?: RpcDispatcherMandateMeta
 ): ResolvedMandateRequestTarget {
@@ -86,12 +151,33 @@ export function resolveMandateRequestTarget(
   const compatAgentSessionId = readNonEmptyString(
     meta?.request?.orchestrationCompatibilityEvidence?.agentSessionId
   )
-  const callerSessionId =
-    sessionFromCaller?.orcaSessionId ??
-    sessionFromCaller?.sessionId ??
-    compatAgentSessionId ??
-    readParamString(params, 'sessionId') ??
-    readNestedParamString(params, 'envelope', 'sessionId')
+  const paramSessionIds = readParamStringArray(params, 'sessionIds')
+  const sessionIdSet = new Set<string>()
+  for (const candidate of [
+    sessionFromCaller?.orcaSessionId,
+    sessionFromCaller?.sessionId,
+    compatAgentSessionId,
+    readParamString(params, 'sessionId'),
+    readNestedParamString(params, 'envelope', 'sessionId'),
+    readNestedParamString(params, 'target', 'sessionId'),
+    readNestedParamString(params, 'forkFrom', 'sessionId'),
+    ...paramSessionIds
+  ]) {
+    const clean = readNonEmptyString(candidate)
+    if (clean) {
+      sessionIdSet.add(clean)
+    }
+  }
+  const targetSessionIds = [...sessionIdSet]
+  const scratchSet = new Set<string>([
+    ...extractScratchFolderNames(readParamString(params, 'scratchFolder'), false),
+    ...extractScratchFolderNames(readParamString(params, 'worktree'), true)
+  ])
+  const targetWorkspaceId = normalizeWorkspaceTarget(
+    readParamString(params, 'workspaceId') ??
+      readNestedParamString(params, 'location', 'workspaceId') ??
+      (method === 'agentSession.create' ? readParamString(params, 'worktree') : null)
+  )
   const targetResourceKey =
     readParamString(params, 'resourceKey') ??
     readParamString(params, 'surfaceLockKey') ??
@@ -99,7 +185,12 @@ export function resolveMandateRequestTarget(
 
   return {
     callerToken,
-    callerSessionId,
+    callerSessionId: targetSessionIds[0] ?? null,
+    targetSessionIds,
+    scratchFolderNames: [...scratchSet],
+    targetWorkspaceId,
+    isWildcardSessionWrite:
+      WILDCARD_SESSION_IDS_WRITE_METHODS.has(method) && paramSessionIds.length === 0,
     compatAgentSessionId,
     paramBotId: readParamString(params, 'botId'),
     scopeBotId: resolveScopeBotId(meta?.callerScope),
@@ -108,88 +199,4 @@ export function resolveMandateRequestTarget(
     currentOrigin: readParamString(params, 'url'),
     actionClass: readParamString(params, 'actionClass')
   }
-}
-
-export function hasSqliteDb(db: OrchestrationDb | null | undefined): db is OrchestrationDb {
-  return Boolean(db && db.db && typeof db.db.prepare === 'function')
-}
-
-export function resolveGuardOrchestrationDb(
-  runtime: GuardableRuntime,
-  requireDb: boolean
-): OrchestrationDb | null {
-  if (
-    Object.hasOwn(runtime, 'getOrchestrationDb') &&
-    typeof runtime.getOrchestrationDb === 'function'
-  ) {
-    return runtime.getOrchestrationDb()
-  }
-  if (!requireDb && typeof runtime.getExistingOrchestrationDbForReceipts === 'function') {
-    return runtime.getExistingOrchestrationDbForReceipts()
-  }
-  if (typeof runtime.getOrchestrationDbForReceipts === 'function') {
-    return runtime.getOrchestrationDbForReceipts()
-  }
-  return typeof runtime.getOrchestrationDb === 'function' ? runtime.getOrchestrationDb() : null
-}
-
-export function findNonTerminalLeaseAskId(db: OrchestrationDb, sessionId: string): string | null {
-  const row = db.db
-    .prepare(
-      `SELECT ask_id FROM cross_bot_watchdog_leases
-       WHERE orca_session_id = ?
-         AND state IN ('active', 'nudged', 'paused_auth_challenge', 'escalated')
-       ORDER BY updated_at DESC LIMIT 1`
-    )
-    .get(sessionId)
-  return row && typeof row.ask_id === 'string' ? row.ask_id : null
-}
-
-function hasCrossBotLeaseForSession(
-  db: OrchestrationDb,
-  sessionId: string,
-  allowedBotId: string
-): boolean {
-  const row = db.db
-    .prepare(
-      `SELECT 1 AS hit FROM cross_bot_watchdog_leases
-       WHERE orca_session_id = ?
-         AND state IN ('active', 'nudged', 'paused_auth_challenge', 'escalated')
-         AND target_bot != ?
-       LIMIT 1`
-    )
-    .get(sessionId, allowedBotId)
-  return Boolean(row)
-}
-
-export function hasCrossBotTargetForBotShare(
-  runtime: GuardableRuntime,
-  target: Pick<ResolvedMandateRequestTarget, 'callerSessionId' | 'paramBotId' | 'scopeBotId'>,
-  sessionHasIssuedToken: boolean
-): boolean {
-  const scopeBotId = target.scopeBotId
-  if (!scopeBotId) {
-    return true
-  }
-  if (target.paramBotId !== null && target.paramBotId !== scopeBotId) {
-    return true
-  }
-  if (!target.callerSessionId) {
-    return false
-  }
-  if (runtime.bots && runtime.bots.enabled?.() !== false) {
-    const sessionBot = botOfSession(runtime.bots, target.callerSessionId)
-    if (sessionBot && sessionBot.id !== scopeBotId) {
-      return true
-    }
-  }
-  const latestTokenBinding = getLatestCallerTokenBindingForSession(target.callerSessionId)
-  if (
-    (latestTokenBinding?.botId && latestTokenBinding.botId !== scopeBotId) ||
-    hasIssuedCallerTokenForOtherBot(target.callerSessionId, scopeBotId)
-  ) {
-    return true
-  }
-  const db = resolveGuardOrchestrationDb(runtime, sessionHasIssuedToken)
-  return hasSqliteDb(db) && hasCrossBotLeaseForSession(db, target.callerSessionId, scopeBotId)
 }

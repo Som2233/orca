@@ -3,7 +3,6 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { vi } from 'vitest'
-import { STRUCTURED_AGENT_SESSION_RUNTIME_CAPABILITY } from '../../../../shared/agent-session/capabilities/agent-session-runtime-capabilities'
 import type { BotCapabilityBundle } from '../../../../shared/bot-capabilities/bot-capabilities-types'
 import { OWNER_ACTS_FOR, type BotRequestAsker } from '../../../../shared/bots/bot-acts-for'
 import {
@@ -11,7 +10,6 @@ import {
   worktreeWorkspaceKey,
   type WorkspaceKey
 } from '../../../../shared/workspace/identity/workspace-scope'
-import { BotCapabilityBundleStore } from '../../../bot-capabilities/bot-capability-bundle-store'
 import { makeTestBot } from '../../../bots/bot.test-fixture'
 import { acquireFencedResourceLease } from '../../../bots/execution-surface-provisioner'
 import { AgentSessionAttachmentStore } from '../../../native-chat/agent-session-attachments/agent-session-attachment-store'
@@ -20,17 +18,30 @@ import type { StructuredAgentSessionHost } from '../../../native-chat/agent-sess
 import { setStructuredAgentSessionHost } from '../../../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import { OrcaRuntimeService } from '../../orca-runtime'
 import { OrchestrationDb } from '../../orchestration/db/orchestration-db'
-import type { BotShareCallerScope } from '../callers/rpc-caller-scope'
 import type { RpcMethod, RpcResponse, RpcStreamingMethod } from '../core'
 import { RpcDispatcher } from '../dispatcher'
 import {
   clearSessionCallerTokenRegistry,
   issueSessionCallerToken
 } from './caller-session-token-registry'
+import {
+  BOT_SHARE_ACCOUNT_SCOPE,
+  BOT_SHARE_SCOPE,
+  CLIENT_CAPABILITIES,
+  installActiveMandateBundle,
+  SHARED_BOT_ID,
+  TEAMMATE_ACCOUNT_ID
+} from './structured-session-read-mandate-stubs.test-support'
 
-export const SHARED_BOT_ID = 'bot-shared-chat'
+export {
+  BOT_SHARE_ACCOUNT_SCOPE,
+  BOT_SHARE_SCOPE,
+  CLIENT_CAPABILITIES,
+  SHARED_BOT_ID,
+  TEAMMATE_ACCOUNT_ID
+}
 export const OTHER_BOT_ID = 'bot-other-chat'
-export const TEAMMATE_ACCOUNT_ID = 'acct-teammate-1'
+export const M1_ONLY_BOT_ID = 'bot-m1-unleased'
 export const SHARED_SESSION_ID = '11111111-2222-4333-8444-555555555555'
 export const SHARED_UNTOKENED_SESSION_ID = '12121212-2222-4333-8444-555555555555'
 export const SHARED_WORKER_SESSION_ID = '13131313-2222-4333-8444-555555555555'
@@ -40,11 +51,12 @@ export const OTHER_BOT_SESSION_ID = '44444444-5555-4666-8777-888888888888'
 export const OTHER_BOT_UNTOKENED_SESSION_ID = '45454545-5555-4666-8777-888888888888'
 export const OTHER_BOT_LEASED_WORKER_SESSION_ID = '46464646-5555-4666-8777-888888888888'
 
-const SHARED_WORKSPACE_ID = 'home-shared-chat'
-const SHARED_WORKER_WORKTREE_ID = 'repo-shared::/work/shared-worker'
-const OTHER_WORKSPACE_ID = 'home-other-chat'
-const OTHER_BOT_WORKER_WORKTREE_ID = 'repo-other::/work/other-worker'
-const OWNER_PRIVATE_WORKTREE_ID = 'repo-owner::/work/owner-private'
+export const SHARED_WORKSPACE_KEY = folderWorkspaceKey('home-shared-chat')
+export const SHARED_WORKER_KEY = worktreeWorkspaceKey('repo-shared::/work/shared-worker')
+export const OTHER_WORKSPACE_KEY = folderWorkspaceKey('home-other-chat')
+export const OTHER_BOT_WORKER_KEY = worktreeWorkspaceKey('repo-other::/work/other-worker')
+export const OWNER_PRIVATE_KEY = worktreeWorkspaceKey('repo-owner::/work/owner-private')
+export const M1_ONLY_WORKSPACE_KEY = folderWorkspaceKey('home-m1-unleased')
 
 const TEAMMATE_ASKER: BotRequestAsker = {
   kind: 'person',
@@ -54,67 +66,12 @@ const TEAMMATE_ASKER: BotRequestAsker = {
   role: 'member'
 }
 
-export const BOT_SHARE_ACCOUNT_SCOPE: BotShareCallerScope = {
-  kind: 'bot-share',
-  botId: SHARED_BOT_ID,
-  accountId: TEAMMATE_ACCOUNT_ID
-}
-export const BOT_SHARE_SCOPE: BotShareCallerScope = {
-  ...BOT_SHARE_ACCOUNT_SCOPE,
-  workspaceTier: true
-}
-export const CLIENT_CAPABILITIES = [STRUCTURED_AGENT_SESSION_RUNTIME_CAPABILITY]
-
-async function installActiveMandateBundle(
-  db: OrchestrationDb,
-  userDataPath: string,
-  botId: string,
-  maxMandateTier: BotCapabilityBundle['policyAndProbes']['maxMandateTier']
-): Promise<void> {
-  const store = new BotCapabilityBundleStore(db, { userDataPath })
-  const proposed = await store.proposeCapabilityBundle({
-    bundle: {
-      schemaVersion: 3,
-      botId,
-      routingCard: { summary: 'Test bot', accepts: ['chat'], excludes: [], slaTier: 'routine_ops' },
-      toolkit: {
-        cliMode: 'allowlist_hooked',
-        authorizedCliCommands: [],
-        relayMcpServers: [],
-        vaultSkillIds: []
-      },
-      mountsAndLocks: {
-        readOnlyPaths: [],
-        writablePaths: [],
-        worktreeRepos: [],
-        exclusiveResources: [],
-        secretGrants: []
-      },
-      policyAndProbes: {
-        maxMandateTier,
-        m1AllowedRpcMethods: [],
-        m2AllowedRpcMethods: [],
-        m3RequiresTwoPhaseGrant: true,
-        verificationProbes: []
-      }
-    }
-  })
-  db.db
-    .prepare(
-      `UPDATE security_approval_requests SET status = 'approved', decided_by_caller_kind = 'desktop', decided_at = ? WHERE approval_id = ?`
-    )
-    .run(1_700_000_000_000, proposed.approvalId)
-  await store.activateApprovedBundle({
-    approvalId: proposed.approvalId,
-    approvedByPrincipal: 'orca:owner'
-  })
-}
-
 export type MandateTestHarness = {
   tempDir: string
   db: OrchestrationDb
   runtime: OrcaRuntimeService
   dispatcher: RpcDispatcher
+  callerTokens: { shared: string; ownerPrivate: string; otherBot: string }
   attachmentPaths: {
     shared: string
     sharedWorker: string
@@ -129,7 +86,8 @@ export type MandateTestHarness = {
 }
 
 export async function createMandateTestHarness(
-  methods: readonly (RpcMethod | RpcStreamingMethod)[]
+  methods: readonly (RpcMethod | RpcStreamingMethod)[],
+  options: { sharedBotTier?: BotCapabilityBundle['policyAndProbes']['maxMandateTier'] } = {}
 ): Promise<MandateTestHarness> {
   const tempDir = mkdtempSync(join(tmpdir(), 'orca-session-read-mandate-'))
   const db = new OrchestrationDb(join(tempDir, 'orchestration.db'))
@@ -149,22 +107,22 @@ export async function createMandateTestHarness(
   vi.spyOn(runtime.bots, 'list').mockReturnValue([
     makeTestBot({
       id: SHARED_BOT_ID,
-      folderWorkspaceId: SHARED_WORKSPACE_ID,
+      folderWorkspaceId: 'home-shared-chat',
       chatSessionId: OWNER_PRIVATE_SESSION_ID,
       shares: [shareRow]
     }),
     makeTestBot({
       id: OTHER_BOT_ID,
-      folderWorkspaceId: OTHER_WORKSPACE_ID,
+      folderWorkspaceId: 'home-other-chat',
       chatSessionId: OTHER_BOT_SESSION_ID
+    }),
+    makeTestBot({
+      id: M1_ONLY_BOT_ID,
+      folderWorkspaceId: 'home-m1-unleased',
+      chatSessionId: '56565656-5555-4666-8777-888888888888'
     })
   ])
 
-  const sharedHomeKey = folderWorkspaceKey(SHARED_WORKSPACE_ID)
-  const sharedWorkerKey = worktreeWorkspaceKey(SHARED_WORKER_WORKTREE_ID)
-  const otherHomeKey = folderWorkspaceKey(OTHER_WORKSPACE_ID)
-  const otherWorkerKey = worktreeWorkspaceKey(OTHER_BOT_WORKER_WORKTREE_ID)
-  const ownerPrivateKey = worktreeWorkspaceKey(OWNER_PRIVATE_WORKTREE_ID)
   const makeWsSet = (homeKey: WorkspaceKey, workerKey: WorkspaceKey, repo: string) => ({
     homeKey,
     keys: new Set<WorkspaceKey>([homeKey, workerKey]),
@@ -172,8 +130,8 @@ export async function createMandateTestHarness(
     groupIds: new Set<string>()
   })
   const wsSets = new Map([
-    [SHARED_BOT_ID, makeWsSet(sharedHomeKey, sharedWorkerKey, 'repo-shared')],
-    [OTHER_BOT_ID, makeWsSet(otherHomeKey, otherWorkerKey, 'repo-other')]
+    [SHARED_BOT_ID, makeWsSet(SHARED_WORKSPACE_KEY, SHARED_WORKER_KEY, 'repo-shared')],
+    [OTHER_BOT_ID, makeWsSet(OTHER_WORKSPACE_KEY, OTHER_BOT_WORKER_KEY, 'repo-other')]
   ])
   vi.spyOn(runtime, 'readAgentWorkspaceSet').mockImplementation(
     async (botId: string) => wsSets.get(botId) ?? null
@@ -189,18 +147,21 @@ export async function createMandateTestHarness(
   }
 
   const sessionWorkspaces = new Map<string, string>([
-    [SHARED_SESSION_ID, sharedHomeKey],
-    [SHARED_UNTOKENED_SESSION_ID, sharedHomeKey],
-    [SHARED_WORKER_SESSION_ID, sharedWorkerKey],
-    [OWNER_PRIVATE_SESSION_ID, sharedHomeKey],
-    [OWNER_OTHER_WORKSPACE_SESSION_ID, ownerPrivateKey],
-    [OTHER_BOT_SESSION_ID, otherHomeKey],
-    [OTHER_BOT_UNTOKENED_SESSION_ID, otherHomeKey],
-    [OTHER_BOT_LEASED_WORKER_SESSION_ID, otherWorkerKey]
+    [SHARED_SESSION_ID, SHARED_WORKSPACE_KEY],
+    [SHARED_UNTOKENED_SESSION_ID, SHARED_WORKSPACE_KEY],
+    [SHARED_WORKER_SESSION_ID, SHARED_WORKER_KEY],
+    [OWNER_PRIVATE_SESSION_ID, SHARED_WORKSPACE_KEY],
+    [OWNER_OTHER_WORKSPACE_SESSION_ID, OWNER_PRIVATE_KEY],
+    [OTHER_BOT_SESSION_ID, OTHER_WORKSPACE_KEY],
+    [OTHER_BOT_UNTOKENED_SESSION_ID, OTHER_WORKSPACE_KEY],
+    [OTHER_BOT_LEASED_WORKER_SESSION_ID, OTHER_BOT_WORKER_KEY]
   ])
   setStructuredAgentSessionHost(
-    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: stub only supplies store lookup used by admission guards.
+    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: stub supplies store, hasSession, and publishedWork used by admission and fencing guards.
     {
+      hasSession: (id: string) => sessionWorkspaces.has(id),
+      publishedWork: (id: string) =>
+        sessionWorkspaces.has(id) ? { activeTurn: { turnId: `turn-${id}` } } : undefined,
       deps: {
         store: {
           listConversations: () => [],
@@ -250,14 +211,28 @@ export async function createMandateTestHarness(
     async () => {}
   )
 
-  await installActiveMandateBundle(db, tempDir, SHARED_BOT_ID, 'M1_READ_AND_REPORT')
-  for (const sessionId of [SHARED_SESSION_ID, OWNER_PRIVATE_SESSION_ID, OTHER_BOT_SESSION_ID]) {
-    issueSessionCallerToken({
-      orcaSessionId: sessionId,
-      processIncarnation: `inc-${sessionId}`,
-      botId: sessionId === OTHER_BOT_SESSION_ID ? OTHER_BOT_ID : SHARED_BOT_ID
-    })
-  }
+  await installActiveMandateBundle(
+    db,
+    tempDir,
+    SHARED_BOT_ID,
+    options.sharedBotTier ?? 'M1_READ_AND_REPORT'
+  )
+  await installActiveMandateBundle(db, tempDir, M1_ONLY_BOT_ID, 'M1_READ_AND_REPORT')
+  const sharedToken = issueSessionCallerToken({
+    orcaSessionId: SHARED_SESSION_ID,
+    processIncarnation: `inc-${SHARED_SESSION_ID}`,
+    botId: SHARED_BOT_ID
+  }).token
+  const ownerPrivateToken = issueSessionCallerToken({
+    orcaSessionId: OWNER_PRIVATE_SESSION_ID,
+    processIncarnation: `inc-${OWNER_PRIVATE_SESSION_ID}`,
+    botId: SHARED_BOT_ID
+  }).token
+  const otherBotToken = issueSessionCallerToken({
+    orcaSessionId: OTHER_BOT_SESSION_ID,
+    processIncarnation: `inc-${OTHER_BOT_SESSION_ID}`,
+    botId: OTHER_BOT_ID
+  }).token
   for (const [askId, dispatchId, targetBot, orcaSessionId, resource] of [
     ['ask-shared-read-1', 'dsp-shared-read-1', SHARED_BOT_ID, SHARED_SESSION_ID, 'res:one'],
     [
@@ -287,13 +262,14 @@ export async function createMandateTestHarness(
     db,
     runtime,
     dispatcher,
+    callerTokens: { shared: sharedToken, ownerPrivate: ownerPrivateToken, otherBot: otherBotToken },
     attachmentPaths,
-    dispatchStream: async (request, options) => {
+    dispatchStream: async (request, streamOptions) => {
       const frames: RpcResponse[] = []
       await dispatcher.dispatchStreamingObjects(
         request,
         (frame) => void frames.push(frame),
-        options
+        streamOptions
       )
       return frames
     },

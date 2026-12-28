@@ -77,6 +77,18 @@ export function issueSessionCallerToken(input: {
   return { token, tokenHash, binding }
 }
 
+export function hasAnyIssuedCallerToken(): boolean {
+  return callerTokenStore.size > 0
+}
+
+export function listIssuedCallerTokenSessionIds(): string[] {
+  const sessionIds = new Set<string>()
+  for (const entry of callerTokenStore.values()) {
+    sessionIds.add(entry.orcaSessionId)
+  }
+  return [...sessionIds]
+}
+
 export function hasIssuedCallerTokenForSession(orcaSessionId: string | null | undefined): boolean {
   const trimmed = orcaSessionId?.trim()
   if (!trimmed) {

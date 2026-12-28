@@ -212,12 +212,26 @@ const AGENT_SESSION_WRITE_RPC_METHODS: ReadonlySet<string> = new Set([
   'agentSessionAttachment.uploadStream'
 ])
 
+function isAgentSessionMcpWrite(params: unknown): boolean {
+  if (typeof params !== 'object' || params === null || !('operation' in params)) {
+    return true
+  }
+  const operation = Reflect.get(params, 'operation')
+  if (typeof operation !== 'object' || operation === null || !('action' in operation)) {
+    return true
+  }
+  return Reflect.get(operation, 'action') !== 'status'
+}
+
 export function isWriteRpcMethod(method: string, params: unknown): boolean {
   if (READ_ONLY_RPC_METHODS.has(method)) {
     return false
   }
   if (method === 'connector.act' && !isDirectExternalConnectorWrite(method, params)) {
     return false
+  }
+  if (method === 'agentSession.mcp') {
+    return isAgentSessionMcpWrite(params)
   }
   if (AGENT_SESSION_WRITE_RPC_METHODS.has(method)) {
     return true

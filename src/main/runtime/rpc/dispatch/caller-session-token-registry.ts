@@ -15,9 +15,11 @@ export {
   clearSessionCallerTokenRegistry,
   getLatestCallerTokenBindingForSession,
   getLatestCallerTokenForSessionLaunch,
+  hasAnyIssuedCallerToken,
   hasIssuedCallerTokenForOtherBot,
   hasIssuedCallerTokenForSession,
   issueSessionCallerToken,
+  listIssuedCallerTokenSessionIds,
   ORCA_SESSION_CALLER_TOKEN_ENV,
   resolveSessionCallerToken,
   revokeCallerTokensForSession,
@@ -39,10 +41,13 @@ export function resolveRpcCallerActiveTurn(
   } | null
 ): ResolvedCallerActiveTurn {
   const host = hostOverride === undefined ? getStructuredAgentSessionHost() : hostOverride
-  if (!host || !host.hasSession(orcaSessionId)) {
+  if (!host || typeof host.hasSession !== 'function' || !host.hasSession(orcaSessionId)) {
     return { structured: false, activeTurnId: null }
   }
-  const turnId = host.publishedWork(orcaSessionId)?.activeTurn?.turnId ?? null
+  const turnId =
+    typeof host.publishedWork === 'function'
+      ? (host.publishedWork(orcaSessionId)?.activeTurn?.turnId ?? null)
+      : null
   return { structured: true, activeTurnId: turnId }
 }
 
