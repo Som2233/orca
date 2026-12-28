@@ -1,4 +1,4 @@
-import { useEffect, useState, type MouseEvent } from 'react'
+import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import { ChevronDown, ChevronUp, Copy, FolderOpen, PanelRightOpen } from 'lucide-react'
 import { toast } from 'sonner'
 import CommentMarkdown from '@/components/comment-markdown/CommentMarkdown'
@@ -11,21 +11,16 @@ import { formatBytesOneDecimal } from '../../../../../../shared/text/format-byte
 import type { DeliverableArtifactMimeKind } from '../../../../../../shared/native-chat/artifacts/deliverable-artifact-types'
 import { deliverableArtifactBasename } from '../../../../../../shared/native-chat/artifacts/native-chat-deliverable-artifact-directive'
 import type { NativeChatVisualOwner } from '../visuals/native-chat-visual-owner'
-import {
-  peekCachedDeliverableArtifact,
-  readDeliverableArtifact,
-  type DeliverableArtifactDocument
-} from './native-chat-deliverable-artifact-client'
+import { readDeliverableArtifact } from './native-chat-deliverable-artifact-client'
 import {
   canRevealDeliverableArtifactInFolder,
   openDeliverableArtifactInRightSplit,
   revealDeliverableArtifactInFolder
 } from './native-chat-deliverable-artifact-open'
-
-type CardState =
-  | { status: 'loading' }
-  | { status: 'ready'; artifact: DeliverableArtifactDocument }
-  | { status: 'unavailable' }
+import {
+  deliverableArtifactIdentityKey,
+  useNativeChatDeliverableArtifact
+} from './use-native-chat-deliverable-artifact'
 
 function mimeKindLabel(kind: DeliverableArtifactMimeKind, t: Translate): string {
   switch (kind) {
@@ -48,55 +43,60 @@ function mimeKindLabel(kind: DeliverableArtifactMimeKind, t: Translate): string 
   }
 }
 
-export function NativeChatDeliverableArtifactCard({
-  owner,
-  file,
-  title,
-  summary,
-  source,
-  compact = false
-}: {
+type NativeChatDeliverableArtifactCardProps = {
   owner: NativeChatVisualOwner
   file: string
   title?: string | null
   summary?: string | null
   source?: string | null
   compact?: boolean
-}): React.JSX.Element {
-  const t = useTranslate()
-  const environmentId = owner.target.kind === 'environment' ? owner.target.environmentId : null
-  const [state, setState] = useState<CardState>(() => {
-    const cached = peekCachedDeliverableArtifact({
-      target: owner.target,
-      sessionId: owner.sessionId,
-      file
-    })
-    return cached ? { status: 'ready', artifact: cached } : { status: 'loading' }
+}
+
+export function NativeChatDeliverableArtifactCard(
+  props: NativeChatDeliverableArtifactCardProps
+): React.JSX.Element {
+  const identityKey = deliverableArtifactIdentityKey({
+    target: props.owner.target,
+    sessionId: props.owner.sessionId,
+    file: props.file
   })
-  const [expanded, setExpanded] = useState(false)
-  const [loadingPreview, setLoadingPreview] = useState(false)
+  return <NativeChatDeliverableArtifactCardBody key={identityKey} {...props} />
+}
+
+function NativeChatDeliverableArtifactCardBody({
+  owner,
+  file,
+  title,
+  summary,
+  source,
+  compact = false
+}: NativeChatDeliverableArtifactCardProps): React.JSX.Element {
+  const t = useTranslate()
+  const { identityKey, state, setReadyArtifact } = useNativeChatDeliverableArtifact({
+    target: owner.target,
+    sessionId: owner.sessionId,
+    file
+  })
+  const [previewUi, setPreviewUi] = useState<{
+    identityKey: string
+    expanded: boolean
+    loadingPreview: boolean
+  }>({ identityKey, expanded: false, loadingPreview: false })
+  const expanded = previewUi.identityKey === identityKey ? previewUi.expanded : false
+  const loadingPreview = previewUi.identityKey === identityKey ? previewUi.loadingPreview : false
+  const previewAbortRef = useRef<AbortController | null>(null)
+  const activeIdentityRef = useRef<string | null>(identityKey)
 
   useEffect(() => {
-    let active = true
-    const target =
-      environmentId === null
-        ? ({ kind: 'local' } as const)
-        : ({ kind: 'environment', environmentId } as const)
-    void readDeliverableArtifact(
-      { target, sessionId: owner.sessionId, file },
-      { includePreview: false }
-    ).then((outcome) => {
-      if (!active) {
-        return
-      }
-      setState(
-        outcome.ok ? { status: 'ready', artifact: outcome.artifact } : { status: 'unavailable' }
-      )
-    })
+    activeIdentityRef.current = identityKey
     return () => {
-      active = false
+      if (activeIdentityRef.current === identityKey) {
+        activeIdentityRef.current = null
+      }
+      previewAbortRef.current?.abort()
+      previewAbortRef.current = null
     }
-  }, [environmentId, file, owner.sessionId])
+  }, [identityKey])
 
   const displayTitle = title?.trim() || deliverableArtifactBasename(file)
   const canReveal = canRevealDeliverableArtifactInFolder(owner)
@@ -187,24 +187,48 @@ export function NativeChatDeliverableArtifactCard({
   const handleTogglePreview = (event: MouseEvent<HTMLButtonElement>): void => {
     event.stopPropagation()
     if (expanded) {
-      setExpanded(false)
+      previewAbortRef.current?.abort()
+      previewAbortRef.current = null
+      setPreviewUi({ identityKey, expanded: false, loadingPreview: false })
       return
     }
-    setExpanded(true)
-    if (artifact.previewText !== undefined || loadingPreview) {
+    if (artifact.previewText !== undefined) {
+      setPreviewUi({ identityKey, expanded: true, loadingPreview: false })
       return
     }
-    setLoadingPreview(true)
+    if (loadingPreview) {
+      setPreviewUi({ identityKey, expanded: true, loadingPreview: true })
+      return
+    }
+    previewAbortRef.current?.abort()
+    const abort = new AbortController()
+    previewAbortRef.current = abort
+    const requestIdentityKey = identityKey
+    setPreviewUi({ identityKey: requestIdentityKey, expanded: true, loadingPreview: true })
     void readDeliverableArtifact(
       { target: owner.target, sessionId: owner.sessionId, file },
-      { includePreview: true }
+      { includePreview: true, signal: abort.signal }
     )
       .then((outcome) => {
+        if (abort.signal.aborted || activeIdentityRef.current !== requestIdentityKey) {
+          return
+        }
         if (outcome.ok) {
-          setState({ status: 'ready', artifact: outcome.artifact })
+          setReadyArtifact(outcome.artifact, requestIdentityKey)
         }
       })
-      .finally(() => setLoadingPreview(false))
+      .finally(() => {
+        if (previewAbortRef.current === abort) {
+          previewAbortRef.current = null
+        }
+        if (!abort.signal.aborted && activeIdentityRef.current === requestIdentityKey) {
+          setPreviewUi((current) =>
+            current.identityKey === requestIdentityKey
+              ? { ...current, loadingPreview: false }
+              : current
+          )
+        }
+      })
   }
 
   const handleCopyText = (event: MouseEvent<HTMLButtonElement>): void => {

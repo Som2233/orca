@@ -66,6 +66,48 @@ describe('readNativeChatDeliverableArtifactFile', () => {
     if (metaOnly.ok) {
       expect(metaOnly.previewText).toBeUndefined()
     }
+
+    // Bare filename in scratch root resolves directly.
+    const rootNotePath = join(scratch, 'root-note.md')
+    await writeFile(rootNotePath, '# Root Note', 'utf8')
+    const rootNote = await readNativeChatDeliverableArtifactFile(scratch, 'root-note.md', {
+      includePreview: true
+    })
+    expect(rootNote).toMatchObject({
+      ok: true,
+      exists: true,
+      file: 'root-note.md',
+      name: 'root-note.md',
+      resolvedPath: rootNotePath,
+      previewText: '# Root Note'
+    })
+
+    // Bare filename absent from scratch root falls back safely to deliverables/<name>.
+    const bareFallback = await readNativeChatDeliverableArtifactFile(scratch, 'report.md', {
+      includePreview: true
+    })
+    expect(bareFallback).toMatchObject({
+      ok: true,
+      exists: true,
+      file: 'report.md',
+      name: 'report.md',
+      resolvedPath: reportPath,
+      previewText: '# Architecture Report\n\nBody text.'
+    })
+
+    // Forward-slash folder spellings on Windows still canonicalize and resolve cleanly.
+    const forwardSlashScratch = scratch.replaceAll('\\', '/')
+    const crossSep = await readNativeChatDeliverableArtifactFile(
+      forwardSlashScratch,
+      'deliverables/report.md',
+      { includePreview: false }
+    )
+    expect(crossSep).toMatchObject({
+      ok: true,
+      exists: true,
+      file: 'deliverables/report.md',
+      name: 'report.md'
+    })
   })
 
   it('truncates oversized UTF-8 text cleanly at 512 KiB without breaking multibyte characters', async () => {
@@ -135,6 +177,10 @@ describe('readNativeChatDeliverableArtifactFile', () => {
         ok: false,
         error: 'outside_folder'
       })
+      expect(await readNativeChatDeliverableArtifactFile(scratch, 'linked.md')).toEqual({
+        ok: false,
+        error: 'outside_folder'
+      })
     } catch {
       // Skip symlink creation assertion on environments without symlink privileges.
     }
@@ -148,6 +194,12 @@ describe('readNativeChatDeliverableArtifactFile', () => {
       await symlink(externalDir, join(scratchWithLinkedDir, 'deliverables'), 'junction')
       expect(
         await readNativeChatDeliverableArtifactFile(scratchWithLinkedDir, 'deliverables/report.md')
+      ).toEqual({
+        ok: false,
+        error: 'outside_folder'
+      })
+      expect(
+        await readNativeChatDeliverableArtifactFile(scratchWithLinkedDir, 'report.md')
       ).toEqual({
         ok: false,
         error: 'outside_folder'

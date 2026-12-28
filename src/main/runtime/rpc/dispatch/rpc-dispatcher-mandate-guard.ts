@@ -4,7 +4,8 @@ import { botOfSession } from '../../../bots/bot-session-tabs'
 import type { OrchestrationEntryCaller } from '../../orchestration/addressing/orchestration-caller-identity'
 import { sessionCallerOf } from '../../orchestration/addressing/orchestration-caller-identity'
 import type { OrchestrationDb } from '../../orchestration/db/orchestration-db'
-import { isAgentRpcCaller, type RpcCallerIdentity } from '../callers/rpc-caller-identity'
+import { isPersonRpcCaller, type RpcCallerIdentity } from '../callers/rpc-caller-identity'
+import type { RpcCallerScope } from '../callers/rpc-caller-scope'
 import type { RpcRequest } from '../core'
 import {
   hasIssuedCallerTokenForSession,
@@ -15,27 +16,51 @@ import { isDirectExternalConnectorWrite, isWriteRpcMethod } from './mandate-rpc-
 
 type GuardableRuntime = {
   getOrchestrationDb?: () => OrchestrationDb
+  getOrchestrationDbForReceipts?: () => OrchestrationDb
+  getExistingOrchestrationDbForReceipts?: () => OrchestrationDb | null
   bots?: Parameters<typeof botOfSession>[0] & { enabled?: () => boolean }
 }
 
 export type RpcDispatcherMandateMeta = {
   request?: Pick<RpcRequest, 'sessionCallerToken' | 'orchestrationCompatibilityEvidence'>
   caller?: OrchestrationEntryCaller
+  callerScope?: RpcCallerScope
   transportCaller?: RpcCallerIdentity
+  plugin?: unknown
+}
+
+type ResolvedMandateRequestTarget = {
+  callerToken: string | null
+  callerSessionId: string | null
+  compatAgentSessionId: string | null
+  paramBotId: string | null
+  scopeBotId: string | null
+  m3GrantToken: string | null
+  targetResourceKey: string | null
+  currentOrigin: string | null
+  actionClass: string | null
+}
+
+function readNonEmptyString(value: unknown): string | null {
+  return typeof value === 'string' && value.trim().length > 0 ? value.trim() : null
 }
 
 function readParamString(params: unknown, key: string): string | null {
   if (typeof params !== 'object' || params === null || !(key in params)) {
     return null
   }
-  const value = Reflect.get(params, key)
-  return typeof value === 'string' && value.trim().length > 0 ? value.trim() : null
+  return readNonEmptyString(Reflect.get(params, key))
+}
+
+function resolveScopeBotId(callerScope: RpcCallerScope | undefined): string | null {
+  return callerScope?.kind === 'bot-share' ? readNonEmptyString(callerScope.botId) : null
 }
 
 function resolveBotIdForSession(
   runtime: GuardableRuntime,
   sessionId: string | null,
-  params: unknown
+  params: unknown,
+  scopeBotId: string | null
 ): string | null {
   if (sessionId && runtime.bots && runtime.bots.enabled?.() !== false) {
     const bot = botOfSession(runtime.bots, sessionId)
@@ -43,11 +68,114 @@ function resolveBotIdForSession(
       return bot.id
     }
   }
-  return readParamString(params, 'botId')
+  return readParamString(params, 'botId') ?? scopeBotId
+}
+
+function resolveMandateRequestTarget(
+  params: unknown,
+  meta?: RpcDispatcherMandateMeta
+): ResolvedMandateRequestTarget {
+  const envelopeToken = readNonEmptyString(meta?.request?.sessionCallerToken)
+  const callerToken = envelopeToken ?? readParamString(params, ORCA_SESSION_CALLER_TOKEN_ENV)
+  const sessionFromCaller = sessionCallerOf(meta?.caller)
+  const compatAgentSessionId = readNonEmptyString(
+    meta?.request?.orchestrationCompatibilityEvidence?.agentSessionId
+  )
+  const callerSessionId =
+    sessionFromCaller?.orcaSessionId ??
+    sessionFromCaller?.sessionId ??
+    compatAgentSessionId ??
+    readParamString(params, 'sessionId')
+  const targetResourceKey =
+    readParamString(params, 'resourceKey') ??
+    readParamString(params, 'surfaceLockKey') ??
+    readParamString(params, 'profile')
+
+  return {
+    callerToken,
+    callerSessionId,
+    compatAgentSessionId,
+    paramBotId: readParamString(params, 'botId'),
+    scopeBotId: resolveScopeBotId(meta?.callerScope),
+    m3GrantToken: readParamString(params, 'm3GrantToken'),
+    targetResourceKey,
+    currentOrigin: readParamString(params, 'url'),
+    actionClass: readParamString(params, 'actionClass')
+  }
+}
+
+/**
+ * Transport-proven human UI callers (local desktop renderer, paired desktop/phone without CLI
+ * agent capability, non-plugin, non-bot-share) are not agent subprocesses and never hold
+ * ORCA_SESSION_CALLER_TOKEN. When no caller token, orchestration caller, compatibility session
+ * evidence, or M3 grant token is attached, do not apply bot caller-token fencing or bot mandate
+ * caps to UI requests that merely reference a bot's `sessionId` or `botId`.
+ */
+function isExemptHostHumanUiCaller(
+  target: Pick<
+    ResolvedMandateRequestTarget,
+    'callerToken' | 'compatAgentSessionId' | 'm3GrantToken'
+  >,
+  meta?: RpcDispatcherMandateMeta
+): boolean {
+  if (target.callerToken || target.compatAgentSessionId || target.m3GrantToken) {
+    return false
+  }
+  if (meta?.caller !== undefined || meta?.callerScope?.kind === 'bot-share') {
+    return false
+  }
+  return isPersonRpcCaller({ caller: meta?.transportCaller, plugin: meta?.plugin })
+}
+
+function resolveActiveBundledBotId(
+  db: OrchestrationDb,
+  primaryBotId: string | null,
+  scopeBotId: string | null
+): string | null {
+  const store = new BotCapabilityBundleStore(db)
+  if (primaryBotId && store.getActiveBundle(primaryBotId) !== null) {
+    return primaryBotId
+  }
+  if (scopeBotId && scopeBotId !== primaryBotId && store.getActiveBundle(scopeBotId) !== null) {
+    return scopeBotId
+  }
+  return null
+}
+
+function shouldEnforceBundledBotMandate(
+  method: string,
+  params: unknown,
+  target: Pick<ResolvedMandateRequestTarget, 'targetResourceKey' | 'm3GrantToken'>
+): boolean {
+  return (
+    isDirectExternalConnectorWrite(method, params) ||
+    isWriteRpcMethod(method, params) ||
+    Boolean(target.targetResourceKey) ||
+    Boolean(target.m3GrantToken)
+  )
 }
 
 function hasSqliteDb(db: OrchestrationDb | null | undefined): db is OrchestrationDb {
   return Boolean(db && db.db && typeof db.db.prepare === 'function')
+}
+
+function resolveGuardOrchestrationDb(
+  runtime: GuardableRuntime,
+  requireDb: boolean
+): OrchestrationDb | null {
+  if (
+    Object.hasOwn(runtime, 'getOrchestrationDb') &&
+    typeof runtime.getOrchestrationDb === 'function'
+  ) {
+    return runtime.getOrchestrationDb()
+  }
+  if (!requireDb && typeof runtime.getExistingOrchestrationDbForReceipts === 'function') {
+    return runtime.getExistingOrchestrationDbForReceipts()
+  }
+  if (typeof runtime.getOrchestrationDbForReceipts === 'function') {
+    return runtime.getOrchestrationDbForReceipts()
+  }
+  return typeof runtime.getOrchestrationDb === 'function' ? runtime.getOrchestrationDb() : null
 }
 
 function findNonTerminalLeaseAskId(db: OrchestrationDb, sessionId: string): string | null {
@@ -68,7 +196,7 @@ function findNonTerminalLeaseAskId(db: OrchestrationDb, sessionId: string): stri
  * - Fails closed when an agent/bot session has an issued caller token or active/paused lease
  *   even if the caller omits or strips the caller token.
  * - Enforces direct connector write blocks and M1/M3 rules for harness-bundled bots (including
- *   non-leased primary router bots).
+ *   non-leased primary router bots and bot-share callers).
  */
 export function enforceRpcDispatcherMandateGateway(
   runtime: GuardableRuntime,
@@ -79,61 +207,53 @@ export function enforceRpcDispatcherMandateGateway(
   if (typeof runtime.getOrchestrationDb !== 'function') {
     return
   }
-  const db = runtime.getOrchestrationDb()
+  const target = resolveMandateRequestTarget(params, meta)
+  if (isExemptHostHumanUiCaller(target, meta)) {
+    return
+  }
+  if (!target.callerToken && !target.callerSessionId && !target.paramBotId && !target.scopeBotId) {
+    return
+  }
+
+  const sessionHasIssuedToken = hasIssuedCallerTokenForSession(target.callerSessionId)
+  const db = resolveGuardOrchestrationDb(
+    runtime,
+    Boolean(target.callerToken) || sessionHasIssuedToken
+  )
   if (!hasSqliteDb(db)) {
     return
   }
-  const envelopeToken =
-    typeof meta?.request?.sessionCallerToken === 'string' &&
-    meta.request.sessionCallerToken.trim().length > 0
-      ? meta.request.sessionCallerToken.trim()
-      : null
-  const legacyParamToken = readParamString(params, ORCA_SESSION_CALLER_TOKEN_ENV)
-  const callerToken = envelopeToken ?? legacyParamToken
 
-  const sessionFromCaller = sessionCallerOf(meta?.caller)
-  const callerSessionId =
-    sessionFromCaller?.orcaSessionId ??
-    sessionFromCaller?.sessionId ??
-    meta?.request?.orchestrationCompatibilityEvidence?.agentSessionId ??
-    readParamString(params, 'sessionId')
-
-  const targetResourceKey =
-    readParamString(params, 'resourceKey') ??
-    readParamString(params, 'surfaceLockKey') ??
-    readParamString(params, 'profile')
-  const currentOrigin = readParamString(params, 'url')
-  const m3GrantToken = readParamString(params, 'm3GrantToken')
-  const actionClass = readParamString(params, 'actionClass')
-
-  if (callerToken) {
+  const botId = resolveBotIdForSession(runtime, target.callerSessionId, params, target.scopeBotId)
+  if (target.callerToken) {
     enforceMandateGateway({
       db,
       method,
       params,
-      botId: resolveBotIdForSession(runtime, callerSessionId, params),
-      targetResourceKey,
-      currentOrigin,
-      m3GrantToken,
-      actionClass,
-      callerFencing: { callerToken, requireCallerToken: true }
+      botId,
+      targetResourceKey: target.targetResourceKey,
+      currentOrigin: target.currentOrigin,
+      m3GrantToken: target.m3GrantToken,
+      actionClass: target.actionClass,
+      callerFencing: { callerToken: target.callerToken, requireCallerToken: true }
     })
     return
   }
 
-  const activeLeaseAskId = callerSessionId ? findNonTerminalLeaseAskId(db, callerSessionId) : null
-  const sessionHasIssuedToken = hasIssuedCallerTokenForSession(callerSessionId)
+  const activeLeaseAskId = target.callerSessionId
+    ? findNonTerminalLeaseAskId(db, target.callerSessionId)
+    : null
 
   if (sessionHasIssuedToken || activeLeaseAskId) {
     enforceMandateGateway({
       db,
       method,
       params,
-      botId: resolveBotIdForSession(runtime, callerSessionId, params),
-      targetResourceKey,
-      currentOrigin,
-      m3GrantToken,
-      actionClass,
+      botId,
+      targetResourceKey: target.targetResourceKey,
+      currentOrigin: target.currentOrigin,
+      m3GrantToken: target.m3GrantToken,
+      actionClass: target.actionClass,
       callerFencing: {
         callerToken: null,
         askId: activeLeaseAskId,
@@ -143,31 +263,20 @@ export function enforceRpcDispatcherMandateGateway(
     return
   }
 
-  const botId = resolveBotIdForSession(runtime, callerSessionId, params)
-  const isAgentOrBot =
-    isAgentRpcCaller(meta?.transportCaller) || meta?.caller !== undefined || botId !== null
-  if (!isAgentOrBot || !botId) {
+  const bundledBotId = resolveActiveBundledBotId(db, botId, target.scopeBotId)
+  if (!bundledBotId) {
     return
   }
-  const hasBundle = new BotCapabilityBundleStore(db).getActiveBundle(botId) !== null
-  if (!hasBundle) {
-    return
-  }
-  if (
-    isDirectExternalConnectorWrite(method, params) ||
-    isWriteRpcMethod(method, params) ||
-    Boolean(targetResourceKey) ||
-    Boolean(m3GrantToken)
-  ) {
+  if (shouldEnforceBundledBotMandate(method, params, target)) {
     enforceMandateGateway({
       db,
       method,
       params,
-      botId,
-      targetResourceKey,
-      currentOrigin,
-      m3GrantToken,
-      actionClass
+      botId: bundledBotId,
+      targetResourceKey: target.targetResourceKey,
+      currentOrigin: target.currentOrigin,
+      m3GrantToken: target.m3GrantToken,
+      actionClass: target.actionClass
     })
   }
 }
