@@ -1,6 +1,9 @@
 // One authenticated device's call, once its message is parsed and routed: shared by full pairings and
 // teammates' share devices, which get only what `dispatchForDevice` gives every device.
-import { parseRuntimeClientCapabilities } from '../callers/runtime-client-capabilities'
+import {
+  preserveCliAgentCallerCapability,
+  resolveBinaryChannelCapabilities
+} from '../callers/runtime-client-capabilities'
 import { randomUUID } from 'node:crypto'
 import type { WebSocket } from 'ws'
 import type { DeviceScope } from '../../../../shared/remote-runtime/session-graph/runtime-session-contracts'
@@ -91,8 +94,12 @@ export class RuntimeRpcDeviceDispatch extends RuntimeRpcMobileDevices {
       updateClientCapabilities:
         authenticatedSocket && device.scope === 'mobile'
           ? (next) => {
-              authenticatedSocket.clientCapabilities =
+              const updated =
                 effectiveStagedReplyCapabilities(next, device.parentDeviceId !== undefined) ?? next
+              authenticatedSocket.clientCapabilities = preserveCliAgentCallerCapability(
+                updated,
+                authenticatedSocket.clientCapabilities
+              )
             }
           : undefined,
       deviceSelf:
@@ -281,9 +288,11 @@ export class RuntimeRpcDeviceDispatch extends RuntimeRpcMobileDevices {
       return { error: 'Binary channel must be an integer from 1 to 2^32-1.' }
     }
     // Its own socket declared the stream's capabilities; without them it reads by this socket's.
-    const capabilities = Array.isArray(request.binaryChannelCapabilities)
-      ? parseRuntimeClientCapabilities(request.binaryChannelCapabilities)
-      : authenticatedSocket.clientCapabilities
+    // Never let per-channel capabilities strip parent-socket CLI-agent provenance.
+    const capabilities = resolveBinaryChannelCapabilities(
+      request.binaryChannelCapabilities,
+      authenticatedSocket.clientCapabilities
+    )
     return this.binaryChannels.open(
       socketConnectionId,
       request.binaryChannel,

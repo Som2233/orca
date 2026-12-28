@@ -93,7 +93,7 @@ export const HIGH_IMPACT_M3_METHODS: ReadonlySet<string> = new Set([
  * Downstream `admitBotShareCall` / `admitTeammateCall` enforces `SHARE_BY_SESSION` /
  * `SHARE_SCOPED` / `SHARE_BY_ATTACHMENT` isolation immediately after the mandate gateway.
  */
-const BOT_SHARE_HUMAN_UI_CHAT_READ_METHODS: ReadonlySet<string> = new Set([
+export const BOT_SHARE_HUMAN_UI_CHAT_READ_METHODS: ReadonlySet<string> = new Set([
   'agentSession.history',
   'agentSession.subscribe',
   'agentSession.unsubscribe',
@@ -168,12 +168,59 @@ const BROWSER_WRITE_RPC_METHODS: ReadonlySet<string> = new Set([
   'browser.input'
 ])
 
+const AGENT_SESSION_WRITE_RPC_METHODS: ReadonlySet<string> = new Set([
+  'agentSession.acknowledgeAttention',
+  'agentSession.adoptCodexThreadNames',
+  'agentSession.approveAutoReviewDenial',
+  'agentSession.cancel',
+  'agentSession.cancelUsageLimitContinue',
+  'agentSession.close',
+  'agentSession.continueInterrupted',
+  'agentSession.conversationCommand',
+  'agentSession.create',
+  'agentSession.delete',
+  'agentSession.ensure',
+  'agentSession.mcpAppCallTool',
+  'agentSession.mcpAppSetModelContext',
+  'agentSession.queuedMessageDelete',
+  'agentSession.queuedMessageEditHold',
+  'agentSession.queuedMessageMove',
+  'agentSession.queuedMessageSend',
+  'agentSession.queuedMessageUpdate',
+  'agentSession.queuedMessagesResume',
+  'agentSession.queuedMessagesSendAll',
+  'agentSession.regenerateName',
+  'agentSession.rename',
+  'agentSession.respondToApproval',
+  'agentSession.respondToQuestion',
+  'agentSession.restartContinue',
+  'agentSession.restartResumableDismiss',
+  'agentSession.restartResume',
+  'agentSession.resumeUsageLimitContinue',
+  'agentSession.reveal',
+  'agentSession.rewind',
+  'agentSession.send',
+  'agentSession.setOption',
+  'agentSession.setTargetSelection',
+  'agentSession.skipAsyncQuestions',
+  'agentSession.sleepWorkspace',
+  'agentSession.threadGoal',
+  'agentSessionAttachment.uploadAbort',
+  'agentSessionAttachment.uploadAppend',
+  'agentSessionAttachment.uploadCommit',
+  'agentSessionAttachment.uploadStart',
+  'agentSessionAttachment.uploadStream'
+])
+
 export function isWriteRpcMethod(method: string, params: unknown): boolean {
   if (READ_ONLY_RPC_METHODS.has(method)) {
     return false
   }
   if (method === 'connector.act' && !isDirectExternalConnectorWrite(method, params)) {
     return false
+  }
+  if (AGENT_SESSION_WRITE_RPC_METHODS.has(method)) {
+    return true
   }
   if (BROWSER_WRITE_RPC_METHODS.has(method)) {
     return true

@@ -12,13 +12,22 @@ import {
   writesHostTabList,
   writesNamedTabList
 } from './teammate-rules'
+import type { BotShareMethodAccess } from '../../../shared/bots/bot-share-rpc-methods'
 import { botLinearWorkspaces, botSlackApps } from '../../../shared/bot-types'
+import { getAgentSessionAttachmentStore } from '../../native-chat/agent-session-attachments/agent-session-attachment-store-registry'
+import {
+  agentHasWorkspace,
+  type AgentWorkspaceSet
+} from '../../runtime/workspaces/process-listing/agent-workspace-set'
 import { botOfSession } from '../bot-session-tabs'
 import { webhookAgentOf } from '../../runtime/rpc/methods/bots-composio-ingress'
 import {
   admitBotShareCall,
   type BotShareRefusal
 } from '../../runtime/rpc/dispatch/bot-share-call-admission'
+import { NO_WORKSPACES, readTeammateWorkspaceSet } from './agent-workspace-tracker'
+import { botShareReachesSession } from './bot-share-chats'
+import { chatWorkspaceOf } from './teammate-client-events'
 import { withTeammateLists } from './teammate-workspace-lists'
 import { withWireWorkspaces } from './teammate-wire-workspaces'
 import { withTeammateForwards } from './teammate-emulator-forwards'
@@ -135,6 +144,75 @@ export function teammateAgentRefusal(
     : null
 }
 
+async function ensureChatHostOpen(runtime: RpcContext['runtime']): Promise<void> {
+  if (typeof runtime.ensureStructuredAgentSessionHost === 'function') {
+    await runtime.ensureStructuredAgentSessionHost().catch(() => undefined)
+  }
+}
+
+async function readWorkspaceSetSafe(
+  runtime: RpcContext['runtime'],
+  scope: BotShareCallerScope
+): Promise<AgentWorkspaceSet> {
+  return typeof runtime.readAgentWorkspaceSet === 'function'
+    ? await readTeammateWorkspaceSet(runtime, scope)
+    : NO_WORKSPACES
+}
+
+/** A workspace teammate reaches chats of the shared agent or its worker workspaces, never another bot's
+ *  chats or workspaces outside the shared agent's `agentWorkspaceSet`. */
+async function teammateReachesSession(
+  runtime: RpcContext['runtime'],
+  scope: BotShareCallerScope,
+  sessionId: string,
+  cachedWorkspaceSet: { value: AgentWorkspaceSet | null }
+): Promise<boolean> {
+  const ownerBot = botOfSession(runtime.bots, sessionId)
+  if (ownerBot !== null && ownerBot.id !== scope.botId) {
+    return false
+  }
+  if (botShareReachesSession(runtime, scope, sessionId)) {
+    return true
+  }
+  const sessionWorkspace = chatWorkspaceOf(sessionId)
+  if (!sessionWorkspace) {
+    return false
+  }
+  cachedWorkspaceSet.value ??= await readWorkspaceSetSafe(runtime, scope)
+  return agentHasWorkspace(cachedWorkspaceSet.value, sessionWorkspace)
+}
+
+async function refuseTeammateSessionOrAttachmentCall(
+  runtime: RpcContext['runtime'],
+  scope: BotShareCallerScope,
+  share: Extract<BotShareMethodAccess, { kind: 'chat' | 'attachment' }>,
+  params: unknown
+): Promise<BotShareRefusal | null> {
+  const cachedWorkspaceSet: { value: AgentWorkspaceSet | null } = { value: null }
+  if (share.kind === 'chat') {
+    const rawSessionId = share.sessionId(params)
+    const sessionId = rawSessionId?.trim()
+    if (!sessionId) {
+      return 'session_not_found'
+    }
+    await ensureChatHostOpen(runtime)
+    return (await teammateReachesSession(runtime, scope, sessionId, cachedWorkspaceSet))
+      ? null
+      : 'session_not_found'
+  }
+  const path = share.path(params)
+  await ensureChatHostOpen(runtime)
+  const claimed = path
+    ? ((await getAgentSessionAttachmentStore()?.claimingSessions(path)) ?? [])
+    : []
+  for (const sessionId of claimed) {
+    if (await teammateReachesSession(runtime, scope, sessionId, cachedWorkspaceSet)) {
+      return null
+    }
+  }
+  return 'session_not_found'
+}
+
 export async function admitTeammateCall<A extends Admitted>(
   context: RpcContext,
   scope: BotShareCallerScope,
@@ -147,6 +225,20 @@ export async function admitTeammateCall<A extends Admitted>(
     return 'refusal' in answer
       ? answer
       : { ...admitted, method: withWireWorkspaces(method), params: answer.params }
+  }
+  if (
+    method.share !== 'not-shared' &&
+    (method.share.kind === 'chat' || method.share.kind === 'attachment')
+  ) {
+    const refusal = await refuseTeammateSessionOrAttachmentCall(
+      context.runtime,
+      scope,
+      method.share,
+      params
+    )
+    if (refusal) {
+      return { refusal }
+    }
   }
   const kind = teammateMethodClass(method.name)
   if (kind === 'refused' || (await writesHostTabsInOwnHome(context, scope, method.name, params))) {

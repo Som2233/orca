@@ -1,289 +1,223 @@
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { z } from 'zod'
-import { STRUCTURED_AGENT_SESSION_RUNTIME_CAPABILITY } from '../../../../shared/agent-session/capabilities/agent-session-runtime-capabilities'
-import type { BotCapabilityBundle } from '../../../../shared/bot-capabilities/bot-capabilities-types'
-import { OWNER_ACTS_FOR, type BotRequestAsker } from '../../../../shared/bots/bot-acts-for'
-import { SHARE_BY_SESSION } from '../../../../shared/bots/bot-share-rpc-methods'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { SHARE_BY_ENVELOPE_SESSION } from '../../../../shared/bots/bot-share-rpc-methods'
 import { CLI_AGENT_CALLER_CLIENT_CAPABILITY } from '../../../../shared/remote-runtime/cli-agent-caller-capability'
-import { HistoryParams } from '../../../../shared/rpc-contract/structured-agent-session/structured-agent-session-params'
-import { SubscribeParams } from '../../../../shared/rpc-contract/structured-agent-session/structured-agent-session-subscribe-params'
-import { folderWorkspaceKey } from '../../../../shared/workspace/identity/workspace-scope'
-import { BotCapabilityBundleStore } from '../../../bot-capabilities/bot-capability-bundle-store'
-import { makeTestBot } from '../../../bots/bot.test-fixture'
-import { acquireFencedResourceLease } from '../../../bots/execution-surface-provisioner'
-import type { StructuredAgentSessionHost } from '../../../native-chat/agent-session-wire/host/structured-agent-session-host'
-import { setStructuredAgentSessionHost } from '../../../native-chat/agent-session-wire/host/structured-agent-session-registry'
-import { OrcaRuntimeService } from '../../orca-runtime'
-import { OrchestrationDb } from '../../orchestration/db/orchestration-db'
+import { RUNTIME_BINARY_CHANNELS_CAPABILITY } from '../../../../shared/remote-runtime/protocol/runtime-binary-channel'
 import { DESKTOP_RPC_CALLER, LOCAL_CLI_RPC_CALLER } from '../callers/rpc-caller-identity'
-import type { BotShareCallerScope } from '../callers/rpc-caller-scope'
-import {
-  defineMethod,
-  defineStreamingMethod,
-  notShared,
-  sharedByBot,
-  type RpcResponse
-} from '../core'
-import { RpcDispatcher } from '../dispatcher'
+import { resolveBinaryChannelCapabilities } from '../callers/runtime-client-capabilities'
+import type { RpcAnyMethodDeclaration, RpcMethod, RpcStreamingMethod } from '../core'
+import { loadAllRpcMethods } from '../methods/rpc-method-registry'
 import {
   clearSessionCallerTokenRegistry,
+  getLatestCallerTokenBindingForSession,
   getLatestCallerTokenForSessionLaunch,
+  hasIssuedCallerTokenForSession,
   issueSessionCallerToken,
   resolveSessionCallerToken,
+  revokeCallerTokensForSession,
   revokeSessionCallerToken
 } from './caller-session-token-registry'
+import {
+  BOT_SHARE_HUMAN_UI_CHAT_READ_METHODS,
+  isBotShareHumanUiChatReadMethod,
+  isWriteRpcMethod
+} from './mandate-rpc-policy'
+import { enforceRpcDispatcherMandateGateway } from './rpc-dispatcher-mandate-guard'
+import {
+  BOT_SHARE_ACCOUNT_SCOPE,
+  BOT_SHARE_SCOPE,
+  CLIENT_CAPABILITIES,
+  createMandateTestHarness,
+  OTHER_BOT_ID,
+  OTHER_BOT_LEASED_WORKER_SESSION_ID,
+  OTHER_BOT_SESSION_ID,
+  OTHER_BOT_UNTOKENED_SESSION_ID,
+  OWNER_OTHER_WORKSPACE_SESSION_ID,
+  SHARED_BOT_ID,
+  SHARED_SESSION_ID,
+  SHARED_UNTOKENED_SESSION_ID,
+  SHARED_WORKER_SESSION_ID,
+  type MandateTestHarness
+} from './structured-session-read-mandate.test-support'
 
-const SHARED_BOT_ID = 'bot-shared-chat'
-const SHARED_WORKSPACE_ID = 'home-shared-chat'
-const OTHER_BOT_ID = 'bot-other-chat'
-const OTHER_WORKSPACE_ID = 'home-other-chat'
-const TEAMMATE_ACCOUNT_ID = 'acct-teammate-1'
-const SHARED_SESSION_ID = '11111111-2222-4333-8444-555555555555'
-const OWNER_PRIVATE_SESSION_ID = '22222222-3333-4444-8555-666666666666'
-const OTHER_BOT_SESSION_ID = '44444444-5555-4666-8777-888888888888'
+const ALL_RPC_METHODS = await loadAllRpcMethods()
+const REGISTERED_METHODS_BY_NAME: ReadonlyMap<string, RpcAnyMethodDeclaration> = new Map<
+  string,
+  RpcAnyMethodDeclaration
+>(ALL_RPC_METHODS.map((method) => [method.name, method]))
 
-const TEAMMATE_ASKER: BotRequestAsker = {
-  kind: 'person',
-  source: 'orca',
-  userId: TEAMMATE_ACCOUNT_ID,
-  workspaceId: null,
-  role: 'member'
-}
+const UNARY_STUB_NAMES = [
+  'agentSession.history',
+  'agentSession.readVisual',
+  'agentSession.readVisualImage',
+  'agentSession.readDeliverableArtifact',
+  'agentSessionAttachment.read',
+  'agentSessionAttachment.readTextChunk',
+  'agentSessionAttachment.uploadStart',
+  'agentSession.send',
+  'agentSession.respondToApproval',
+  'agentSession.respondToQuestion',
+  'agentSession.setOption',
+  'agentSession.setTargetSelection',
+  'agentSession.cancel',
+  'agentSession.rewind',
+  'agentSession.rename',
+  'agentSession.close',
+  'bots.update',
+  'browser.goto'
+] as const
 
-const BOT_SHARE_ACCOUNT_SCOPE: BotShareCallerScope = {
-  kind: 'bot-share',
-  botId: SHARED_BOT_ID,
-  accountId: TEAMMATE_ACCOUNT_ID
-}
+let h: MandateTestHarness
 
-const BOT_SHARE_SCOPE: BotShareCallerScope = {
-  kind: 'bot-share',
-  botId: SHARED_BOT_ID,
-  accountId: TEAMMATE_ACCOUNT_ID,
-  workspaceTier: true
-}
-
-const CLIENT_CAPABILITIES = [STRUCTURED_AGENT_SESSION_RUNTIME_CAPABILITY]
-
-async function installActiveMandateBundle(
-  db: OrchestrationDb,
-  userDataPath: string,
-  botId: string,
-  maxMandateTier: BotCapabilityBundle['policyAndProbes']['maxMandateTier']
-): Promise<void> {
-  const store = new BotCapabilityBundleStore(db, { userDataPath })
-  const bundle: BotCapabilityBundle = {
-    schemaVersion: 3,
-    botId,
-    routingCard: {
-      summary: 'Shared read mandate test bot',
-      accepts: ['chat'],
-      excludes: [],
-      slaTier: 'routine_ops'
-    },
-    toolkit: {
-      cliMode: 'allowlist_hooked',
-      authorizedCliCommands: [],
-      relayMcpServers: [],
-      vaultSkillIds: []
-    },
-    mountsAndLocks: {
-      readOnlyPaths: [],
-      writablePaths: [],
-      worktreeRepos: [],
-      exclusiveResources: [],
-      secretGrants: []
-    },
-    policyAndProbes: {
-      maxMandateTier,
-      m1AllowedRpcMethods: [],
-      m2AllowedRpcMethods: [],
-      m3RequiresTwoPhaseGrant: true,
-      verificationProbes: []
-    }
+function makeEnvelope(sessionId: string) {
+  return {
+    sessionId,
+    clientOperationId: 'op-1',
+    expectedRuntimeFence: 1,
+    payloadFingerprint: 'a'.repeat(64)
   }
-  const proposed = await store.proposeCapabilityBundle({ bundle })
-  db.db
-    .prepare(
-      `UPDATE security_approval_requests
-       SET status = 'approved', decided_by_caller_kind = 'desktop', decided_at = ?
-       WHERE approval_id = ?`
-    )
-    .run(1_700_000_000_000, proposed.approvalId)
-  await store.activateApprovedBundle({
-    approvalId: proposed.approvalId,
-    approvedByPrincipal: 'orca:owner'
-  })
 }
 
-let tempDir: string
-let db: OrchestrationDb
-let runtime: OrcaRuntimeService
-let dispatcher: RpcDispatcher
+function buildAgentSessionMutations(sessionId: string) {
+  return [
+    {
+      method: 'agentSession.send',
+      params: {
+        envelope: makeEnvelope(sessionId),
+        body: { kind: 'message', role: 'user', blocks: [{ type: 'text', text: 'hello' }] }
+      }
+    },
+    {
+      method: 'agentSession.respondToApproval',
+      params: {
+        envelope: makeEnvelope(sessionId),
+        itemId: 'item-1',
+        expectedRevision: 1,
+        optionId: 'allow'
+      }
+    },
+    {
+      method: 'agentSession.respondToQuestion',
+      params: {
+        envelope: makeEnvelope(sessionId),
+        itemId: 'item-2',
+        expectedRevision: 1,
+        optionId: 'yes'
+      }
+    },
+    {
+      method: 'agentSession.setOption',
+      params: { envelope: makeEnvelope(sessionId), key: 'model', value: 'opus' }
+    },
+    {
+      method: 'agentSession.setTargetSelection',
+      params: { envelope: makeEnvelope(sessionId), targetSelection: null }
+    },
+    { method: 'agentSession.cancel', params: { envelope: makeEnvelope(sessionId) } },
+    {
+      method: 'agentSession.rewind',
+      params: { envelope: makeEnvelope(sessionId), itemId: 'item-3', expectedEpoch: 'epoch-1' }
+    },
+    { method: 'agentSession.rename', params: { sessionId, name: 'tampered' } },
+    { method: 'agentSession.close', params: { sessionId } },
+    {
+      method: 'agentSessionAttachment.uploadStart',
+      params: { sessionId, name: 'note.txt', byteLength: 4 }
+    }
+  ] as const
+}
+
+function buildRegisteredStubMethods(): (RpcMethod | RpcStreamingMethod)[] {
+  const methods: (RpcMethod | RpcStreamingMethod)[] = UNARY_STUB_NAMES.map((name) => {
+    const m = REGISTERED_METHODS_BY_NAME.get(name)
+    if (!m || ('stream' in m && m.stream)) {
+      throw new Error(`Expected unary RPC method: ${name}`)
+    }
+    return {
+      name: m.name,
+      permission: m.permission,
+      share: m.share,
+      params: m.params,
+      handler: (params) => ({ ok: true, params })
+    }
+  })
+  const sub = REGISTERED_METHODS_BY_NAME.get('agentSession.subscribe')
+  if (!sub || !('stream' in sub) || !sub.stream) {
+    throw new Error('Expected streaming RPC method: agentSession.subscribe')
+  }
+  methods.push({
+    name: sub.name,
+    permission: sub.permission,
+    share: sub.share,
+    params: sub.params,
+    stream: true,
+    handler: async (params, _ctx, emit) => void emit({ type: 'snapshot', params })
+  })
+  return methods
+}
 
 beforeEach(async () => {
-  tempDir = mkdtempSync(join(tmpdir(), 'orca-session-read-mandate-'))
-  db = new OrchestrationDb(join(tempDir, 'orchestration.db'))
-  runtime = new OrcaRuntimeService()
-  Object.assign(runtime, { getOrchestrationDb: () => db, getExistingOrchestrationDb: () => db })
-  vi.spyOn(runtime, 'ensureStructuredAgentSessionHost').mockRejectedValue(new Error('installed'))
-  vi.spyOn(runtime, 'restoreStructuredAgentSessionTabs').mockResolvedValue(undefined)
-  vi.spyOn(runtime.bots, 'list').mockReturnValue([
-    makeTestBot({
-      id: SHARED_BOT_ID,
-      folderWorkspaceId: SHARED_WORKSPACE_ID,
-      chatSessionId: OWNER_PRIVATE_SESSION_ID,
-      shares: [
-        {
-          kind: 'account',
-          shareId: 'share-teammate-1',
-          accountId: TEAMMATE_ACCOUNT_ID,
-          name: 'Teammate',
-          email: 'teammate@example.com',
-          addedAt: 1,
-          acceptedAt: 2
-        }
-      ]
-    }),
-    makeTestBot({
-      id: OTHER_BOT_ID,
-      folderWorkspaceId: OTHER_WORKSPACE_ID,
-      chatSessionId: OTHER_BOT_SESSION_ID
-    })
-  ])
-
-  const sharedWorkspaceKey = folderWorkspaceKey(SHARED_WORKSPACE_ID)
-  const otherWorkspaceKey = folderWorkspaceKey(OTHER_WORKSPACE_ID)
-  db.recordBotConversationActsFor(SHARED_SESSION_ID, { actsFor: [TEAMMATE_ASKER] })
-  db.recordBotConversationActsFor(OWNER_PRIVATE_SESSION_ID, { actsFor: [...OWNER_ACTS_FOR] })
-  db.recordBotConversationActsFor(OTHER_BOT_SESSION_ID, { actsFor: [...OWNER_ACTS_FOR] })
-
-  const sessionWorkspaces = new Map<string, string>([
-    [SHARED_SESSION_ID, sharedWorkspaceKey],
-    [OWNER_PRIVATE_SESSION_ID, sharedWorkspaceKey],
-    [OTHER_BOT_SESSION_ID, otherWorkspaceKey]
-  ])
-  setStructuredAgentSessionHost(
-    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: stub only supplies store lookup used by admission guards.
-    {
-      deps: {
-        store: {
-          listConversations: () => [],
-          getConversation: (id: string) =>
-            sessionWorkspaces.has(id)
-              ? { location: { workspaceId: sessionWorkspaces.get(id) } }
-              : null
-        }
-      }
-    } as unknown as StructuredAgentSessionHost
-  )
-
-  await installActiveMandateBundle(db, tempDir, SHARED_BOT_ID, 'M1_READ_AND_REPORT')
-
-  for (const sessionId of [SHARED_SESSION_ID, OWNER_PRIVATE_SESSION_ID, OTHER_BOT_SESSION_ID]) {
-    issueSessionCallerToken({
-      orcaSessionId: sessionId,
-      processIncarnation: `inc-${sessionId}`,
-      botId: sessionId === OTHER_BOT_SESSION_ID ? OTHER_BOT_ID : SHARED_BOT_ID
-    })
-  }
-  acquireFencedResourceLease(db, {
-    askId: 'ask-shared-read-1',
-    dispatchId: 'dsp-shared-read-1',
-    targetBot: SHARED_BOT_ID,
-    targetChatId: `orca_session_id:${SHARED_SESSION_ID}`,
-    orcaSessionId: SHARED_SESSION_ID,
-    boundProcessIncarnation: `inc-${SHARED_SESSION_ID}`,
-    primarySurfaceKind: 'exclusive_resource',
-    exclusiveResources: ['res:one'],
-    slaTier: 'routine_ops'
-  })
-
-  dispatcher = new RpcDispatcher({
-    runtime,
-    methods: [
-      defineMethod({
-        name: 'agentSession.history',
-        permission: 'workspace',
-        share: SHARE_BY_SESSION,
-        params: HistoryParams,
-        handler: ({ sessionId }) => ({ ok: true, sessionId, page: { items: [] } })
-      }),
-      defineStreamingMethod({
-        name: 'agentSession.subscribe',
-        permission: 'workspace',
-        share: SHARE_BY_SESSION,
-        params: SubscribeParams,
-        handler: async ({ sessionId }, _ctx, emit) => {
-          emit({ type: 'snapshot', sessionId, items: [] })
-        }
-      }),
-      defineMethod({
-        name: 'agentSession.readVisual',
-        permission: 'workspace',
-        share: SHARE_BY_SESSION,
-        params: z.object({
-          sessionId: z.string(),
-          file: z.string(),
-          m3GrantToken: z.string().optional(),
-          resourceKey: z.string().optional()
-        }),
-        handler: ({ sessionId, file }) => ({ ok: true, sessionId, file })
-      }),
-      defineMethod({
-        name: 'agentSession.readDeliverableArtifact',
-        permission: 'workspace',
-        share: SHARE_BY_SESSION,
-        params: z.object({ sessionId: z.string(), file: z.string() }),
-        handler: ({ sessionId, file }) => ({ ok: true, sessionId, file })
-      }),
-      defineMethod({
-        name: 'agentSession.rename',
-        ...notShared('workspace'),
-        params: z.object({ sessionId: z.string(), name: z.string() }),
-        handler: () => ({ renamed: true })
-      }),
-      defineMethod({
-        name: 'bots.update',
-        ...sharedByBot('workspace'),
-        params: z.object({ botId: z.string().optional(), m3GrantToken: z.string().optional() }),
-        handler: () => ({ updated: true })
-      }),
-      defineMethod({
-        name: 'browser.goto',
-        ...notShared('workspace'),
-        params: z.object({ url: z.string(), worktree: z.string().optional() }),
-        handler: () => ({ navigated: true })
-      })
-    ]
-  })
+  h = await createMandateTestHarness(buildRegisteredStubMethods())
 })
 
 afterEach(() => {
-  clearSessionCallerTokenRegistry()
-  setStructuredAgentSessionHost(null)
-  vi.restoreAllMocks()
-  db.close()
-  rmSync(tempDir, { recursive: true, force: true })
+  h.dispose()
 })
 
-async function dispatchStream(
-  request: Parameters<RpcDispatcher['dispatchStreamingObjects']>[0],
-  options: Parameters<RpcDispatcher['dispatchStreamingObjects']>[2]
-): Promise<RpcResponse[]> {
-  const frames: RpcResponse[] = []
-  await dispatcher.dispatchStreamingObjects(
-    request,
-    (frame) => {
-      frames.push(frame)
-    },
-    options
-  )
-  return frames
-}
+describe('registered RPC contract invariants for mandate policy', () => {
+  it('registers all 17 bot-share human UI chat read methods as shared and strictly read-only', () => {
+    expect(BOT_SHARE_HUMAN_UI_CHAT_READ_METHODS.size).toBe(17)
+    for (const methodName of BOT_SHARE_HUMAN_UI_CHAT_READ_METHODS) {
+      const registered = REGISTERED_METHODS_BY_NAME.get(methodName)
+      expect(registered, `${methodName} must be registered`).toBeDefined()
+      expect(registered?.share, `${methodName} share must not be not-shared`).not.toBe('not-shared')
+      expect(isBotShareHumanUiChatReadMethod(methodName), `${methodName} allowlist`).toBe(true)
+      expect(isWriteRpcMethod(methodName, {}), `${methodName} must be read-only`).toBe(false)
+    }
+  })
+
+  it('classifies every registered SHARE_BY_ENVELOPE_SESSION and state-mutating agentSession method as write', () => {
+    const envelopeSessionMethods = ALL_RPC_METHODS.filter(
+      (method) => method.share === SHARE_BY_ENVELOPE_SESSION
+    )
+    expect(envelopeSessionMethods.length).toBeGreaterThan(0)
+    for (const method of envelopeSessionMethods) {
+      expect(isWriteRpcMethod(method.name, {}), `${method.name} must be write`).toBe(true)
+      expect(
+        isBotShareHumanUiChatReadMethod(method.name),
+        `${method.name} must not be read-exempt`
+      ).toBe(false)
+    }
+
+    for (const extraWriteMethod of [
+      'agentSession.rewind',
+      'agentSession.rename',
+      'agentSession.close',
+      'agentSession.delete',
+      'agentSession.create',
+      'agentSession.ensure',
+      'agentSession.conversationCommand',
+      'agentSession.threadGoal',
+      'agentSession.sleepWorkspace',
+      'agentSession.queuedMessageEditHold',
+      'agentSessionAttachment.uploadStart',
+      'agentSessionAttachment.uploadAppend',
+      'agentSessionAttachment.uploadCommit',
+      'agentSessionAttachment.uploadAbort',
+      'agentSessionAttachment.uploadStream'
+    ]) {
+      expect(
+        REGISTERED_METHODS_BY_NAME.has(extraWriteMethod),
+        `${extraWriteMethod} must exist in registry`
+      ).toBe(true)
+      expect(isWriteRpcMethod(extraWriteMethod, {}), `${extraWriteMethod} must be write`).toBe(true)
+      expect(
+        isBotShareHumanUiChatReadMethod(extraWriteMethod),
+        `${extraWriteMethod} must not be read-exempt`
+      ).toBe(false)
+    }
+  })
+})
 
 describe('structured session read mandate guard', () => {
   it('allows host desktop, paired desktop, and mobile human UI callers to load history and subscribe to sessions with an issued caller token and active lease', async () => {
@@ -320,7 +254,7 @@ describe('structured session read mandate guard', () => {
     ]
 
     for (const { label, options } of hostHumanCallers) {
-      const history = await dispatcher.dispatch(
+      const history = await h.dispatcher.dispatch(
         {
           id: `${label}-history`,
           authToken: '',
@@ -331,10 +265,10 @@ describe('structured session read mandate guard', () => {
       )
       expect(history, `${label} history`).toMatchObject({
         ok: true,
-        result: { ok: true, sessionId: SHARED_SESSION_ID }
+        result: { ok: true, params: { sessionId: SHARED_SESSION_ID, direction: 'tail' } }
       })
 
-      const streamFrames = await dispatchStream(
+      const streamFrames = await h.dispatchStream(
         {
           id: `${label}-subscribe`,
           authToken: '',
@@ -347,13 +281,13 @@ describe('structured session read mandate guard', () => {
         expect.objectContaining({
           ok: true,
           streaming: true,
-          result: { type: 'snapshot', sessionId: SHARED_SESSION_ID, items: [] }
+          result: { type: 'snapshot', params: { sessionId: SHARED_SESSION_ID } }
         })
       ])
     }
   })
 
-  it('allows human bot-share UI callers to read shared chat history, stream, visuals, and deliverables while preserving SHARE_BY_SESSION isolation and write fencing', async () => {
+  it('allows human bot-share UI callers to read shared chats, worker chats, visuals, deliverables, and attachments while blocking cross-bot, cross-workspace, scratchFolder, and write calls', async () => {
     const botShareAccountHumanOptions = {
       clientId: 'teammate-desktop-1',
       clientKind: 'runtime' as const,
@@ -369,25 +303,38 @@ describe('structured session read mandate guard', () => {
       clientCapabilities: CLIENT_CAPABILITIES
     }
 
+    const allowedReadCalls = [
+      {
+        method: 'agentSession.history',
+        params: { sessionId: SHARED_SESSION_ID, direction: 'tail' }
+      },
+      {
+        method: 'agentSession.readVisual',
+        params: { sessionId: SHARED_SESSION_ID, file: 'overview.html' }
+      },
+      {
+        method: 'agentSession.readVisualImage',
+        params: { sessionId: SHARED_SESSION_ID, src: 'shots/preview.png' }
+      },
+      {
+        method: 'agentSession.readDeliverableArtifact',
+        params: { sessionId: SHARED_SESSION_ID, file: 'deliverables/spec.md' }
+      },
+      { method: 'agentSessionAttachment.read', params: { path: h.attachmentPaths.shared } }
+    ] as const
+
     for (const [tier, options] of [
       ['account-tier', botShareAccountHumanOptions],
       ['workspace-tier', botShareWorkspaceHumanOptions]
     ] as const) {
-      const history = await dispatcher.dispatch(
-        {
-          id: `share-${tier}-history`,
-          authToken: '',
-          method: 'agentSession.history',
-          params: { sessionId: SHARED_SESSION_ID, direction: 'tail' }
-        },
-        options
-      )
-      expect(history, `${tier} history`).toMatchObject({
-        ok: true,
-        result: { ok: true, sessionId: SHARED_SESSION_ID }
-      })
-
-      const subscribeFrames = await dispatchStream(
+      for (const { method, params } of allowedReadCalls) {
+        const response = await h.dispatcher.dispatch(
+          { id: `share-${tier}-${method}`, authToken: '', method, params },
+          options
+        )
+        expect(response, `${tier} ${method}`).toMatchObject({ ok: true })
+      }
+      const subscribeFrames = await h.dispatchStream(
         {
           id: `share-${tier}-subscribe`,
           authToken: '',
@@ -397,313 +344,427 @@ describe('structured session read mandate guard', () => {
         options
       )
       expect(subscribeFrames, `${tier} subscribe`).toEqual([
+        expect.objectContaining({ ok: true, streaming: true })
+      ])
+    }
+
+    // Legitimate workspace-tier teammate access to the shared bot's worker workspace succeeds.
+    expect(
+      await h.dispatcher.dispatch(
+        {
+          id: 'share-workspace-worker-history',
+          authToken: '',
+          method: 'agentSession.history',
+          params: { sessionId: SHARED_WORKER_SESSION_ID, direction: 'tail' }
+        },
+        botShareWorkspaceHumanOptions
+      )
+    ).toMatchObject({ ok: true })
+    expect(
+      await h.dispatcher.dispatch(
+        {
+          id: 'share-workspace-worker-attachment',
+          authToken: '',
+          method: 'agentSessionAttachment.read',
+          params: { path: h.attachmentPaths.sharedWorker }
+        },
+        botShareWorkspaceHumanOptions
+      )
+    ).toMatchObject({ ok: true })
+
+    // B-01: cross-bot tokened/leased sessions are fenced at gateway; untokened cross-bot, cross-workspace, scratchFolder, and cross-bot attachments fail with session_not_found.
+    const notFoundBlocks = [
+      {
+        label: 'other-bot-untokened',
+        method: 'agentSession.history',
+        params: { sessionId: OTHER_BOT_UNTOKENED_SESSION_ID, direction: 'tail' }
+      },
+      {
+        label: 'owner-private-workspace',
+        method: 'agentSession.history',
+        params: { sessionId: OWNER_OTHER_WORKSPACE_SESSION_ID, direction: 'tail' }
+      },
+      {
+        label: 'readVisualImage-scratchFolder',
+        method: 'agentSession.readVisualImage',
+        params: {
+          scratchFolder: `path:${join(h.tempDir, 'any-session-scratch')}`,
+          src: 'shots/secret.png'
+        }
+      },
+      {
+        label: 'other-bot-attachment',
+        method: 'agentSessionAttachment.read',
+        params: { path: h.attachmentPaths.otherBot }
+      },
+      {
+        label: 'owner-private-attachment',
+        method: 'agentSessionAttachment.read',
+        params: { path: h.attachmentPaths.ownerPrivateWorkspace }
+      }
+    ] as const
+
+    for (const [tier, options] of [
+      ['account-tier', botShareAccountHumanOptions],
+      ['workspace-tier', botShareWorkspaceHumanOptions]
+    ] as const) {
+      for (const sessionId of [OTHER_BOT_SESSION_ID, OTHER_BOT_LEASED_WORKER_SESSION_ID]) {
+        expect(
+          await h.dispatcher.dispatch(
+            {
+              id: `share-${tier}-cross-bot-${sessionId}`,
+              authToken: '',
+              method: 'agentSession.history',
+              params: { sessionId, direction: 'tail' }
+            },
+            options
+          ),
+          `${tier} cross-bot gateway ${sessionId}`
+        ).toMatchObject({ ok: false, error: { message: expect.stringMatching(/caller token/i) } })
+      }
+      expect(
+        await h.dispatchStream(
+          {
+            id: `share-${tier}-other-bot-subscribe`,
+            authToken: '',
+            method: 'agentSession.subscribe',
+            params: { sessionId: OTHER_BOT_SESSION_ID }
+          },
+          options
+        ),
+        `${tier} other-bot subscribe`
+      ).toEqual([
         expect.objectContaining({
-          ok: true,
-          streaming: true,
-          result: { type: 'snapshot', sessionId: SHARED_SESSION_ID, items: [] }
+          ok: false,
+          error: expect.objectContaining({ message: expect.stringMatching(/caller token/i) })
         })
       ])
+      for (const { label, method, params } of notFoundBlocks) {
+        expect(
+          await h.dispatcher.dispatch(
+            { id: `share-${tier}-${label}`, authToken: '', method, params },
+            options
+          ),
+          `${tier} ${label}`
+        ).toMatchObject({ ok: false, error: { code: 'not_found', message: 'session_not_found' } })
+      }
+    }
 
-      const visual = await dispatcher.dispatch(
+    // Gateway defense-in-depth rejects bot-share exemption when paramBotId !== scopeBotId.
+    expect(() =>
+      enforceRpcDispatcherMandateGateway(
+        h.runtime,
+        'agentSession.history',
+        { sessionId: SHARED_SESSION_ID, botId: OTHER_BOT_ID },
         {
-          id: `share-${tier}-visual`,
-          authToken: '',
-          method: 'agentSession.readVisual',
-          params: { sessionId: SHARED_SESSION_ID, file: 'overview.html' }
-        },
-        options
+          callerScope: BOT_SHARE_SCOPE,
+          transportCaller: { kind: 'paired-device', deviceId: 'teammate-desktop-1' }
+        }
       )
-      expect(visual, `${tier} visual`).toMatchObject({
-        ok: true,
-        result: { ok: true, file: 'overview.html' }
+    ).toThrow(/caller token/i)
+
+    // Write/mutation methods from bot-share remain strictly fenced.
+    expect(
+      await h.dispatcher.dispatch(
+        {
+          id: 'share-rename',
+          authToken: '',
+          method: 'agentSession.rename',
+          params: { sessionId: SHARED_SESSION_ID, name: 'tampered' }
+        },
+        botShareWorkspaceHumanOptions
+      )
+    ).toMatchObject({ ok: false, error: { message: expect.stringMatching(/caller token/i) } })
+
+    expect(
+      await h.dispatcher.dispatch(
+        {
+          id: 'share-bots-update',
+          authToken: '',
+          method: 'bots.update',
+          params: { botId: SHARED_BOT_ID, updates: { name: 'Tampered' } }
+        },
+        botShareWorkspaceHumanOptions
+      )
+    ).toMatchObject({ ok: false, error: { message: expect.stringMatching(/M1_READ_AND_REPORT/) } })
+
+    expect(
+      await h.dispatcher.dispatch(
+        {
+          id: 'share-browser-goto',
+          authToken: '',
+          method: 'browser.goto',
+          params: { url: 'https://example.com', worktree: 'wt-1' }
+        },
+        botShareWorkspaceHumanOptions
+      )
+    ).toMatchObject({ ok: false, error: { message: expect.stringMatching(/M1_READ_AND_REPORT/) } })
+  })
+
+  it('fences SHARE_BY_ENVELOPE_SESSION and state-mutating agentSession methods for CLI agents without tokens and for bot-share callers under M1 read-only mandate', async () => {
+    const localCliOptions = {
+      clientId: 'local-cli',
+      caller: LOCAL_CLI_RPC_CALLER,
+      clientCapabilities: CLIENT_CAPABILITIES
+    }
+    const pairedCliAgentOptions = {
+      clientId: 'paired-cli-agent',
+      clientKind: 'runtime' as const,
+      pairedDeviceId: 'paired-cli-agent',
+      callerScope: { kind: 'runtime-paired' as const, grants: [] },
+      clientCapabilities: [...CLIENT_CAPABILITIES, CLI_AGENT_CALLER_CLIENT_CAPABILITY]
+    }
+    const botShareWorkspaceOptions = {
+      clientId: 'teammate-desktop-1',
+      clientKind: 'runtime' as const,
+      pairedDeviceId: 'teammate-desktop-1',
+      callerScope: BOT_SHARE_SCOPE,
+      clientCapabilities: CLIENT_CAPABILITIES
+    }
+
+    for (const { method, params } of buildAgentSessionMutations(SHARED_SESSION_ID)) {
+      expect(
+        await h.dispatcher.dispatch(
+          { id: `local-cli-${method}`, authToken: '', method, params },
+          localCliOptions
+        ),
+        `local CLI ${method}`
+      ).toMatchObject({ ok: false, error: { message: expect.stringMatching(/caller token/i) } })
+
+      expect(
+        await h.dispatcher.dispatch(
+          { id: `paired-cli-${method}`, authToken: '', method, params },
+          pairedCliAgentOptions
+        ),
+        `paired CLI ${method}`
+      ).toMatchObject({ ok: false, error: { message: expect.stringMatching(/caller token/i) } })
+    }
+
+    for (const { method, params } of buildAgentSessionMutations(SHARED_UNTOKENED_SESSION_ID)) {
+      expect(
+        await h.dispatcher.dispatch(
+          { id: `bot-share-m1-${method}`, authToken: '', method, params },
+          botShareWorkspaceOptions
+        ),
+        `bot-share M1 ${method}`
+      ).toMatchObject({
+        ok: false,
+        error: { message: expect.stringMatching(/M1_READ_AND_REPORT/) }
       })
+    }
+  })
 
-      const artifact = await dispatcher.dispatch(
-        {
-          id: `share-${tier}-artifact`,
+  it('keeps CLI, paired CLI agent, binary-channel-resolved CLI agent, plugin, forged token, compatibility evidence, M3 grant, and resourceKey callers fenced', async () => {
+    const binaryChannelCaps = resolveBinaryChannelCapabilities(CLIENT_CAPABILITIES, [
+      ...CLIENT_CAPABILITIES,
+      RUNTIME_BINARY_CHANNELS_CAPABILITY,
+      CLI_AGENT_CALLER_CLIENT_CAPABILITY
+    ])
+
+    const fencedHistoryCalls = [
+      {
+        label: 'local-cli',
+        request: {
+          id: 'cli-history',
           authToken: '',
-          method: 'agentSession.readDeliverableArtifact',
-          params: { sessionId: SHARED_SESSION_ID, file: 'deliverables/spec.md' }
+          method: 'agentSession.history',
+          params: { sessionId: SHARED_SESSION_ID, direction: 'tail' }
         },
-        options
-      )
-      expect(artifact, `${tier} artifact`).toMatchObject({
-        ok: true,
-        result: { ok: true, file: 'deliverables/spec.md' }
+        options: {
+          clientId: 'local-cli',
+          caller: LOCAL_CLI_RPC_CALLER,
+          clientCapabilities: CLIENT_CAPABILITIES
+        }
+      },
+      {
+        label: 'paired-cli-binary-channel',
+        request: {
+          id: 'paired-agent-binary-channel-history',
+          authToken: '',
+          method: 'agentSession.history',
+          params: { sessionId: SHARED_SESSION_ID, direction: 'tail' }
+        },
+        options: {
+          clientId: 'paired-cli-agent',
+          clientKind: 'runtime' as const,
+          pairedDeviceId: 'paired-cli-agent',
+          callerScope: BOT_SHARE_SCOPE,
+          clientCapabilities: binaryChannelCaps
+        }
+      },
+      {
+        label: 'plugin-bot-share',
+        request: {
+          id: 'plugin-bot-share-history',
+          authToken: '',
+          method: 'agentSession.history',
+          params: { sessionId: SHARED_SESSION_ID, direction: 'tail' }
+        },
+        options: {
+          clientId: 'teammate-plugin',
+          clientKind: 'runtime' as const,
+          pairedDeviceId: 'teammate-plugin',
+          callerScope: BOT_SHARE_SCOPE,
+          plugin: { key: 'third-party.plugin', name: 'Third Party Plugin' },
+          clientCapabilities: CLIENT_CAPABILITIES
+        }
+      },
+      {
+        label: 'forged-token-bot-share',
+        request: {
+          id: 'forged-token-bot-share-history',
+          authToken: '',
+          method: 'agentSession.history',
+          sessionCallerToken: 'forged-caller-token',
+          params: { sessionId: SHARED_SESSION_ID, direction: 'tail' }
+        },
+        options: {
+          clientId: 'teammate-desktop-1',
+          clientKind: 'runtime' as const,
+          pairedDeviceId: 'teammate-desktop-1',
+          callerScope: BOT_SHARE_SCOPE,
+          clientCapabilities: CLIENT_CAPABILITIES
+        }
+      },
+      {
+        label: 'compat-evidence-bot-share',
+        request: {
+          id: 'compat-evidence-bot-share-history',
+          authToken: '',
+          method: 'agentSession.history',
+          orchestrationCompatibilityEvidence: { agentSessionId: SHARED_SESSION_ID },
+          params: { sessionId: SHARED_SESSION_ID, direction: 'tail' }
+        },
+        options: {
+          clientId: 'teammate-desktop-1',
+          clientKind: 'runtime' as const,
+          pairedDeviceId: 'teammate-desktop-1',
+          callerScope: BOT_SHARE_SCOPE,
+          clientCapabilities: CLIENT_CAPABILITIES
+        }
+      }
+    ] as const
+
+    for (const { label, request, options } of fencedHistoryCalls) {
+      expect(await h.dispatcher.dispatch(request, options), label).toMatchObject({
+        ok: false,
+        error: { message: expect.stringMatching(/caller token/i) }
       })
     }
 
-    // Account-tier bot-share fails SHARE_BY_SESSION admission with not_found for another bot's session (no token-existence oracle).
-    const otherBotHistory = await dispatcher.dispatch(
-      {
-        id: 'share-account-other-bot-history',
-        authToken: '',
-        method: 'agentSession.history',
-        params: { sessionId: OTHER_BOT_SESSION_ID, direction: 'tail' }
-      },
-      botShareAccountHumanOptions
-    )
-    expect(otherBotHistory).toMatchObject({
-      ok: false,
-      error: { code: 'not_found' }
-    })
-
-    const otherBotSubscribe = await dispatchStream(
-      {
-        id: 'share-account-other-bot-subscribe',
-        authToken: '',
-        method: 'agentSession.subscribe',
-        params: { sessionId: OTHER_BOT_SESSION_ID }
-      },
-      botShareAccountHumanOptions
-    )
-    expect(otherBotSubscribe).toEqual([
-      expect.objectContaining({
-        ok: false,
-        error: expect.objectContaining({ code: 'not_found' })
-      })
-    ])
-
-    // Write/mutation methods from bot-share remain strictly fenced.
-    const rename = await dispatcher.dispatch(
-      {
-        id: 'share-rename',
-        authToken: '',
-        method: 'agentSession.rename',
-        params: { sessionId: SHARED_SESSION_ID, name: 'tampered' }
-      },
-      botShareWorkspaceHumanOptions
-    )
-    expect(rename).toMatchObject({
-      ok: false,
-      error: { message: expect.stringMatching(/caller token/i) }
-    })
-
-    const updateBot = await dispatcher.dispatch(
-      {
-        id: 'share-bots-update',
-        authToken: '',
-        method: 'bots.update',
-        params: { botId: SHARED_BOT_ID }
-      },
-      botShareWorkspaceHumanOptions
-    )
-    expect(updateBot).toMatchObject({
-      ok: false,
-      error: { message: expect.stringMatching(/M1_READ_AND_REPORT/) }
-    })
-
-    const navigate = await dispatcher.dispatch(
-      {
-        id: 'share-browser-goto',
-        authToken: '',
-        method: 'browser.goto',
-        params: { url: 'https://example.com', worktree: 'wt-1' }
-      },
-      botShareWorkspaceHumanOptions
-    )
-    expect(navigate).toMatchObject({
-      ok: false,
-      error: { message: expect.stringMatching(/M1_READ_AND_REPORT/) }
-    })
-  })
-
-  it('keeps CLI, paired CLI agent, plugin, forged token, compatibility evidence, and M3 grant callers fenced on history and subscribe', async () => {
-    const cliHistory = await dispatcher.dispatch(
-      {
-        id: 'cli-history',
-        authToken: '',
-        method: 'agentSession.history',
-        params: { sessionId: SHARED_SESSION_ID, direction: 'tail' }
-      },
-      {
-        clientId: 'local-cli',
-        caller: LOCAL_CLI_RPC_CALLER,
-        clientCapabilities: CLIENT_CAPABILITIES
-      }
-    )
-    expect(cliHistory).toMatchObject({
-      ok: false,
-      error: { message: expect.stringMatching(/caller token/i) }
-    })
-
-    const cliSubscribe = await dispatchStream(
-      {
-        id: 'cli-subscribe',
-        authToken: '',
-        method: 'agentSession.subscribe',
-        params: { sessionId: SHARED_SESSION_ID }
-      },
-      {
-        clientId: 'local-cli',
-        caller: LOCAL_CLI_RPC_CALLER,
-        clientCapabilities: CLIENT_CAPABILITIES
-      }
-    )
-    expect(cliSubscribe).toEqual([
+    expect(
+      await h.dispatchStream(
+        {
+          id: 'cli-subscribe',
+          authToken: '',
+          method: 'agentSession.subscribe',
+          params: { sessionId: SHARED_SESSION_ID }
+        },
+        {
+          clientId: 'local-cli',
+          caller: LOCAL_CLI_RPC_CALLER,
+          clientCapabilities: CLIENT_CAPABILITIES
+        }
+      )
+    ).toEqual([
       expect.objectContaining({
         ok: false,
         error: expect.objectContaining({ message: expect.stringMatching(/caller token/i) })
       })
     ])
 
-    const pairedAgentBotShare = await dispatcher.dispatch(
-      {
-        id: 'paired-agent-bot-share-history',
-        authToken: '',
-        method: 'agentSession.history',
-        params: { sessionId: SHARED_SESSION_ID, direction: 'tail' }
-      },
-      {
-        clientId: 'paired-cli-agent',
-        clientKind: 'runtime',
-        pairedDeviceId: 'paired-cli-agent',
-        callerScope: BOT_SHARE_SCOPE,
-        clientCapabilities: [...CLIENT_CAPABILITIES, CLI_AGENT_CALLER_CLIENT_CAPABILITY]
-      }
-    )
-    expect(pairedAgentBotShare).toMatchObject({
-      ok: false,
-      error: { message: expect.stringMatching(/caller token/i) }
-    })
-
-    const pluginBotShare = await dispatcher.dispatch(
-      {
-        id: 'plugin-bot-share-history',
-        authToken: '',
-        method: 'agentSession.history',
-        params: { sessionId: SHARED_SESSION_ID, direction: 'tail' }
-      },
-      {
-        clientId: 'teammate-plugin',
-        clientKind: 'runtime',
-        pairedDeviceId: 'teammate-plugin',
-        callerScope: BOT_SHARE_SCOPE,
-        plugin: { key: 'third-party.plugin', name: 'Third Party Plugin' },
-        clientCapabilities: CLIENT_CAPABILITIES
-      }
-    )
-    expect(pluginBotShare).toMatchObject({
-      ok: false,
-      error: { message: expect.stringMatching(/caller token/i) }
-    })
-
-    const forgedTokenBotShare = await dispatcher.dispatch(
-      {
-        id: 'forged-token-bot-share-history',
-        authToken: '',
-        method: 'agentSession.history',
-        sessionCallerToken: 'forged-caller-token',
-        params: { sessionId: SHARED_SESSION_ID, direction: 'tail' }
-      },
-      {
-        clientId: 'teammate-desktop-1',
-        clientKind: 'runtime',
-        pairedDeviceId: 'teammate-desktop-1',
-        callerScope: BOT_SHARE_SCOPE,
-        clientCapabilities: CLIENT_CAPABILITIES
-      }
-    )
-    expect(forgedTokenBotShare).toMatchObject({
-      ok: false,
-      error: { message: expect.stringMatching(/caller token/i) }
-    })
-
-    const compatEvidenceBotShare = await dispatcher.dispatch(
-      {
-        id: 'compat-evidence-bot-share-history',
-        authToken: '',
-        method: 'agentSession.history',
-        orchestrationCompatibilityEvidence: { agentSessionId: SHARED_SESSION_ID },
-        params: { sessionId: SHARED_SESSION_ID, direction: 'tail' }
-      },
-      {
-        clientId: 'teammate-desktop-1',
-        clientKind: 'runtime',
-        pairedDeviceId: 'teammate-desktop-1',
-        callerScope: BOT_SHARE_SCOPE,
-        clientCapabilities: CLIENT_CAPABILITIES
-      }
-    )
-    expect(compatEvidenceBotShare).toMatchObject({
-      ok: false,
-      error: { message: expect.stringMatching(/caller token/i) }
-    })
-
-    const m3GrantBotShare = await dispatcher.dispatch(
-      {
-        id: 'm3-grant-bot-share-visual',
-        authToken: '',
-        method: 'agentSession.readVisual',
-        params: {
-          sessionId: SHARED_SESSION_ID,
-          file: 'overview.html',
-          m3GrantToken: 'forged-m3-grant'
+    expect(() =>
+      enforceRpcDispatcherMandateGateway(
+        h.runtime,
+        'agentSession.readVisual',
+        { sessionId: SHARED_SESSION_ID, file: 'overview.html', m3GrantToken: 'forged-m3-grant' },
+        {
+          callerScope: BOT_SHARE_SCOPE,
+          transportCaller: { kind: 'paired-device', deviceId: 'teammate-desktop-1' }
         }
-      },
-      {
-        clientId: 'teammate-desktop-1',
-        clientKind: 'runtime',
-        pairedDeviceId: 'teammate-desktop-1',
-        callerScope: BOT_SHARE_SCOPE,
-        clientCapabilities: CLIENT_CAPABILITIES
-      }
-    )
-    expect(m3GrantBotShare).toMatchObject({
-      ok: false,
-      error: { message: expect.stringMatching(/caller token|m3|grant/i) }
-    })
+      )
+    ).toThrow(/caller token|m3|grant/i)
 
-    const resourceKeyBotShare = await dispatcher.dispatch(
-      {
-        id: 'resource-key-bot-share-visual',
-        authToken: '',
-        method: 'agentSession.readVisual',
-        params: {
-          sessionId: SHARED_SESSION_ID,
-          file: 'overview.html',
-          resourceKey: 'res:other'
+    expect(() =>
+      enforceRpcDispatcherMandateGateway(
+        h.runtime,
+        'agentSession.readVisual',
+        { sessionId: SHARED_SESSION_ID, file: 'overview.html', resourceKey: 'res:other' },
+        {
+          callerScope: BOT_SHARE_SCOPE,
+          transportCaller: { kind: 'paired-device', deviceId: 'teammate-desktop-1' }
         }
-      },
-      {
-        clientId: 'teammate-desktop-1',
-        clientKind: 'runtime',
-        pairedDeviceId: 'teammate-desktop-1',
-        callerScope: BOT_SHARE_SCOPE,
-        clientCapabilities: CLIENT_CAPABILITIES
-      }
-    )
-    expect(resourceKeyBotShare).toMatchObject({
-      ok: false,
-      error: { message: expect.stringMatching(/caller token|resource/i) }
-    })
+      )
+    ).toThrow(/caller token|resource/i)
   })
 })
 
 describe('caller session token registry launch-token hygiene', () => {
-  it('clears latest launch token on single-token revocation and preserves newer tokens when revoking older ones', () => {
+  it('falls back to T1 when T2 is revoked and clears cleanly once all tokens for the session are revoked', () => {
     clearSessionCallerTokenRegistry()
     const first = issueSessionCallerToken({
       orcaSessionId: SHARED_SESSION_ID,
       processIncarnation: 'inc-1',
-      botId: SHARED_BOT_ID
+      botId: SHARED_BOT_ID,
+      now: 1_000
     })
     const second = issueSessionCallerToken({
       orcaSessionId: SHARED_SESSION_ID,
       processIncarnation: 'inc-2',
-      botId: SHARED_BOT_ID
+      botId: SHARED_BOT_ID,
+      now: 2_000
     })
 
     expect(getLatestCallerTokenForSessionLaunch(SHARED_SESSION_ID)).toBe(second.token)
-    expect(revokeSessionCallerToken(first.token)).toBe(true)
-    expect(getLatestCallerTokenForSessionLaunch(SHARED_SESSION_ID)).toBe(second.token)
-
     expect(revokeSessionCallerToken(second.token)).toBe(true)
     expect(resolveSessionCallerToken(second.token)).toBeNull()
+    expect(hasIssuedCallerTokenForSession(SHARED_SESSION_ID)).toBe(true)
+    expect(getLatestCallerTokenBindingForSession(SHARED_SESSION_ID)).toEqual(first.binding)
+    expect(getLatestCallerTokenForSessionLaunch(SHARED_SESSION_ID)).toBe(first.token)
+
+    expect(revokeSessionCallerToken(first.token)).toBe(true)
+    expect(resolveSessionCallerToken(first.token)).toBeNull()
+    expect(hasIssuedCallerTokenForSession(SHARED_SESSION_ID)).toBe(false)
+    expect(getLatestCallerTokenBindingForSession(SHARED_SESSION_ID)).toBeNull()
     expect(getLatestCallerTokenForSessionLaunch(SHARED_SESSION_ID)).toBeNull()
   })
 
-  it('evicts stale latest launch tokens when the bounded token store overflows', () => {
+  it('preserves newer tokens when revoking older ones and trims orcaSessionId consistently across issue, lookup, and revoke', () => {
+    clearSessionCallerTokenRegistry()
+    expect(() =>
+      issueSessionCallerToken({
+        orcaSessionId: '   ',
+        processIncarnation: 'inc-blank',
+        botId: SHARED_BOT_ID
+      })
+    ).toThrow(/non-empty/i)
+
+    const paddedSessionId = `  ${SHARED_SESSION_ID}  `
+    const first = issueSessionCallerToken({
+      orcaSessionId: paddedSessionId,
+      processIncarnation: 'inc-1',
+      botId: SHARED_BOT_ID,
+      now: 1_000
+    })
+    expect(first.binding.orcaSessionId).toBe(SHARED_SESSION_ID)
+
+    const second = issueSessionCallerToken({
+      orcaSessionId: SHARED_SESSION_ID,
+      processIncarnation: 'inc-2',
+      botId: SHARED_BOT_ID,
+      now: 2_000
+    })
+
+    expect(getLatestCallerTokenForSessionLaunch(paddedSessionId)).toBe(second.token)
+    expect(revokeSessionCallerToken(first.token)).toBe(true)
+    expect(getLatestCallerTokenForSessionLaunch(SHARED_SESSION_ID)).toBe(second.token)
+
+    expect(revokeCallerTokensForSession(paddedSessionId)).toBe(1)
+    expect(hasIssuedCallerTokenForSession(SHARED_SESSION_ID)).toBe(false)
+    expect(getLatestCallerTokenForSessionLaunch(SHARED_SESSION_ID)).toBeNull()
+  })
+
+  it('evicts stale latest launch tokens when the bounded token store overflows while preserving surviving newer tokens', () => {
     clearSessionCallerTokenRegistry()
     const firstSession = '33333333-4444-4555-8666-777777777777'
     const oldest = issueSessionCallerToken({
@@ -711,14 +772,30 @@ describe('caller session token registry launch-token hygiene', () => {
       processIncarnation: 'inc-oldest',
       botId: SHARED_BOT_ID
     })
-    for (let index = 0; index < 4_096; index += 1) {
+    for (let index = 0; index < 4_095; index += 1) {
       issueSessionCallerToken({
         orcaSessionId: `session-fill-${index}`,
         processIncarnation: `inc-${index}`,
         botId: SHARED_BOT_ID
       })
     }
+    const newest = issueSessionCallerToken({
+      orcaSessionId: firstSession,
+      processIncarnation: 'inc-newest',
+      botId: SHARED_BOT_ID
+    })
     expect(resolveSessionCallerToken(oldest.token)).toBeNull()
+    expect(resolveSessionCallerToken(newest.token)).toEqual(newest.binding)
+    expect(getLatestCallerTokenForSessionLaunch(firstSession)).toBe(newest.token)
+
+    for (let index = 0; index < 4_096; index += 1) {
+      issueSessionCallerToken({
+        orcaSessionId: `session-fill-2-${index}`,
+        processIncarnation: `inc-2-${index}`,
+        botId: SHARED_BOT_ID
+      })
+    }
+    expect(resolveSessionCallerToken(newest.token)).toBeNull()
     expect(getLatestCallerTokenForSessionLaunch(firstSession)).toBeNull()
   })
 })

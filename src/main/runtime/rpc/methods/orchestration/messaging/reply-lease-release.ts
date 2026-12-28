@@ -25,7 +25,7 @@ import type { MessageRow } from '../../../../orchestration/db/orchestration-reco
 import { OrchestrationError } from '../../../../orchestration/orchestration-error'
 import type { OrcaRuntimeService } from '../../../../orca-runtime'
 import type { CrossBotAskWatchdog } from '../../../../orchestration/workers/turn-stops/cross-bot-ask-watchdog'
-import { cancelRuntimeWatchdogLease } from '../../../../orchestration/workers/turn-stops/harness-runtime-lifecycle'
+import { cancelRuntimeWatchdogLease } from '../../../../orchestration/workers/turn-stops/harness-rpc-activity-registry'
 import {
   anchorStagedReplyArtifactsToCas,
   cleanupUnverifiedStagedArtifacts,

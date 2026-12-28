@@ -49,7 +49,24 @@ import {
 type CallClient = Parameters<typeof callStructured>[2]
 
 function call(method: string, params: unknown, client: CallClient) {
-  return callStructured(method, params, client, {}, STRUCTURED_AGENT_SESSION_VISUAL_METHODS)
+  return callStructured(
+    method,
+    params,
+    client,
+    {
+      ensureStructuredAgentSessionHost: async () => {},
+      readAgentWorkspaceSet: async (botId: string) =>
+        botId === 'b1'
+          ? {
+              homeKey: 'folder:b1-home',
+              keys: new Set(['folder:b1-home', 'worktree:workspace-1']),
+              repoIds: new Set(),
+              groupIds: new Set()
+            }
+          : null
+    },
+    STRUCTURED_AGENT_SESSION_VISUAL_METHODS
+  )
 }
 
 let stateDirectory: string

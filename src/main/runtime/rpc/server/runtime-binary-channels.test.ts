@@ -3,14 +3,18 @@ import {
   BinaryChannelOpcode,
   decodeBinaryChannelFrame,
   encodeBinaryChannelFrame,
-  MAX_OPEN_BINARY_CHANNELS
+  MAX_OPEN_BINARY_CHANNELS,
+  RUNTIME_BINARY_CHANNELS_CAPABILITY
 } from '../../../../shared/remote-runtime/protocol/runtime-binary-channel'
+import { CLI_AGENT_CALLER_CLIENT_CAPABILITY } from '../../../../shared/remote-runtime/cli-agent-caller-capability'
+import { MAX_RUNTIME_CLIENT_CAPABILITIES } from '../../../../shared/rpc-contract/host-management/runtime-client-capabilities-params'
 import {
   encodeTerminalStreamFrame,
   TerminalStreamOpcode
 } from '../../../../shared/terminal/stream/terminal-stream-protocol'
 import { RuntimeBinaryChannels, type OpenedBinaryChannel } from './runtime-binary-channels'
 import { RuntimeBinaryMessageRouter } from './runtime-binary-message-router'
+import { resolveBinaryChannelCapabilities } from '../callers/runtime-client-capabilities'
 
 const input = (streamId: number, text: string): Uint8Array =>
   encodeTerminalStreamFrame({
@@ -115,5 +119,33 @@ describe('runtime binary channels', () => {
     expect(() => data(0, new Uint8Array())).toThrow(RangeError)
     expect(decodeBinaryChannelFrame(input(1, 'x'))).toBeNull()
     expect(decodeBinaryChannelFrame(frame.subarray(0, 7))).toBeNull()
+  })
+
+  it('preserves parent socket CLI-agent caller capability on binary channels even when omitted or capped', () => {
+    const cliSocketCaps = [
+      RUNTIME_BINARY_CHANNELS_CAPABILITY,
+      CLI_AGENT_CALLER_CLIENT_CAPABILITY
+    ] as const
+    const stripped = resolveBinaryChannelCapabilities(['agent-session.v1'], cliSocketCaps)
+    expect(stripped).toEqual(['agent-session.v1', CLI_AGENT_CALLER_CLIENT_CAPABILITY])
+
+    const saturatedRequest = Array.from(
+      { length: MAX_RUNTIME_CLIENT_CAPABILITIES },
+      (_, index) => `cap.dummy.${index}`
+    )
+    const saturated = resolveBinaryChannelCapabilities(saturatedRequest, cliSocketCaps)
+    expect(saturated).toHaveLength(MAX_RUNTIME_CLIENT_CAPABILITIES)
+    expect(saturated).toContain(CLI_AGENT_CALLER_CLIENT_CAPABILITY)
+
+    const { channels } = host()
+    const opened = channels.open('socket', 7, () => true, saturated)
+    expect('error' in opened ? opened : opened.capabilities.current).toContain(
+      CLI_AGENT_CALLER_CLIENT_CAPABILITY
+    )
+
+    const humanSocketCaps = [RUNTIME_BINARY_CHANNELS_CAPABILITY] as const
+    expect(resolveBinaryChannelCapabilities(['agent-session.v1'], humanSocketCaps)).toEqual([
+      'agent-session.v1'
+    ])
   })
 })

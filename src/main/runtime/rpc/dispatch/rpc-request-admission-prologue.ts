@@ -42,7 +42,7 @@ import {
 import { rpcCallContext } from '../rpc-call-context'
 import { resolveRpcCallerIdentity } from '../callers/rpc-caller-identity'
 import { teammateHomeFirst } from '../../../bots/team-share/teammate-home-first'
-import { enforceRpcDispatcherMandateGateway } from './mandate-gateway-guard'
+import { enforceRpcDispatcherMandateGateway } from './rpc-dispatcher-mandate-guard'
 
 const HOST_WINDOW_REFUSAL =
   "A teammate's pages and navigation stay on their own computer, never on the host's window."

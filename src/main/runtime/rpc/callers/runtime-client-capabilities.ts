@@ -1,3 +1,4 @@
+import { CLI_AGENT_CALLER_CLIENT_CAPABILITY } from '../../../../shared/remote-runtime/cli-agent-caller-capability'
 import type { RuntimeCapability } from '../../../../shared/remote-runtime/protocol/protocol-version'
 import {
   MAX_RUNTIME_CLIENT_CAPABILITIES,
@@ -15,6 +16,35 @@ export function parseRuntimeClientCapabilities(value: unknown): readonly Runtime
       capability.length <= MAX_RUNTIME_CLIENT_CAPABILITY_LENGTH
   )
   return capabilities.length === value.length ? capabilities : []
+}
+
+/** Retains parent-socket CLI-agent provenance so capability overrides cannot escalate to human UI. */
+export function preserveCliAgentCallerCapability(
+  capabilities: readonly RuntimeCapability[],
+  parentCapabilities: readonly RuntimeCapability[]
+): readonly RuntimeCapability[] {
+  if (
+    !parentCapabilities.includes(CLI_AGENT_CALLER_CLIENT_CAPABILITY) ||
+    capabilities.includes(CLI_AGENT_CALLER_CLIENT_CAPABILITY)
+  ) {
+    return capabilities
+  }
+  const capped =
+    capabilities.length >= MAX_RUNTIME_CLIENT_CAPABILITIES
+      ? capabilities.slice(0, MAX_RUNTIME_CLIENT_CAPABILITIES - 1)
+      : capabilities
+  return [...capped, CLI_AGENT_CALLER_CLIENT_CAPABILITY]
+}
+
+/** Resolves per-binary-channel capabilities while preserving parent-socket CLI-agent provenance. */
+export function resolveBinaryChannelCapabilities(
+  requestedCapabilities: unknown,
+  socketCapabilities: readonly RuntimeCapability[]
+): readonly RuntimeCapability[] {
+  const base = Array.isArray(requestedCapabilities)
+    ? parseRuntimeClientCapabilities(requestedCapabilities)
+    : socketCapabilities
+  return preserveCliAgentCallerCapability(base, socketCapabilities)
 }
 
 /** A connection owns support evidence; stream encodings still use their opening snapshot. */

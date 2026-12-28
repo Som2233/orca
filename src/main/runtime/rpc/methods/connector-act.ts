@@ -47,7 +47,7 @@ import {
   signedOutError
 } from './connector-act-error'
 import { orcaCloudNeedsSignIn } from '../../../../shared/bots/host-orca-sign-in'
-import { enforceActiveLeaseConnectorWriteGuard } from '../dispatch/mandate-gateway-guard'
+import { enforceActiveLeaseConnectorWriteGuard } from '../dispatch/rpc-dispatcher-mandate-guard'
 import { observeConnectorChallengeForHarness } from '../../orchestration/workers/turn-stops/auth-challenge-guard'
 
 export { actFailure, ConnectorActError } from './connector-act-error'
