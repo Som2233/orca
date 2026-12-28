@@ -48,7 +48,14 @@ export function issueSessionCallerToken(input: {
   if (callerTokenStore.size >= MAX_CALLER_TOKENS) {
     const oldest = callerTokenStore.keys().next().value
     if (oldest !== undefined) {
+      const oldestBinding = callerTokenStore.get(oldest)
       callerTokenStore.delete(oldest)
+      if (oldestBinding) {
+        const latestRaw = latestRawTokenBySession.get(oldestBinding.orcaSessionId)
+        if (latestRaw !== undefined && hashCallerToken(latestRaw) === oldest) {
+          latestRawTokenBySession.delete(oldestBinding.orcaSessionId)
+        }
+      }
     }
   }
   callerTokenStore.set(tokenHash, binding)
@@ -89,7 +96,18 @@ export function getLatestCallerTokenForSessionLaunch(
   orcaSessionId: string | null | undefined
 ): string | null {
   const trimmed = orcaSessionId?.trim()
-  return trimmed ? (latestRawTokenBySession.get(trimmed) ?? null) : null
+  if (!trimmed) {
+    return null
+  }
+  const raw = latestRawTokenBySession.get(trimmed)
+  if (raw === undefined) {
+    return null
+  }
+  if (!callerTokenStore.has(hashCallerToken(raw))) {
+    latestRawTokenBySession.delete(trimmed)
+    return null
+  }
+  return raw
 }
 
 export function resolveSessionCallerToken(
@@ -109,7 +127,16 @@ export function revokeSessionCallerToken(rawToken: string): boolean {
   if (!rawToken) {
     return false
   }
-  return callerTokenStore.delete(hashCallerToken(rawToken.trim()))
+  const tokenHash = hashCallerToken(rawToken.trim())
+  const existing = callerTokenStore.get(tokenHash)
+  const deleted = callerTokenStore.delete(tokenHash)
+  if (deleted && existing) {
+    const latestRaw = latestRawTokenBySession.get(existing.orcaSessionId)
+    if (latestRaw !== undefined && hashCallerToken(latestRaw) === tokenHash) {
+      latestRawTokenBySession.delete(existing.orcaSessionId)
+    }
+  }
+  return deleted
 }
 
 export function revokeCallerTokensForSession(orcaSessionId: string): number {

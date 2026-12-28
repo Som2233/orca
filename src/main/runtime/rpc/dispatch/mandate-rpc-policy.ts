@@ -87,6 +87,36 @@ export const HIGH_IMPACT_M3_METHODS: ReadonlySet<string> = new Set([
   'account.delete'
 ])
 
+/**
+ * Strictly read-only shared structured-chat viewing RPCs that a human teammate (`bot-share`)
+ * or owner teammate-view UI invokes to load and render a shared bot conversation.
+ * Downstream `admitBotShareCall` / `admitTeammateCall` enforces `SHARE_BY_SESSION` /
+ * `SHARE_SCOPED` / `SHARE_BY_ATTACHMENT` isolation immediately after the mandate gateway.
+ */
+const BOT_SHARE_HUMAN_UI_CHAT_READ_METHODS: ReadonlySet<string> = new Set([
+  'agentSession.history',
+  'agentSession.subscribe',
+  'agentSession.unsubscribe',
+  'agentSession.liveTextShown',
+  'agentSession.currentRequests',
+  'agentSession.options',
+  'agentSession.modelCatalog',
+  'agentSession.item',
+  'agentSession.find',
+  'agentSession.earlierOperations',
+  'agentSession.readVisual',
+  'agentSession.readVisualImage',
+  'agentSession.readDeliverableArtifact',
+  'agentSession.subscribeStatus',
+  'agentSession.subscribeTurnCompletions',
+  'agentSessionAttachment.read',
+  'agentSessionAttachment.readTextChunk'
+])
+
+export function isBotShareHumanUiChatReadMethod(method: string): boolean {
+  return BOT_SHARE_HUMAN_UI_CHAT_READ_METHODS.has(method)
+}
+
 export function isDirectExternalConnectorWrite(method: string, params: unknown): boolean {
   if (DIRECT_CONNECTOR_WRITE_METHODS.has(method)) {
     return true

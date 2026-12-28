@@ -12,7 +12,11 @@ import {
   ORCA_SESSION_CALLER_TOKEN_ENV
 } from './caller-session-token-registry'
 import { enforceMandateGateway } from './mandate-gateway-guard'
-import { isDirectExternalConnectorWrite, isWriteRpcMethod } from './mandate-rpc-policy'
+import {
+  isBotShareHumanUiChatReadMethod,
+  isDirectExternalConnectorWrite,
+  isWriteRpcMethod
+} from './mandate-rpc-policy'
 
 type GuardableRuntime = {
   getOrchestrationDb?: () => OrchestrationDb
@@ -105,26 +109,35 @@ function resolveMandateRequestTarget(
 }
 
 /**
- * Transport-proven human UI callers (local desktop renderer, paired desktop/phone without CLI
- * agent capability, non-plugin, non-bot-share) are not agent subprocesses and never hold
- * ORCA_SESSION_CALLER_TOKEN. When no caller token, orchestration caller, compatibility session
- * evidence, or M3 grant token is attached, do not apply bot caller-token fencing or bot mandate
- * caps to UI requests that merely reference a bot's `sessionId` or `botId`.
+ * Transport-proven human UI callers (never CLI, paired CLI agent, or plugins) never hold
+ * ORCA_SESSION_CALLER_TOKEN. Host human UI callers (desktop, paired desktop/phone) are exempt
+ * from bot caller-token fencing and bot mandate caps when no token/compat/M3/orchestration
+ * identity is attached; human `bot-share` UI callers are exempt ONLY for strictly read-only
+ * shared chat-viewing RPCs (without `targetResourceKey`), while write/mutation RPCs stay fenced.
  */
-function isExemptHostHumanUiCaller(
+function isExemptHumanUiCaller(
+  method: string,
   target: Pick<
     ResolvedMandateRequestTarget,
-    'callerToken' | 'compatAgentSessionId' | 'm3GrantToken'
+    'callerToken' | 'compatAgentSessionId' | 'm3GrantToken' | 'targetResourceKey'
   >,
   meta?: RpcDispatcherMandateMeta
 ): boolean {
-  if (target.callerToken || target.compatAgentSessionId || target.m3GrantToken) {
+  if (
+    target.callerToken ||
+    target.compatAgentSessionId ||
+    target.m3GrantToken ||
+    meta?.caller !== undefined
+  ) {
     return false
   }
-  if (meta?.caller !== undefined || meta?.callerScope?.kind === 'bot-share') {
+  if (!isPersonRpcCaller({ caller: meta?.transportCaller, plugin: meta?.plugin })) {
     return false
   }
-  return isPersonRpcCaller({ caller: meta?.transportCaller, plugin: meta?.plugin })
+  if (meta?.callerScope?.kind === 'bot-share') {
+    return !target.targetResourceKey && isBotShareHumanUiChatReadMethod(method)
+  }
+  return true
 }
 
 function resolveActiveBundledBotId(
@@ -208,7 +221,7 @@ export function enforceRpcDispatcherMandateGateway(
     return
   }
   const target = resolveMandateRequestTarget(params, meta)
-  if (isExemptHostHumanUiCaller(target, meta)) {
+  if (isExemptHumanUiCaller(method, target, meta)) {
     return
   }
   if (!target.callerToken && !target.callerSessionId && !target.paramBotId && !target.scopeBotId) {
