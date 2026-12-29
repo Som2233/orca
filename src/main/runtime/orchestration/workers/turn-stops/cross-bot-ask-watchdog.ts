@@ -7,11 +7,17 @@ import {
   cascadeQueuedSameSessionLeasesToTerminalState,
   type CascadedQueuedLeaseRef
 } from '../../../../bots/execution-surface-lock-handover'
+import {
+  cancelSameSessionWatchdogTimers,
+  hasFrozenSameSessionLease
+} from '../../../../bots/execution-surface-session-fencing'
 import { runLifecycleWriteTransaction } from '../../db/lifecycle-write-transaction-runner'
 import type { OrchestrationDb } from '../../db/orchestration-db'
 import {
+  applySlaExpiryIfActiveAndUnfrozenInTx,
   buildIgnoredCommandFailureOutcome,
-  cleanupCascadedWatchdogLeases,
+  checkCommandFailureEntryGuard,
+  cleanupAbnormalWatchdogLeases,
   executeDeadlockInterruptEffects,
   handleLiveSlaLiveness,
   ignoredInactiveSlaResult,
@@ -28,7 +34,6 @@ import {
   type HostActivitySource,
   type RecordCommandFailureInput
 } from './cross-bot-ask-watchdog-types'
-import { cancelRuntimeWatchdogLease } from './harness-rpc-activity-registry'
 
 const EMPTY_CASCADED_LEASES: readonly CascadedQueuedLeaseRef[] = []
 
@@ -128,26 +133,33 @@ export class CrossBotAskWatchdog {
    */
   async recordCommandFailure(input: RecordCommandFailureInput): Promise<CommandFailureOutcome> {
     const now = input.now ?? this.nowFn()
+    const entryIgnored = checkCommandFailureEntryGuard(this.db, input.askId)
+    if (entryIgnored) {
+      return entryIgnored
+    }
     const prevCommand = this.lastFailedCommand.get(input.askId)
     const state = runLifecycleWriteTransaction(this.db.db, 'watchdog_command_failure', () => {
       const row = this.db.db
         .prepare(
           `SELECT state, consecutive_same_cmd_failures, tool_steps_since_progress, last_failure_diff_fingerprint
-           FROM cross_bot_watchdog_leases
-           WHERE ask_id = ?`
+           FROM cross_bot_watchdog_leases WHERE ask_id = ?`
         )
         .get(input.askId)
       if (!row) {
         throw new Error(`Watchdog lease ${input.askId} not found`)
       }
-      if (!isActiveWatchdogLeaseState(row.state)) {
+      const currentLease = getWatchdogLease(this.db, input.askId)!
+      if (
+        !isActiveWatchdogLeaseState(row.state) ||
+        hasFrozenSameSessionLease(this.db, currentLease)
+      ) {
         return {
           ignored: true,
           diffChangedReset: false,
           consecutiveSameCmdFailures: Number(row.consecutive_same_cmd_failures),
           toolStepsSinceProgress: Number(row.tool_steps_since_progress),
           shouldInterrupt: false,
-          lease: getWatchdogLease(this.db, input.askId)!,
+          lease: currentLease,
           cascaded: EMPTY_CASCADED_LEASES
         }
       }
@@ -211,10 +223,9 @@ export class CrossBotAskWatchdog {
     this.lastFailedCommand.set(input.askId, input.commandKey)
     let interruptStrategy: CommandFailureOutcome['interruptStrategy'] = 'none'
     if (state.shouldInterrupt) {
-      this.cancelSlaTimer(input.askId)
-      cancelRuntimeWatchdogLease(this.db, input.askId)
-      await cleanupCascadedWatchdogLeases(
+      await cleanupAbnormalWatchdogLeases(
         this.db,
+        state.lease,
         state.cascaded,
         (askId) => this.cancelSlaTimer(askId),
         this.options.pathOptions
@@ -243,9 +254,10 @@ export class CrossBotAskWatchdog {
   scheduleSlaTimer(
     askId: string,
     deadlineAt: number,
-    onDeadline: () => void | Promise<void>
+    onDeadline: () => void | Promise<void>,
+    referenceNow?: number
   ): void {
-    this.slaTimers.schedule(askId, deadlineAt, onDeadline)
+    this.slaTimers.schedule(askId, deadlineAt, onDeadline, referenceNow)
   }
 
   cancelSlaTimer(askId: string): boolean {
@@ -265,36 +277,20 @@ export class CrossBotAskWatchdog {
     if (!initial) {
       throw new Error(`Watchdog lease ${input.askId} not found`)
     }
-    if (!isActiveWatchdogLeaseState(initial.state)) {
+    if (!isActiveWatchdogLeaseState(initial.state) || hasFrozenSameSessionLease(this.db, initial)) {
       return ignoredInactiveSlaResult('unverifiable', initial)
     }
     const liveness = await input.probeLiveness()
     if (liveness === 'exited') {
-      const outcome = runLifecycleWriteTransaction(this.db.db, 'watchdog_sla_expired', () => {
-        const res = this.db.db
-          .prepare(
-            `UPDATE cross_bot_watchdog_leases
-             SET state = 'expired', bound_turn_id = NULL, lease_epoch = lease_epoch + 1, updated_at = ?
-             WHERE ask_id = ? AND state IN ('active', 'nudged')`
-          )
-          .run(now, input.askId)
-        const current = getWatchdogLease(this.db, input.askId)!
-        if (Number(res.changes) === 0) {
-          return { transitioned: false, lease: current, cascaded: EMPTY_CASCADED_LEASES }
-        }
-        const cascaded = cascadeQueuedSameSessionLeasesToTerminalState(
-          this.db,
-          current,
-          'expired',
-          now
-        )
-        return { transitioned: true, lease: current, cascaded }
-      })
+      const outcome = runLifecycleWriteTransaction(this.db.db, 'watchdog_sla_expired', () =>
+        applySlaExpiryIfActiveAndUnfrozenInTx(this.db, input.askId, now)
+      )
       if (!outcome.transitioned) {
         return ignoredInactiveSlaResult(liveness, outcome.lease)
       }
-      await cleanupCascadedWatchdogLeases(
+      await cleanupAbnormalWatchdogLeases(
         this.db,
+        outcome.lease,
         outcome.cascaded,
         (askId) => this.cancelSlaTimer(askId),
         this.options.pathOptions
@@ -308,7 +304,7 @@ export class CrossBotAskWatchdog {
     }
     if (liveness === 'live') {
       const lease = getWatchdogLease(this.db, input.askId)!
-      if (!isActiveWatchdogLeaseState(lease.state)) {
+      if (!isActiveWatchdogLeaseState(lease.state) || hasFrozenSameSessionLease(this.db, lease)) {
         return ignoredInactiveSlaResult(liveness, lease)
       }
       return handleLiveSlaLiveness(this.db, input, lease, this.options.interruptTurn)
@@ -317,6 +313,7 @@ export class CrossBotAskWatchdog {
     if (!escalated) {
       return ignoredInactiveSlaResult(liveness, getWatchdogLease(this.db, input.askId)!)
     }
+    cancelSameSessionWatchdogTimers(this.db, escalated, (id) => this.cancelSlaTimer(id))
     return { liveness, action: 'escalated_frozen', allowRedispatch: false, lease: escalated }
   }
 }

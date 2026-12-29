@@ -1,5 +1,5 @@
 // Leaf hook registry for harness runtime RPC activity & watchdog lease timers (breaks module cycles).
-import type { WatchdogLeaseRecord } from '../../../../bots/execution-surface-provisioner'
+import type { WatchdogLeaseRecord } from '../../../../bots/execution-surface-lease-record'
 import type { OrchestrationDb } from '../../db/orchestration-db'
 
 export type RuntimeRpcActivityLookup = {
@@ -9,7 +9,7 @@ export type RuntimeRpcActivityLookup = {
 
 type HarnessRuntimeHooks = {
   recordRpcActivity: (lookup: RuntimeRpcActivityLookup) => number
-  armWatchdogLease: (lease: WatchdogLeaseRecord) => boolean
+  armWatchdogLease: (lease: WatchdogLeaseRecord, referenceNow?: number) => boolean
   cancelWatchdogLease: (askId: string) => boolean
 }
 
@@ -31,9 +31,13 @@ export function recordRuntimeRpcActivity(
   return hooksByDb.get(db)?.recordRpcActivity(lookup) ?? 0
 }
 
-/** Arms the live runtime watchdog SLA timer for a newly acquired cross-bot lease. */
-export function armRuntimeWatchdogLease(db: OrchestrationDb, lease: WatchdogLeaseRecord): boolean {
-  return hooksByDb.get(db)?.armWatchdogLease(lease) ?? false
+/** Arms the live runtime watchdog SLA timer for a newly acquired or resumed cross-bot lease. */
+export function armRuntimeWatchdogLease(
+  db: OrchestrationDb,
+  lease: WatchdogLeaseRecord,
+  referenceNow?: number
+): boolean {
+  return hooksByDb.get(db)?.armWatchdogLease(lease, referenceNow) ?? false
 }
 
 /** Cancels any armed live runtime watchdog SLA timer for `askId`. */

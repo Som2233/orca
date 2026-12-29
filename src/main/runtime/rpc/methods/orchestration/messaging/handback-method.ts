@@ -1,6 +1,8 @@
 import type { z } from 'zod'
 import { HandBackParams } from '../../../../../../shared/rpc-contract/orchestration/orchestration-params'
 import { releaseCrossBotDispatchLeaseOnSettlement } from '../../../../../bots/cross-bot-dispatch-surface-lifecycle'
+import { getWatchdogLease } from '../../../../../bots/execution-surface-provisioner'
+import { cancelSameSessionWatchdogTimers } from '../../../../../bots/execution-surface-session-fencing'
 import { recordOrchestrationHandBack } from '../../../../orchestration/db/messages/helper-mailbox-hand-back'
 import { freezeLeaseForAuthChallenge } from '../../../../orchestration/workers/turn-stops/auth-challenge-guard'
 import { cancelRuntimeWatchdogLease } from '../../../../orchestration/workers/turn-stops/harness-rpc-activity-registry'
@@ -25,7 +27,12 @@ export async function executeOrchestrationHandBack(
     from: params.from
   })
   if (params.reason === 'auth_challenge' && result.leasePaused) {
-    cancelRuntimeWatchdogLease(db, params.id)
+    const pausedLease = getWatchdogLease(db, params.id)
+    if (pausedLease) {
+      cancelSameSessionWatchdogTimers(db, pausedLease)
+    } else {
+      cancelRuntimeWatchdogLease(db, params.id)
+    }
     await freezeLeaseForAuthChallenge(db, {
       askId: params.id,
       reason: 'auth_challenge',

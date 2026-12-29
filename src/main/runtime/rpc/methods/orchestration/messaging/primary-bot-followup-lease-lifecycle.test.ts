@@ -660,9 +660,20 @@ describe('primary bot follow-up watchdog lease closure (B-01) and dual-lease que
       processIncarnation: 'inc-2fa',
       botId: 'docs'
     })
+    // Queue a side active lease BEFORE 2FA freeze so both rows exist on the session.
+    acquireFencedResourceLease(mail.db, {
+      askId: 'ask_side_active_1',
+      targetBot: 'docs',
+      targetChatId: `orca_session_id:${DOCS_REQUEST}`,
+      orcaSessionId: DOCS_REQUEST,
+      boundProcessIncarnation: 'inc-2fa',
+      primarySurfaceKind: 'chat_only',
+      slaTier: 'light',
+      now: 1500
+    })
     pauseForAuthChallenge(mail.db, msg1.message.id, 2000)
 
-    // Queued follow-up on the SAME session MUST still be rejected while frozen by 2FA.
+    // Queued follow-up on the SAME session MUST still be rejected while frozen by 2FA (exclusive & non-exclusive).
     await expect(
       mail.send(RANGER_THREAD, {
         to: 'bot:Docs',
@@ -673,18 +684,20 @@ describe('primary bot follow-up watchdog lease closure (B-01) and dual-lease que
         body: 'Must not bypass 2FA'
       })
     ).rejects.toMatchObject({ code: 'surface_lock_conflict' })
+    expect(() =>
+      acquireFencedResourceLease(mail.db, {
+        askId: 'ask_side_after_2fa',
+        targetBot: 'docs',
+        targetChatId: `orca_session_id:${DOCS_REQUEST}`,
+        orcaSessionId: DOCS_REQUEST,
+        boundProcessIncarnation: 'inc-2fa',
+        primarySurfaceKind: 'chat_only',
+        slaTier: 'light',
+        now: 3000
+      })
+    ).toThrowError(expect.objectContaining({ code: 'surface_lock_conflict' }))
 
-    // Even if another active non-exclusive lease exists on the session, paused_auth_challenge wins Priority 0.
-    acquireFencedResourceLease(mail.db, {
-      askId: 'ask_side_active_1',
-      targetBot: 'docs',
-      targetChatId: `orca_session_id:${DOCS_REQUEST}`,
-      orcaSessionId: DOCS_REQUEST,
-      boundProcessIncarnation: 'inc-2fa',
-      primarySurfaceKind: 'chat_only',
-      slaTier: 'light',
-      now: 3000
-    })
+    // Even when a pre-queued active non-exclusive lease exists on the session, paused_auth_challenge wins Priority 0.
     const frozenRes = await dispatchGuardedWrite(dispatcher, {
       sessionId: DOCS_REQUEST,
       callerToken: issued.token
@@ -694,7 +707,7 @@ describe('primary bot follow-up watchdog lease closure (B-01) and dual-lease que
       expect(frozenRes.error.message).toMatch(/paused_auth_challenge.*fenced/i)
     }
 
-    // Escalated lease also takes priority over a newer active lease on another session.
+    // Escalated lease blocks new admission (B-R3-03) and still takes Priority 0 over a pre-queued active lease.
     const escToken = issueSessionCallerToken({
       orcaSessionId: THIRD_SESSION,
       processIncarnation: 'inc-esc',
@@ -710,17 +723,29 @@ describe('primary bot follow-up watchdog lease closure (B-01) and dual-lease que
       slaTier: 'light',
       now: 1000
     })
-    escalateUnverifiableSla(mail.db, 'ask_esc_1', 1500)
     acquireFencedResourceLease(mail.db, {
-      askId: 'ask_esc_newer_active',
+      askId: 'ask_esc_pre_queued_active',
       targetBot: 'ops',
       targetChatId: `orca_session_id:${THIRD_SESSION}`,
       orcaSessionId: THIRD_SESSION,
       boundProcessIncarnation: 'inc-esc',
       primarySurfaceKind: 'chat_only',
       slaTier: 'light',
-      now: 2500
+      now: 1200
     })
+    escalateUnverifiableSla(mail.db, 'ask_esc_1', 1500)
+    expect(() =>
+      acquireFencedResourceLease(mail.db, {
+        askId: 'ask_esc_newer_active',
+        targetBot: 'ops',
+        targetChatId: `orca_session_id:${THIRD_SESSION}`,
+        orcaSessionId: THIRD_SESSION,
+        boundProcessIncarnation: 'inc-esc',
+        primarySurfaceKind: 'chat_only',
+        slaTier: 'light',
+        now: 2500
+      })
+    ).toThrowError(expect.objectContaining({ code: 'surface_lock_conflict' }))
     const escRes = await dispatchGuardedWrite(dispatcher, {
       sessionId: THIRD_SESSION,
       callerToken: escToken.token
@@ -730,7 +755,7 @@ describe('primary bot follow-up watchdog lease closure (B-01) and dual-lease que
       expect(escRes.error.message).toMatch(/escalated.*fenced/i)
     }
 
-    // Expired lease also takes priority over a newer active lease on the same session.
+    // Expired lease blocks new admission (B-R3-03) and still takes Priority 0 over an active row on the session.
     const expToken = issueSessionCallerToken({
       orcaSessionId: DOCS_THREAD,
       processIncarnation: 'inc-exp',
@@ -746,21 +771,33 @@ describe('primary bot follow-up watchdog lease closure (B-01) and dual-lease que
       slaTier: 'light',
       now: 1000
     })
-    mail.db.db
-      .prepare(
-        `UPDATE cross_bot_watchdog_leases SET state = 'expired', updated_at = 1500 WHERE ask_id = 'ask_exp_1'`
-      )
-      .run()
     acquireFencedResourceLease(mail.db, {
-      askId: 'ask_exp_newer_active',
+      askId: 'ask_exp_pre_queued_active',
       targetBot: 'docs',
       targetChatId: `orca_session_id:${DOCS_THREAD}`,
       orcaSessionId: DOCS_THREAD,
       boundProcessIncarnation: 'inc-exp',
       primarySurfaceKind: 'chat_only',
       slaTier: 'light',
-      now: 2500
+      now: 1200
     })
+    mail.db.db
+      .prepare(
+        `UPDATE cross_bot_watchdog_leases SET state = 'expired', updated_at = 1500 WHERE ask_id = 'ask_exp_1'`
+      )
+      .run()
+    expect(() =>
+      acquireFencedResourceLease(mail.db, {
+        askId: 'ask_exp_newer_active',
+        targetBot: 'docs',
+        targetChatId: `orca_session_id:${DOCS_THREAD}`,
+        orcaSessionId: DOCS_THREAD,
+        boundProcessIncarnation: 'inc-exp',
+        primarySurfaceKind: 'chat_only',
+        slaTier: 'light',
+        now: 2500
+      })
+    ).toThrowError(expect.objectContaining({ code: 'surface_lock_conflict' }))
     const expRes = await dispatchGuardedWrite(dispatcher, {
       sessionId: DOCS_THREAD,
       callerToken: expToken.token

@@ -268,13 +268,25 @@ export async function releaseCrossBotDispatchLeaseOnSettlement(
   options?: { pathOptions?: MountPathValidationOptions; now?: number }
 ): Promise<{ released: boolean; lease: WatchdogLeaseRecord | null; timerCancelled: boolean }> {
   const existing = getWatchdogLease(db, askId)
-  if (!existing || (existing.state !== 'active' && existing.state !== 'nudged')) {
+  if (!existing) {
+    return { released: false, lease: null, timerCancelled: false }
+  }
+  if (existing.state === 'expired' || existing.state === 'interrupted') {
+    const timerCancelled = cancelRuntimeWatchdogLease(db, askId)
+    await abortWatchdogLeaseStagingDirs(existing, options?.pathOptions)
+    return { released: false, lease: existing, timerCancelled }
+  }
+  if (existing.state !== 'active' && existing.state !== 'nudged') {
     return { released: false, lease: existing, timerCancelled: false }
   }
   const timerCancelled = cancelRuntimeWatchdogLease(db, askId)
   const resolved = resolveLeaseIfActive(db, askId, options?.now)
   if (!resolved) {
-    return { released: false, lease: getWatchdogLease(db, askId), timerCancelled }
+    const latest = getWatchdogLease(db, askId)
+    if (latest?.state === 'expired' || latest?.state === 'interrupted') {
+      await abortWatchdogLeaseStagingDirs(latest, options?.pathOptions)
+    }
+    return { released: false, lease: latest, timerCancelled }
   }
   await abortWatchdogLeaseStagingDirs(existing, options?.pathOptions)
   return { released: true, lease: resolved, timerCancelled }

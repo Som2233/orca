@@ -1,10 +1,11 @@
 // Constants, SLA tier override resolution, and contract types for CrossBotAskWatchdog (SRC-17).
-import type { BotCapabilitySlaTier } from '#shared/bot-capabilities/bot-capabilities-types'
 import type { MountPathValidationOptions } from '../../../../bot-capabilities/mount-path-policy'
 import {
-  SLA_TIER_DEADLINE_MS,
+  resolveEffectiveSlaMs,
   type WatchdogLeaseRecord
-} from '../../../../bots/execution-surface-provisioner'
+} from '../../../../bots/execution-surface-lease-record'
+
+export { resolveEffectiveSlaMs }
 
 export const WATCHDOG_LEASE_TTL_MS = 3 * 60 * 1000
 export const WATCHDOG_CONSECUTIVE_FAILURE_THRESHOLD = 3
@@ -12,21 +13,6 @@ export const WATCHDOG_STALL_TOOL_STEPS_THRESHOLD = 12
 
 export type HostActivitySource = 'tool_hook' | 'structured_stream' | 'rpc_call' | 'pty_output'
 export type WatchdogLivenessState = 'exited' | 'live' | 'unverifiable'
-
-/** Resolves effective SLA deadline honoring manifest/bundle slaOverrideMs over the 4 default tiers. */
-export function resolveEffectiveSlaMs(input: {
-  slaTier: BotCapabilitySlaTier
-  manifestSlaOverrideMs?: number | null
-  bundleSlaOverrideMs?: number | null
-}): number {
-  if (typeof input.manifestSlaOverrideMs === 'number' && input.manifestSlaOverrideMs > 0) {
-    return input.manifestSlaOverrideMs
-  }
-  if (typeof input.bundleSlaOverrideMs === 'number' && input.bundleSlaOverrideMs > 0) {
-    return input.bundleSlaOverrideMs
-  }
-  return SLA_TIER_DEADLINE_MS[input.slaTier]
-}
 
 export type RecordCommandFailureInput = {
   askId: string

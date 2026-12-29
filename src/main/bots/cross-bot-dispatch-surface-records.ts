@@ -115,6 +115,20 @@ export function findActiveAnchorBinding(
 }
 
 export const QUEUED_SURFACE_LOCK_KEY_FIELD = 'queuedSurfaceLockKey'
+export const SLA_OVERRIDE_MS_FIELD = 'slaOverrideMs'
+
+export function parseSlaOverrideMs(mountedResourcesJson: string): number | null {
+  try {
+    const parsed: unknown = JSON.parse(mountedResourcesJson)
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return null
+    }
+    const raw = Object.fromEntries(Object.entries(parsed))[SLA_OVERRIDE_MS_FIELD]
+    return typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? raw : null
+  } catch {
+    return null
+  }
+}
 
 export function parseWritablePathsFromLease(mountedResourcesJson: string): string[] {
   try {

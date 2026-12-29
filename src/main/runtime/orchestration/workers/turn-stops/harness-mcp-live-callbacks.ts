@@ -2,6 +2,7 @@
 import { BotCapabilityBundleStore } from '../../../../bot-capabilities/bot-capability-bundle-store'
 import { releaseCrossBotDispatchLeaseOnSettlement } from '../../../../bots/cross-bot-dispatch-surface-lifecycle'
 import { getWatchdogLease } from '../../../../bots/execution-surface-provisioner'
+import { cancelSameSessionWatchdogTimers } from '../../../../bots/execution-surface-session-fencing'
 import type {
   HarnessMcpToolContext,
   OrcaHarnessMcpDeps
@@ -137,8 +138,13 @@ export function buildLiveHarnessMcpCallbacks(
         from: ctx.orcaSessionId ? `orca_session_id:${ctx.orcaSessionId}` : undefined
       })
       if (reason === 'auth_challenge' && result.leasePaused) {
-        watchdog.cancelSlaTimer(askId)
-        cancelRuntimeWatchdogLease(db, askId)
+        const pausedLease = getWatchdogLease(db, askId)
+        if (pausedLease) {
+          cancelSameSessionWatchdogTimers(db, pausedLease, (id) => watchdog.cancelSlaTimer(id))
+        } else {
+          watchdog.cancelSlaTimer(askId)
+          cancelRuntimeWatchdogLease(db, askId)
+        }
         await freezeLeaseForAuthChallenge(db, {
           askId,
           reason: 'auth_challenge',

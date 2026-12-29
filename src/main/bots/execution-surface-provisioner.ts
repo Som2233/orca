@@ -1,12 +1,13 @@
-import type { BotCapabilitySlaTier } from '#shared/bot-capabilities/bot-capabilities-types'
 import type { MountPathValidationOptions } from '../bot-capabilities/mount-path-policy'
 import { runLifecycleWriteTransaction } from '../runtime/orchestration/db/lifecycle-write-transaction-runner'
 import type { OrchestrationDb } from '../runtime/orchestration/db/orchestration-db'
-import type { TaskPrimarySurfaceKind } from '../runtime/orchestration/db/orchestration-records'
 import { OrchestrationError } from '../runtime/orchestration/orchestration-error'
-import { cancelRuntimeWatchdogLease } from '../runtime/orchestration/workers/turn-stops/harness-rpc-activity-registry'
 import {
+  DEFAULT_LEASE_HEARTBEAT_TTL_MS,
+  LEASE_SELECT_COLUMNS,
+  SLA_TIER_DEADLINE_MS,
   toWatchdogLeaseRecord,
+  type AcquireFencedResourceLeaseInput,
   type WatchdogLeaseRecord,
   type WatchdogLeaseState
 } from './execution-surface-lease-record'
@@ -16,6 +17,12 @@ import {
   readMaxLeaseEpochForLock,
   resolveSameSessionQueuedSurfaceLock
 } from './execution-surface-lock-handover'
+import {
+  assertTargetSessionNotFenced,
+  cancelSameSessionWatchdogTimers,
+  hasFrozenSameSessionLease
+} from './execution-surface-session-fencing'
+import { applyAuthChallengeLeaseResumeInTx } from './execution-surface-sla-refresh'
 import {
   abortStagedWritableDir,
   commitStagedWritableDir,
@@ -29,45 +36,16 @@ export {
   prepareStagedWritableDir,
   type CommitStagedWritableDirOptions
 } from './execution-surface-staging'
-export type { WatchdogLeaseRecord, WatchdogLeaseState } from './execution-surface-lease-record'
-
-const DEFAULT_LEASE_HEARTBEAT_TTL_MS = 3 * 60 * 1000
-
-export const SLA_TIER_DEADLINE_MS: Readonly<Record<BotCapabilitySlaTier, number>> = {
-  light: 5 * 60 * 1000,
-  routine_ops: 10 * 60 * 1000,
-  deep_work: 20 * 60 * 1000,
-  heavy_batch: 45 * 60 * 1000
-}
-
-const LEASE_SELECT = `ask_id, dispatch_id, target_bot, target_chat_id, pane_key, orca_session_id,
-  bound_process_incarnation, bound_turn_id, primary_surface_kind, mounted_resources_json,
-  surface_lock_key, lease_epoch, tainted_external, sla_tier, sla_deadline_at, heartbeat_at,
-  expires_at, state, last_failure_diff_fingerprint, updated_at`
-
-export type AcquireFencedResourceLeaseInput = {
-  askId: string
-  dispatchId?: string | null
-  targetBot: string
-  targetChatId: string
-  paneKey?: string | null
-  orcaSessionId?: string | null
-  boundProcessIncarnation?: string | null
-  boundTurnId?: string | null
-  primarySurfaceKind: TaskPrimarySurfaceKind
-  mountedResources?: Record<string, unknown>
-  exclusiveResources?: readonly string[]
-  surfaceLockKey?: string | null
-  taintedExternal?: boolean
-  slaTier: BotCapabilitySlaTier
-  slaOverrideMs?: number
-  leaseTtlMs?: number
-  now?: number
-}
+export {
+  SLA_TIER_DEADLINE_MS,
+  type AcquireFencedResourceLeaseInput,
+  type WatchdogLeaseRecord,
+  type WatchdogLeaseState
+} from './execution-surface-lease-record'
 
 export function getWatchdogLease(db: OrchestrationDb, askId: string): WatchdogLeaseRecord | null {
   const row = db.db
-    .prepare(`SELECT ${LEASE_SELECT} FROM cross_bot_watchdog_leases WHERE ask_id = ?`)
+    .prepare(`SELECT ${LEASE_SELECT_COLUMNS} FROM cross_bot_watchdog_leases WHERE ask_id = ?`)
     .get(askId)
   return toWatchdogLeaseRecord(row)
 }
@@ -90,6 +68,12 @@ export function acquireFencedResourceLease(
   const db = orchestrationDb.db
   try {
     return runLifecycleWriteTransaction(db, 'acquire_fenced_resource_lease', () => {
+      assertTargetSessionNotFenced(orchestrationDb, {
+        askId: input.askId,
+        targetBot: input.targetBot,
+        targetChatId: input.targetChatId,
+        orcaSessionId: input.orcaSessionId
+      })
       const { queueLockOnSameSession } = lockKey
         ? resolveSameSessionQueuedSurfaceLock(orchestrationDb, {
             askId: input.askId,
@@ -102,7 +86,8 @@ export function acquireFencedResourceLease(
       const persistedLockKey = queueLockOnSameSession ? null : lockKey
       const mountedResourcesJson = buildLeaseMountedResourcesJson(
         input.mountedResources,
-        queueLockOnSameSession ? lockKey : null
+        queueLockOnSameSession ? lockKey : null,
+        input.slaOverrideMs
       )
       const nextEpoch = lockKey ? readMaxLeaseEpochForLock(orchestrationDb, lockKey) + 1 : 1
       db.prepare(
@@ -195,6 +180,13 @@ function tryTransitionLeaseState(
           : `Watchdog lease ${input.askId} was not found.`
       )
     }
+    if (
+      input.ignoreInvalid &&
+      input.to === 'escalated' &&
+      hasFrozenSameSessionLease(orchestrationDb, current)
+    ) {
+      return null
+    }
     const nextIncarnation =
       input.boundProcessIncarnation !== undefined
         ? input.boundProcessIncarnation
@@ -211,7 +203,7 @@ function tryTransitionLeaseState(
     return getWatchdogLease(orchestrationDb, input.askId)!
   })
   if (updated && (input.to === 'paused_auth_challenge' || input.to === 'escalated')) {
-    cancelRuntimeWatchdogLease(orchestrationDb, input.askId)
+    cancelSameSessionWatchdogTimers(orchestrationDb, updated)
   }
   return updated
 }
@@ -233,16 +225,16 @@ export const pauseForAuthChallenge = (db: OrchestrationDb, askId: string, now = 
 export const resumeFromAuthChallenge = (
   db: OrchestrationDb,
   askId: string,
-  input: { boundTurnId?: string | null; boundProcessIncarnation?: string | null; now?: number } = {}
-) =>
-  transitionLeaseState(db, {
-    askId,
-    allowedFrom: ['paused_auth_challenge'],
-    to: 'active',
-    boundTurnId: input.boundTurnId ?? null,
-    boundProcessIncarnation: input.boundProcessIncarnation,
-    now: input.now
-  })
+  input: {
+    boundTurnId?: string | null
+    boundProcessIncarnation?: string | null
+    slaOverrideMs?: number
+    now?: number
+  } = {}
+): WatchdogLeaseRecord =>
+  runLeaseMutation(db, 'resume_watchdog_lease_auth_challenge', () =>
+    applyAuthChallengeLeaseResumeInTx(db, askId, input, input.now ?? Date.now())
+  )
 
 export const escalateUnverifiableSla = (db: OrchestrationDb, askId: string, now = Date.now()) =>
   transitionLeaseState(db, {
@@ -318,7 +310,12 @@ export class ExecutionSurfaceProvisioner {
 
   resumeFromAuthChallenge = (
     askId: string,
-    input?: { boundTurnId?: string | null; boundProcessIncarnation?: string | null; now?: number }
+    input?: {
+      boundTurnId?: string | null
+      boundProcessIncarnation?: string | null
+      slaOverrideMs?: number
+      now?: number
+    }
   ) => resumeFromAuthChallenge(this.orchestrationDb, askId, input)
 
   escalateUnverifiableSla = (askId: string, now?: number) =>

@@ -123,7 +123,7 @@ describe('Round 2 2FA SLA guard, handback lease release, and monotonic handover 
       })
     ).toThrowError(expect.objectContaining({ code: 'surface_lock_conflict' }))
 
-    // Owner finishes 2FA -> resumeRuntimeAuthChallengeLease succeeds and re-arms SLA timer.
+    // Owner finishes 2FA after original 5m SLA -> resume refreshes deadlines and stays active past real tick.
     const resumed = resumeRuntimeAuthChallengeLease(db, {
       askId: 'ask_2fa_sla',
       newTurnId: 'turn-2fa-2',
@@ -134,6 +134,13 @@ describe('Round 2 2FA SLA guard, handback lease release, and monotonic handover 
       boundTurnId: 'turn-2fa-2',
       leaseEpoch: frozen.frozenEpoch + 1
     })
+    expect(resumed.slaDeadlineAt).toBeGreaterThan(1_002_000)
+    expect(resumed.expiresAt).toBeGreaterThan(1_002_000)
+    await new Promise<void>((resolve) => {
+      // ast-grep-ignore: test-no-real-time-wait -- B-R3-01 waits a real macrotask tick to prove no 0ms SLA timer fires on resume
+      setTimeout(resolve, 35)
+    })
+    expect(getWatchdogLease(db, 'ask_2fa_sla')?.state).toBe('active')
     expect(cancelRuntimeWatchdogLease(db, 'ask_2fa_sla')).toBe(true)
 
     // TOCTOU race: lease pauses for 2FA while probeLiveness() is awaiting -> SQL guard ignores expiry.

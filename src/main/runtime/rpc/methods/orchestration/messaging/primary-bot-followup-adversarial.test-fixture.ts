@@ -15,6 +15,8 @@ export async function seedWorkerBundle(
     writablePaths?: string[]
     exclusiveResources?: string[]
     maxMandateTier?: BotCapabilityBundle['policyAndProbes']['maxMandateTier']
+    slaTier?: BotCapabilityBundle['routingCard']['slaTier']
+    slaOverrideMs?: number
   }
 ): Promise<void> {
   const store = new BotCapabilityBundleStore(db, {
@@ -28,7 +30,8 @@ export async function seedWorkerBundle(
       summary: `${input.botId} worker`,
       accepts: ['ops'],
       excludes: [],
-      slaTier: 'routine_ops'
+      slaTier: input.slaTier ?? 'routine_ops',
+      ...(input.slaOverrideMs !== undefined ? { slaOverrideMs: input.slaOverrideMs } : {})
     },
     toolkit: {
       cliMode: 'allowlist_hooked',

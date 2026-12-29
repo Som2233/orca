@@ -1,5 +1,75 @@
 import type { BotCapabilitySlaTier } from '#shared/bot-capabilities/bot-capabilities-types'
+import { ORCA_SESSION_ADDRESS_PREFIX } from '../../shared/agent-session/identity/orca-session-address-prefix'
 import type { TaskPrimarySurfaceKind } from '../runtime/orchestration/db/orchestration-records'
+
+export const DEFAULT_LEASE_HEARTBEAT_TTL_MS = 3 * 60 * 1000
+
+export const SLA_TIER_DEADLINE_MS: Readonly<Record<BotCapabilitySlaTier, number>> = {
+  light: 5 * 60 * 1000,
+  routine_ops: 10 * 60 * 1000,
+  deep_work: 20 * 60 * 1000,
+  heavy_batch: 45 * 60 * 1000
+}
+
+export const LEASE_SELECT_COLUMNS = `ask_id, dispatch_id, target_bot, target_chat_id, pane_key, orca_session_id,
+  bound_process_incarnation, bound_turn_id, primary_surface_kind, mounted_resources_json,
+  surface_lock_key, lease_epoch, tainted_external, sla_tier, sla_deadline_at, heartbeat_at,
+  expires_at, state, last_failure_diff_fingerprint, updated_at`
+
+/** Resolves effective SLA deadline honoring manifest/bundle slaOverrideMs over the 4 default tiers. */
+export function resolveEffectiveSlaMs(input: {
+  slaTier: BotCapabilitySlaTier
+  manifestSlaOverrideMs?: number | null
+  bundleSlaOverrideMs?: number | null
+}): number {
+  if (typeof input.manifestSlaOverrideMs === 'number' && input.manifestSlaOverrideMs > 0) {
+    return input.manifestSlaOverrideMs
+  }
+  if (typeof input.bundleSlaOverrideMs === 'number' && input.bundleSlaOverrideMs > 0) {
+    return input.bundleSlaOverrideMs
+  }
+  return SLA_TIER_DEADLINE_MS[input.slaTier]
+}
+
+export type LeaseSessionRef = {
+  orcaSessionId?: string | null
+  targetChatId?: string | null
+}
+
+/** Normalizes a lease's target chat identity for strict same-session lock & fencing matching. */
+export function leaseSessionIdentity(lease: LeaseSessionRef): string | null {
+  const sessionId = lease.orcaSessionId?.trim()
+  if (sessionId) {
+    return sessionId
+  }
+  const chatId = lease.targetChatId?.trim()
+  if (!chatId) {
+    return null
+  }
+  return chatId.startsWith(ORCA_SESSION_ADDRESS_PREFIX)
+    ? chatId.slice(ORCA_SESSION_ADDRESS_PREFIX.length).trim() || null
+    : chatId
+}
+
+export type AcquireFencedResourceLeaseInput = {
+  askId: string
+  dispatchId?: string | null
+  targetBot: string
+  targetChatId: string
+  paneKey?: string | null
+  orcaSessionId?: string | null
+  boundProcessIncarnation?: string | null
+  boundTurnId?: string | null
+  primarySurfaceKind: TaskPrimarySurfaceKind
+  mountedResources?: Record<string, unknown>
+  exclusiveResources?: readonly string[]
+  surfaceLockKey?: string | null
+  taintedExternal?: boolean
+  slaTier: BotCapabilitySlaTier
+  slaOverrideMs?: number
+  leaseTtlMs?: number
+  now?: number
+}
 
 export type WatchdogLeaseState =
   | 'active'
@@ -61,7 +131,7 @@ function parseSlaTier(value: unknown): BotCapabilitySlaTier {
   return 'routine_ops'
 }
 
-function parseLeaseState(value: unknown): WatchdogLeaseState {
+export function parseLeaseState(value: unknown): WatchdogLeaseState {
   if (
     value === 'active' ||
     value === 'nudged' ||

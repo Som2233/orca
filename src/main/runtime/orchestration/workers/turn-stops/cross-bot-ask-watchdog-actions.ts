@@ -1,21 +1,85 @@
 // Side-effect helpers for CrossBotAskWatchdog deadlock interruption and cascaded lease cleanup.
 import type { MountPathValidationOptions } from '../../../../bot-capabilities/mount-path-policy'
-import type { CascadedQueuedLeaseRef } from '../../../../bots/execution-surface-lock-handover'
-import type { WatchdogLeaseRecord } from '../../../../bots/execution-surface-provisioner'
+import {
+  cascadeQueuedSameSessionLeasesToTerminalState,
+  type CascadedQueuedLeaseRef
+} from '../../../../bots/execution-surface-lock-handover'
+import {
+  getWatchdogLease,
+  type WatchdogLeaseRecord
+} from '../../../../bots/execution-surface-provisioner'
+import { hasFrozenSameSessionLease } from '../../../../bots/execution-surface-session-fencing'
 import { abortWatchdogLeaseStagingDirs } from '../../../../bots/execution-surface-staging'
 import { transcribePitfallNote } from '../../../../memory/event-note-transcriber'
 import type { OrchestrationDb } from '../../db/orchestration-db'
 import { INTERRUPT_UNAVAILABLE } from '../../../../../shared/rpc-contract/orchestration/orchestration-params'
 import { interruptWorkerTurnAndNudge } from '../../../rpc/methods/orchestration/messaging/worker-turn-interrupt'
-import type {
-  CommandFailureOutcome,
-  CrossBotAskWatchdogOptions,
-  EvaluateSlaDeadlineInput,
-  EvaluateSlaDeadlineResult,
-  RecordCommandFailureInput,
-  WatchdogLivenessState
+import {
+  isActiveWatchdogLeaseState,
+  type CommandFailureOutcome,
+  type CrossBotAskWatchdogOptions,
+  type EvaluateSlaDeadlineInput,
+  type EvaluateSlaDeadlineResult,
+  type RecordCommandFailureInput,
+  type WatchdogLivenessState
 } from './cross-bot-ask-watchdog-types'
 import { cancelRuntimeWatchdogLease } from './harness-rpc-activity-registry'
+
+const EMPTY_CASCADED_LEASES: readonly CascadedQueuedLeaseRef[] = []
+
+/** Pre-transaction entry guard for `recordCommandFailure`: throws if missing, returns ignored outcome if inactive or session-frozen. */
+export function checkCommandFailureEntryGuard(
+  db: OrchestrationDb,
+  askId: string
+): CommandFailureOutcome | null {
+  const row = db.db
+    .prepare(
+      `SELECT state, consecutive_same_cmd_failures, tool_steps_since_progress
+       FROM cross_bot_watchdog_leases WHERE ask_id = ?`
+    )
+    .get(askId)
+  if (!row) {
+    throw new Error(`Watchdog lease ${askId} not found`)
+  }
+  const lease = getWatchdogLease(db, askId)!
+  if (!isActiveWatchdogLeaseState(row.state) || hasFrozenSameSessionLease(db, lease)) {
+    return buildIgnoredCommandFailureOutcome({
+      lease,
+      consecutiveSameCmdFailures: Number(row.consecutive_same_cmd_failures),
+      toolStepsSinceProgress: Number(row.tool_steps_since_progress)
+    })
+  }
+  return null
+}
+
+/** Expires an active/nudged lease inside the caller's write transaction unless frozen; cascades queued rows. */
+export function applySlaExpiryIfActiveAndUnfrozenInTx(
+  db: OrchestrationDb,
+  askId: string,
+  now: number
+): {
+  transitioned: boolean
+  lease: WatchdogLeaseRecord
+  cascaded: readonly CascadedQueuedLeaseRef[]
+} {
+  const before = getWatchdogLease(db, askId)!
+  if (!isActiveWatchdogLeaseState(before.state) || hasFrozenSameSessionLease(db, before)) {
+    return { transitioned: false, lease: before, cascaded: EMPTY_CASCADED_LEASES }
+  }
+  const res = db.db
+    .prepare(
+      `UPDATE cross_bot_watchdog_leases
+       SET state = 'expired', bound_turn_id = NULL, lease_epoch = lease_epoch + 1, updated_at = ?
+       WHERE ask_id = ? AND state IN ('active', 'nudged')`
+    )
+    .run(now, askId)
+  const current = getWatchdogLease(db, askId)!
+  if (Number(res.changes) === 0) {
+    return { transitioned: false, lease: current, cascaded: EMPTY_CASCADED_LEASES }
+  }
+  const cascaded = cascadeQueuedSameSessionLeasesToTerminalState(db, current, 'expired', now)
+  return { transitioned: true, lease: current, cascaded }
+}
 
 export function dispatchWatchdogTurnInterrupt(
   db: OrchestrationDb,
@@ -35,12 +99,16 @@ export function dispatchWatchdogTurnInterrupt(
   }
 }
 
-export async function cleanupCascadedWatchdogLeases(
+export async function cleanupAbnormalWatchdogLeases(
   db: OrchestrationDb,
+  primary: WatchdogLeaseRecord,
   cascaded: readonly CascadedQueuedLeaseRef[],
   cancelLocalTimer: (askId: string) => boolean,
   pathOptions?: MountPathValidationOptions
 ): Promise<void> {
+  cancelLocalTimer(primary.askId)
+  cancelRuntimeWatchdogLease(db, primary.askId)
+  await abortWatchdogLeaseStagingDirs(primary, pathOptions)
   for (const lease of cascaded) {
     cancelLocalTimer(lease.askId)
     cancelRuntimeWatchdogLease(db, lease.askId)
@@ -136,6 +204,8 @@ export function buildIgnoredCommandFailureOutcome(state: {
   }
 }
 
+const MAX_SET_TIMEOUT_MS = 2_147_483_647
+
 export class WatchdogSlaTimerMap {
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>()
 
@@ -145,15 +215,24 @@ export class WatchdogSlaTimerMap {
     private readonly clearTimerFn: (handle: ReturnType<typeof setTimeout>) => void
   ) {}
 
-  schedule(askId: string, deadlineAt: number, onDeadline: () => void | Promise<void>): void {
+  schedule(
+    askId: string,
+    deadlineAt: number,
+    onDeadline: () => void | Promise<void>,
+    referenceNow?: number
+  ): void {
     this.cancel(askId)
-    const handle = this.setTimerFn(
-      () => {
-        this.timers.delete(askId)
-        void onDeadline()
-      },
-      Math.max(0, deadlineAt - this.nowFn())
-    )
+    const now = referenceNow ?? this.nowFn()
+    const remaining = Math.max(0, deadlineAt - now)
+    const delayMs = Math.min(remaining, MAX_SET_TIMEOUT_MS)
+    const handle = this.setTimerFn(() => {
+      this.timers.delete(askId)
+      if (remaining > MAX_SET_TIMEOUT_MS && this.nowFn() < deadlineAt) {
+        this.schedule(askId, deadlineAt, onDeadline)
+        return
+      }
+      void onDeadline()
+    }, delayMs)
     this.timers.set(askId, handle)
   }
 

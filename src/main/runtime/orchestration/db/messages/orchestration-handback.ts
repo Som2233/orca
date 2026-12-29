@@ -1,3 +1,4 @@
+import { cancelSameSessionWatchdogTimers } from '../../../../bots/execution-surface-session-fencing'
 import { runLifecycleWriteTransaction } from '../lifecycle-write-transaction-runner'
 import { OrchestrationError } from '../../orchestration-error'
 import { cancelRuntimeWatchdogLease } from '../../workers/turn-stops/harness-rpc-activity-registry'
@@ -177,11 +178,12 @@ export function recordOrchestrationHandBack(
 ): OrchestrationHandBackResult {
   const now = input.now ?? Date.now()
   const db = orchestrationDb.db
-  const result = runLifecycleWriteTransaction(db, 'orchestration_handback', () => {
+  const outcome = runLifecycleWriteTransaction(db, 'orchestration_handback', () => {
     const leaseRow = readRowObject(
       db
         .prepare(
-          `SELECT ask_id, dispatch_id, target_bot, target_chat_id, state, lease_epoch, surface_lock_key
+          `SELECT ask_id, dispatch_id, target_bot, target_chat_id, orca_session_id,
+                  state, lease_epoch, surface_lock_key
            FROM cross_bot_watchdog_leases
            WHERE ask_id = ?`
         )
@@ -276,23 +278,38 @@ export function recordOrchestrationHandBack(
       }
     )
 
+    const targetBot = optionalText(leaseRow?.target_bot)
     return {
-      askId: input.askId,
-      reason: input.reason,
-      note,
-      taskId,
-      dispatchId,
-      reassignmentCount,
-      escalated,
-      leasePaused: leaseOutcome.leasePaused,
-      leaseEpoch: leaseOutcome.leaseEpoch,
-      surfaceLockKey,
-      coordinatorHandle,
-      notificationMessageId
+      result: {
+        askId: input.askId,
+        reason: input.reason,
+        note,
+        taskId,
+        dispatchId,
+        reassignmentCount,
+        escalated,
+        leasePaused: leaseOutcome.leasePaused,
+        leaseEpoch: leaseOutcome.leaseEpoch,
+        surfaceLockKey,
+        coordinatorHandle,
+        notificationMessageId
+      },
+      leaseSessionRef: targetBot
+        ? {
+            askId: input.askId,
+            targetBot,
+            targetChatId: optionalText(leaseRow?.target_chat_id),
+            orcaSessionId: optionalText(leaseRow?.orca_session_id)
+          }
+        : null
     }
   })
-  if (result.leasePaused) {
-    cancelRuntimeWatchdogLease(orchestrationDb, input.askId)
+  if (outcome.result.leasePaused) {
+    if (outcome.leaseSessionRef) {
+      cancelSameSessionWatchdogTimers(orchestrationDb, outcome.leaseSessionRef)
+    } else {
+      cancelRuntimeWatchdogLease(orchestrationDb, input.askId)
+    }
   }
-  return result
+  return outcome.result
 }

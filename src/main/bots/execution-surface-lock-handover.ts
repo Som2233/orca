@@ -1,16 +1,15 @@
-import { ORCA_SESSION_ADDRESS_PREFIX } from '../../shared/agent-session/identity/orca-session-address-prefix'
 import type { OrchestrationDb } from '../runtime/orchestration/db/orchestration-db'
 import { OrchestrationError } from '../runtime/orchestration/orchestration-error'
 import {
   parseQueuedSurfaceLockKey,
   QUEUED_SURFACE_LOCK_KEY_FIELD,
+  SLA_OVERRIDE_MS_FIELD,
   stripQueuedSurfaceLockKey
 } from './cross-bot-dispatch-surface-records'
+import { leaseSessionIdentity } from './execution-surface-lease-record'
+import { assertTargetSessionNotFenced } from './execution-surface-session-fencing'
 
-type LeaseSessionRef = {
-  orcaSessionId?: string | null
-  targetChatId?: string | null
-}
+export { leaseSessionIdentity } from './execution-surface-lease-record'
 
 type ActiveSurfaceLockHolder = {
   askId: string
@@ -18,21 +17,6 @@ type ActiveSurfaceLockHolder = {
   targetChatId: string
   orcaSessionId: string | null
   state: string
-}
-
-/** Normalizes a lease's target chat identity for strict same-session lock handover matching. */
-export function leaseSessionIdentity(lease: LeaseSessionRef): string | null {
-  const sessionId = lease.orcaSessionId?.trim()
-  if (sessionId) {
-    return sessionId
-  }
-  const chatId = lease.targetChatId?.trim()
-  if (!chatId) {
-    return null
-  }
-  return chatId.startsWith(ORCA_SESSION_ADDRESS_PREFIX)
-    ? chatId.slice(ORCA_SESSION_ADDRESS_PREFIX.length).trim() || null
-    : chatId
 }
 
 function readRowObject(raw: unknown): Record<string, unknown> | null {
@@ -92,6 +76,7 @@ export function resolveSameSessionQueuedSurfaceLock(
     lockKey: string
   }
 ): { queueLockOnSameSession: boolean } {
+  assertTargetSessionNotFenced(db, input)
   const holder = findActiveSurfaceLockHolder(db, input.lockKey)
   if (!holder || holder.askId === input.askId) {
     return { queueLockOnSameSession: false }
@@ -119,16 +104,20 @@ export function resolveSameSessionQueuedSurfaceLock(
   )
 }
 
-/** Serializes mounted resources while stamping or stripping internal queued lock ownership. */
+/** Serializes mounted resources while stamping or stripping internal queued lock & SLA override fields. */
 export function buildLeaseMountedResourcesJson(
   mountedResources: Record<string, unknown> | undefined,
-  queuedSurfaceLockKey: string | null
+  queuedSurfaceLockKey: string | null,
+  slaOverrideMs?: number | null
 ): string {
   const cleaned = Object.fromEntries(
     Object.entries(mountedResources ?? {}).filter(([key]) => key !== QUEUED_SURFACE_LOCK_KEY_FIELD)
   )
   if (queuedSurfaceLockKey) {
     cleaned[QUEUED_SURFACE_LOCK_KEY_FIELD] = queuedSurfaceLockKey
+  }
+  if (typeof slaOverrideMs === 'number' && Number.isFinite(slaOverrideMs) && slaOverrideMs > 0) {
+    cleaned[SLA_OVERRIDE_MS_FIELD] = slaOverrideMs
   }
   return JSON.stringify(cleaned)
 }

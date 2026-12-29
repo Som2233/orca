@@ -75,20 +75,21 @@ export async function abortStagedWritableDir(
 
 /** Safely and idempotently aborts all uncommitted `.orca-staging/<id>` dirs recorded on a lease. */
 export async function abortWatchdogLeaseStagingDirs(
-  lease: { mountedResourcesJson: string; dispatchId?: string | null },
+  lease: { mountedResourcesJson: string; dispatchId?: string | null; askId?: string | null },
   pathOptions?: MountPathValidationOptions
 ): Promise<void> {
   const seen = new Set<string>()
+  const writablePaths = parseWritablePathsFromLease(lease.mountedResourcesJson)
   const targets: { writablePath: string; dispatchId: string }[] = [
     ...parseStagedWritableDirs(lease.mountedResourcesJson).map(({ writablePath, dispatchId }) => ({
       writablePath,
       dispatchId
     })),
     ...(lease.dispatchId
-      ? parseWritablePathsFromLease(lease.mountedResourcesJson).map((writablePath) => ({
-          writablePath,
-          dispatchId: lease.dispatchId!
-        }))
+      ? writablePaths.map((writablePath) => ({ writablePath, dispatchId: lease.dispatchId! }))
+      : []),
+    ...(lease.askId
+      ? writablePaths.map((writablePath) => ({ writablePath, dispatchId: lease.askId! }))
       : [])
   ]
   for (const target of targets) {
