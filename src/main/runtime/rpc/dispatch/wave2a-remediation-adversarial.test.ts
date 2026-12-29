@@ -51,11 +51,11 @@ import {
 import {
   clearSessionCallerTokenRegistry,
   consumeM3ApiOrUiStep,
-  enforceRpcDispatcherMandateGateway,
   issueM3Grant,
   issueSessionCallerToken,
   ORCA_SESSION_CALLER_TOKEN_ENV
 } from './mandate-gateway-guard'
+import { enforceRpcDispatcherMandateGateway } from './rpc-dispatcher-mandate-guard'
 
 const tempDirs: string[] = []
 const openDbs: OrchestrationDb[] = []

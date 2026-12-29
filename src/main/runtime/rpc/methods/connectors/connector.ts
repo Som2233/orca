@@ -48,7 +48,7 @@ import {
 import { getInstalledHostOutboxDispatcher } from '../../../orchestration/workers/turn-stops/harness-runtime-lifecycle'
 import { sendLocalFiles } from '../../../../local-connectors/outbound-files'
 import { namedOrCallerBot } from '../bots-caller-bot'
-import { enforceActiveLeaseConnectorWriteGuard } from '../../dispatch/mandate-gateway-guard'
+import { enforceActiveLeaseConnectorWriteGuard } from '../../dispatch/rpc-dispatcher-mandate-guard'
 import { localTextOnlyRefusal } from '../connector-act-error'
 
 export function requireSeam(

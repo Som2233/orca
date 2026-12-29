@@ -25,7 +25,7 @@ import {
 import {
   armRuntimeWatchdogLease,
   cancelRuntimeWatchdogLease
-} from '../runtime/orchestration/workers/turn-stops/harness-runtime-lifecycle'
+} from '../runtime/orchestration/workers/turn-stops/harness-rpc-activity-registry'
 import {
   getLatestCallerTokenBindingForSession,
   resolveRpcCallerActiveTurn

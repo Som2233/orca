@@ -87,6 +87,36 @@ export const HIGH_IMPACT_M3_METHODS: ReadonlySet<string> = new Set([
   'account.delete'
 ])
 
+/**
+ * Strictly read-only shared structured-chat viewing RPCs that a human teammate (`bot-share`)
+ * or owner teammate-view UI invokes to load and render a shared bot conversation.
+ * Downstream `admitBotShareCall` / `admitTeammateCall` enforces `SHARE_BY_SESSION` /
+ * `SHARE_SCOPED` / `SHARE_BY_ATTACHMENT` isolation immediately after the mandate gateway.
+ */
+export const BOT_SHARE_HUMAN_UI_CHAT_READ_METHODS: ReadonlySet<string> = new Set([
+  'agentSession.history',
+  'agentSession.subscribe',
+  'agentSession.unsubscribe',
+  'agentSession.liveTextShown',
+  'agentSession.currentRequests',
+  'agentSession.options',
+  'agentSession.modelCatalog',
+  'agentSession.item',
+  'agentSession.find',
+  'agentSession.earlierOperations',
+  'agentSession.readVisual',
+  'agentSession.readVisualImage',
+  'agentSession.readDeliverableArtifact',
+  'agentSession.subscribeStatus',
+  'agentSession.subscribeTurnCompletions',
+  'agentSessionAttachment.read',
+  'agentSessionAttachment.readTextChunk'
+])
+
+export function isBotShareHumanUiChatReadMethod(method: string): boolean {
+  return BOT_SHARE_HUMAN_UI_CHAT_READ_METHODS.has(method)
+}
+
 export function isDirectExternalConnectorWrite(method: string, params: unknown): boolean {
   if (DIRECT_CONNECTOR_WRITE_METHODS.has(method)) {
     return true
@@ -138,12 +168,73 @@ const BROWSER_WRITE_RPC_METHODS: ReadonlySet<string> = new Set([
   'browser.input'
 ])
 
+const AGENT_SESSION_WRITE_RPC_METHODS: ReadonlySet<string> = new Set([
+  'agentSession.acknowledgeAttention',
+  'agentSession.adoptCodexThreadNames',
+  'agentSession.approveAutoReviewDenial',
+  'agentSession.cancel',
+  'agentSession.cancelUsageLimitContinue',
+  'agentSession.close',
+  'agentSession.continueInterrupted',
+  'agentSession.conversationCommand',
+  'agentSession.create',
+  'agentSession.delete',
+  'agentSession.ensure',
+  'agentSession.mcpAppCallTool',
+  'agentSession.mcpAppSetModelContext',
+  'agentSession.queuedMessageDelete',
+  'agentSession.queuedMessageEditHold',
+  'agentSession.queuedMessageMove',
+  'agentSession.queuedMessageSend',
+  'agentSession.queuedMessageUpdate',
+  'agentSession.queuedMessagesResume',
+  'agentSession.queuedMessagesSendAll',
+  'agentSession.regenerateName',
+  'agentSession.rename',
+  'agentSession.respondToApproval',
+  'agentSession.respondToQuestion',
+  'agentSession.restartContinue',
+  'agentSession.restartResumableDismiss',
+  'agentSession.restartResume',
+  'agentSession.resumeUsageLimitContinue',
+  'agentSession.reveal',
+  'agentSession.rewind',
+  'agentSession.send',
+  'agentSession.setOption',
+  'agentSession.setTargetSelection',
+  'agentSession.skipAsyncQuestions',
+  'agentSession.sleepWorkspace',
+  'agentSession.threadGoal',
+  'agentSessionAttachment.uploadAbort',
+  'agentSessionAttachment.uploadAppend',
+  'agentSessionAttachment.uploadCommit',
+  'agentSessionAttachment.uploadStart',
+  'agentSessionAttachment.uploadStream'
+])
+
+function isAgentSessionMcpWrite(params: unknown): boolean {
+  if (typeof params !== 'object' || params === null || !('operation' in params)) {
+    return true
+  }
+  const operation = Reflect.get(params, 'operation')
+  if (typeof operation !== 'object' || operation === null || !('action' in operation)) {
+    return true
+  }
+  return Reflect.get(operation, 'action') !== 'status'
+}
+
 export function isWriteRpcMethod(method: string, params: unknown): boolean {
   if (READ_ONLY_RPC_METHODS.has(method)) {
     return false
   }
   if (method === 'connector.act' && !isDirectExternalConnectorWrite(method, params)) {
     return false
+  }
+  if (method === 'agentSession.mcp') {
+    return isAgentSessionMcpWrite(params)
+  }
+  if (AGENT_SESSION_WRITE_RPC_METHODS.has(method)) {
+    return true
   }
   if (BROWSER_WRITE_RPC_METHODS.has(method)) {
     return true

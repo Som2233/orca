@@ -9,7 +9,7 @@ import {
   type VerifiedCallerLeaseContext
 } from './caller-session-token-registry'
 import { consumeM3ApiOrUiStep } from './m3-capability-grant-store'
-import { recordRuntimeRpcActivity } from '../../orchestration/workers/turn-stops/harness-runtime-lifecycle'
+import { recordRuntimeRpcActivity } from '../../orchestration/workers/turn-stops/harness-rpc-activity-registry'
 import {
   HIGH_IMPACT_M3_METHODS,
   isDirectExternalConnectorWrite,
@@ -274,9 +274,3 @@ export function enforceMandateGateway(input: EnforceMandateGatewayInput): Mandat
 
   return { allowed: true, mode, auditedViolation: null, verifiedContext: verified }
 }
-
-export {
-  enforceActiveLeaseConnectorWriteGuard,
-  enforceRpcDispatcherMandateGateway,
-  type RpcDispatcherMandateMeta
-} from './rpc-dispatcher-mandate-guard'

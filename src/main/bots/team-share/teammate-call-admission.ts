@@ -19,6 +19,10 @@ import {
   admitBotShareCall,
   type BotShareRefusal
 } from '../../runtime/rpc/dispatch/bot-share-call-admission'
+import {
+  refuseTeammateSessionOrAttachmentCall,
+  refuseTeammateUnsharedSessionCall
+} from './teammate-session-admission'
 import { withTeammateLists } from './teammate-workspace-lists'
 import { withWireWorkspaces } from './teammate-wire-workspaces'
 import { withTeammateForwards } from './teammate-emulator-forwards'
@@ -151,6 +155,31 @@ export async function admitTeammateCall<A extends Admitted>(
   const kind = teammateMethodClass(method.name)
   if (kind === 'refused' || (await writesHostTabsInOwnHome(context, scope, method.name, params))) {
     return { refusal: 'method_not_found' }
+  }
+  if (
+    method.share !== 'not-shared' &&
+    (method.share.kind === 'chat' || method.share.kind === 'attachment')
+  ) {
+    const refusal = await refuseTeammateSessionOrAttachmentCall(
+      context.runtime,
+      scope,
+      method.name,
+      method.share,
+      params
+    )
+    if (refusal) {
+      return { refusal }
+    }
+  } else if (method.share === 'not-shared') {
+    const refusal = await refuseTeammateUnsharedSessionCall(
+      context.runtime,
+      scope,
+      method.name,
+      params
+    )
+    if (refusal) {
+      return { refusal }
+    }
   }
   const listed = kind === 'filtered' ? withTeammateLists(method) : withTeammateForwards(method)
   return { ...admitted, method: withWireWorkspaces(listed) }

@@ -34,6 +34,12 @@ import {
   type RuntimeWatchdogProbeDeps
 } from './harness-runtime-probes'
 
+import {
+  armRuntimeWatchdogLease,
+  registerHarnessRuntimeHooks,
+  unregisterHarnessRuntimeHooks
+} from './harness-rpc-activity-registry'
+
 export {
   computeWorkspaceDiffFingerprint,
   interruptRuntimeLeaseTurn,
@@ -41,6 +47,11 @@ export {
   type RuntimeWatchdogProbeDeps,
   type StructuredHostProbeHandle
 } from './harness-runtime-probes'
+export {
+  armRuntimeWatchdogLease,
+  cancelRuntimeWatchdogLease,
+  recordRuntimeRpcActivity
+} from './harness-rpc-activity-registry'
 
 type InstalledHarnessLifecycle = {
   watchdog: CrossBotAskWatchdog
@@ -200,9 +211,26 @@ export function installHarnessRuntimeLifecycle(
     if (mountRelay) {
       setRelayHarnessMcpEndpoint(botToolRelay, null)
     }
+    unregisterHarnessRuntimeHooks(db)
     lifecyclesByDb.delete(db)
   }
 
+  registerHarnessRuntimeHooks(db, {
+    recordRpcActivity: (lookup) => watchdog.recordHostActivity(lookup, 'rpc_call'),
+    armWatchdogLease: (lease) => {
+      watchdog.scheduleSlaTimer(lease.askId, lease.slaDeadlineAt, async () => {
+        const current = getWatchdogLease(db, lease.askId) ?? lease
+        await watchdog.evaluateSlaDeadline({
+          askId: lease.askId,
+          supportsTurnInterrupt: true,
+          interruptTarget: current.targetChatId,
+          probeLiveness: () => probeRuntimeLeaseLiveness(current, probeDeps)
+        })
+      })
+      return true
+    },
+    cancelWatchdogLease: (askId) => watchdog.cancelSlaTimer(askId)
+  })
   const installed: InstalledHarnessLifecycle = { watchdog, outboxDispatcher, probeDeps, dispose }
   lifecyclesByDb.set(db, installed)
   return installed
@@ -214,24 +242,6 @@ export function getInstalledHarnessWatchdog(db: OrchestrationDb): CrossBotAskWat
 
 export function getInstalledHostOutboxDispatcher(db: OrchestrationDb): HostOutboxDispatcher | null {
   return lifecyclesByDb.get(db)?.outboxDispatcher ?? null
-}
-
-/** Arms the live runtime watchdog SLA timer for a newly acquired cross-bot lease with real liveness probe. */
-export function armRuntimeWatchdogLease(db: OrchestrationDb, lease: WatchdogLeaseRecord): boolean {
-  const installed = lifecyclesByDb.get(db)
-  if (!installed) {
-    return false
-  }
-  installed.watchdog.scheduleSlaTimer(lease.askId, lease.slaDeadlineAt, async () => {
-    const current = getWatchdogLease(db, lease.askId) ?? lease
-    await installed.watchdog.evaluateSlaDeadline({
-      askId: lease.askId,
-      supportsTurnInterrupt: true,
-      interruptTarget: current.targetChatId,
-      probeLiveness: () => probeRuntimeLeaseLiveness(current, installed.probeDeps)
-    })
-  })
-  return true
 }
 
 /** Resumes a paused auth-challenge lease on a new turn (`lease_epoch + 1`) and re-arms its SLA timer. */
@@ -247,18 +257,4 @@ export function resumeRuntimeAuthChallengeLease(
   const resumed = resumeLeaseAfterAuthChallenge(db, input)
   armRuntimeWatchdogLease(db, resumed)
   return resumed
-}
-
-/** Cancels any armed live runtime watchdog SLA timer for `askId`. */
-export function cancelRuntimeWatchdogLease(db: OrchestrationDb, askId: string): boolean {
-  return lifecyclesByDb.get(db)?.watchdog.cancelSlaTimer(askId) ?? false
-}
-
-/** Records host-derived RPC activity to refresh `heartbeat_at` on active leases. */
-export function recordRuntimeRpcActivity(
-  db: OrchestrationDb,
-  lookup: { askId?: string | null; orcaSessionId?: string | null }
-): number {
-  const watchdog = lifecyclesByDb.get(db)?.watchdog
-  return watchdog ? watchdog.recordHostActivity(lookup, 'rpc_call') : 0
 }
