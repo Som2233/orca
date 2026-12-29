@@ -162,28 +162,142 @@ describe('Harness P1 main wiring: bot items, preamble, Depth-1 & handback (SRC-0
     }
   })
 
-  it('enforces Orca-layer Depth-1 via isBotPrimary and checks fromWorker before self-bot bypass (SRC-12, m-01)', () => {
-    expect(() =>
-      assertCrossBotDepthOne({
-        primaryBotId: 'primary-bot',
-        senderBot: { id: 'worker-bot' },
-        targetBotId: 'other-bot',
-        type: 'question',
-        newChat: true
-      })
-    ).toThrow(/Depth-1/i)
+  it('enforces Orca-layer Depth-1 via isBotPrimary, checks fromWorker before self-bot bypass, and distinguishes policy refusal codes (SRC-12, m-01)', () => {
+    const catchCode = (fn: () => void): { code: string; message: string } => {
+      try {
+        fn()
+      } catch (error) {
+        if (error instanceof Error && 'code' in error && typeof error.code === 'string') {
+          return { code: error.code, message: error.message }
+        }
+        throw error
+      }
+      throw new Error('Expected function to throw OrchestrationError')
+    }
+
+    expect(
+      catchCode(() =>
+        assertCrossBotDepthOne({
+          primaryBotId: 'primary-bot',
+          senderBot: { id: 'worker-bot' },
+          targetBotId: 'other-bot',
+          type: 'question',
+          newChat: true
+        })
+      )
+    ).toMatchObject({ code: 'depth_cap_exceeded', message: expect.stringMatching(/Depth-1/i) })
 
     // m-01: a worker calling sendToBot targeting its own creator bot cannot bypass Depth-1
+    expect(
+      catchCode(() =>
+        assertCrossBotDepthOne({
+          primaryBotId: 'primary-bot',
+          senderBot: { id: 'primary-bot' },
+          targetBotId: 'primary-bot',
+          type: 'question',
+          newChat: true,
+          fromWorker: true
+        })
+      )
+    ).toMatchObject({ code: 'depth_cap_exceeded', message: expect.stringMatching(/Depth-1/i) })
+
+    expect(
+      catchCode(() =>
+        assertCrossBotDepthOne({
+          primaryBotId: 'primary-bot',
+          senderBot: { id: 'primary-bot' },
+          targetBotId: 'worker-bot',
+          type: 'handoff',
+          newChat: true
+        })
+      )
+    ).toMatchObject({
+      code: 'invalid_delegation_type',
+      message: expect.stringMatching(/--chat new requires --type question/i)
+    })
+
+    expect(
+      catchCode(() =>
+        assertCrossBotDepthOne({
+          primaryBotId: 'primary-bot',
+          senderBot: { id: 'primary-bot' },
+          targetBotId: 'worker-bot',
+          type: 'question',
+          newChat: false
+        })
+      )
+    ).toMatchObject({
+      code: 'primary_delegation_policy',
+      message: expect.stringMatching(/--chat new.*--chat <id>/i)
+    })
+
+    expect(
+      catchCode(() =>
+        assertCrossBotDepthOne({
+          primaryBotId: 'primary-bot',
+          senderBot: { id: 'primary-bot' },
+          targetBotId: 'worker-bot',
+          type: 'question',
+          newChat: false,
+          targetChatId: 'chat-unowned',
+          ownedByPrimaryDelegator: false
+        })
+      )
+    ).toMatchObject({ code: 'chat_not_owned_by_delegator' })
+
+    expect(
+      catchCode(() =>
+        assertCrossBotDepthOne({
+          primaryBotId: 'primary-bot',
+          senderBot: { id: 'primary-bot' },
+          targetBotId: 'worker-bot',
+          type: 'handoff',
+          newChat: false,
+          targetChatId: 'chat-home',
+          ownedByPrimaryDelegator: false,
+          targetIsHomeChat: true
+        })
+      )
+    ).toMatchObject({
+      code: 'chat_not_owned_by_delegator',
+      message: expect.stringMatching(/Home Chat/i)
+    })
+
+    expect(
+      catchCode(() =>
+        assertCrossBotDepthOne({
+          primaryBotId: 'primary-bot',
+          senderBot: { id: 'primary-bot' },
+          targetBotId: 'worker-bot',
+          type: 'status',
+          newChat: false,
+          targetChatId: 'chat-owned',
+          ownedByPrimaryDelegator: true
+        })
+      )
+    ).toMatchObject({ code: 'invalid_delegation_type' })
+
     expect(() =>
       assertCrossBotDepthOne({
         primaryBotId: 'primary-bot',
         senderBot: { id: 'primary-bot' },
-        targetBotId: 'primary-bot',
+        targetBotId: 'worker-bot',
         type: 'question',
-        newChat: true,
-        fromWorker: true
+        newChat: true
       })
-    ).toThrow(/Depth-1/i)
+    ).not.toThrow()
+
+    expect(() =>
+      assertCrossBotDepthOne({
+        primaryBotId: 'primary-bot',
+        senderBot: { id: 'primary-bot' },
+        targetBotId: 'worker-bot',
+        type: 'question',
+        newChat: false,
+        targetChatId: 'chat-owned',
+        ownedByPrimaryDelegator: true
+      })
+    ).not.toThrow()
 
     expect(() =>
       assertCrossBotDepthOne({
@@ -191,27 +305,9 @@ describe('Harness P1 main wiring: bot items, preamble, Depth-1 & handback (SRC-0
         senderBot: { id: 'primary-bot' },
         targetBotId: 'worker-bot',
         type: 'handoff',
-        newChat: true
-      })
-    ).toThrow(/--type question and --chat new/i)
-
-    expect(() =>
-      assertCrossBotDepthOne({
-        primaryBotId: 'primary-bot',
-        senderBot: { id: 'primary-bot' },
-        targetBotId: 'worker-bot',
-        type: 'question',
-        newChat: false
-      })
-    ).toThrow(/--type question and --chat new/i)
-
-    expect(() =>
-      assertCrossBotDepthOne({
-        primaryBotId: 'primary-bot',
-        senderBot: { id: 'primary-bot' },
-        targetBotId: 'worker-bot',
-        type: 'question',
-        newChat: true
+        newChat: false,
+        targetChatId: 'chat-owned',
+        ownedByPrimaryDelegator: true
       })
     ).not.toThrow()
 

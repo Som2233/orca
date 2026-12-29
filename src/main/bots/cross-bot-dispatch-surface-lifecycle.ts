@@ -26,10 +26,7 @@ import {
   armRuntimeWatchdogLease,
   cancelRuntimeWatchdogLease
 } from '../runtime/orchestration/workers/turn-stops/harness-rpc-activity-registry'
-import {
-  getLatestCallerTokenBindingForSession,
-  resolveRpcCallerActiveTurn
-} from '../runtime/rpc/dispatch/caller-session-token-registry'
+import { getLatestCallerTokenBindingForSession } from '../runtime/rpc/dispatch/caller-session-token-registry'
 import { registerAskWatchdogLease } from '../runtime/rpc/methods/bots-asks'
 import { StandingProgramStore } from './standing-program-store'
 
@@ -183,7 +180,6 @@ export async function prepareCrossBotDispatchSurface(input: {
       const tokenBinding = bareSessionId
         ? getLatestCallerTokenBindingForSession(bareSessionId)
         : null
-      const activeTurn = bareSessionId ? resolveRpcCallerActiveTurn(bareSessionId) : null
       const lease = registerAskWatchdogLease(input.db, {
         askId: input.askId,
         dispatchId: input.dispatchId ?? null,
@@ -191,7 +187,9 @@ export async function prepareCrossBotDispatchSurface(input: {
         targetChatId,
         orcaSessionId: bareSessionId || null,
         boundProcessIncarnation: tokenBinding?.processIncarnation ?? null,
-        boundTurnId: activeTurn?.activeTurnId ?? null,
+        // A newly admitted ask has not started its own turn yet and may queue behind an
+        // in-flight turn on an existing delegated chat, so never pin it to an earlier turn id.
+        boundTurnId: null,
         primarySurfaceKind,
         mountedResources: {
           readOnlyPaths: targetBundle?.mountsAndLocks.readOnlyPaths ?? [],

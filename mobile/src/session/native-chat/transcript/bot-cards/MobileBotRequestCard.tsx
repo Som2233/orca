@@ -7,6 +7,7 @@ import { Text } from 'react-native'
 import { Send } from 'lucide-react-native'
 import {
   botRequestCardView,
+  formatInlineBotRequestReason,
   sentRequestHeading
 } from '../../../../../../src/shared/bots/bot-request-card-view'
 import type { SentSessionRequest } from '../../../../../../src/shared/native-chat/transcript/events/sent-session-request'
@@ -382,7 +383,7 @@ function HostBotRequestRow({
             (waiting ? t('chat.botCards.request.waiting', 'Waiting for an answer') : null)
       }
       subject={subject}
-      failure={view.sent ? null : view.line.replace(/\.$/, '')}
+      failure={view.sent ? null : formatInlineBotRequestReason(view.line)}
       recipient={name}
       timestamp={timestamp}
       sheetTitle={`${view.heading} ${name}`}

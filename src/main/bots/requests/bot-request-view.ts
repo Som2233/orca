@@ -63,6 +63,8 @@ export type BotRequestRecord = BotRequestCommandOrigin & {
   askedInConversation?: string
   /** The request from another chat the sending turn was answering: what comes back goes on there. */
   answersRequest?: string
+  /** True when `--chat new` created the target chat for this request; false when sent into an existing chat. */
+  createdChat?: boolean
 }
 
 const CHANNELS = new Set(['public_channel', 'private_channel', 'channel'])

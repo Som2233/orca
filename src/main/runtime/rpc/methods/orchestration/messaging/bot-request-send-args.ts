@@ -21,6 +21,8 @@ import { assertOwnGroupSeat } from './bot-group-request-chat'
 import { refuse, type ActingMail, type ActingSender, type ReceivingBot } from './bot-recipient'
 import { exposeMessage } from './mailbox-message-receipt'
 import type { SendParams } from './send-params'
+import { botChatMailReachNow } from '../../bots-chats'
+import { shouldBlockPrimaryHomeChatFallback } from '../../../../orchestration/db/dispatch-depth'
 
 export type SendParamsInput = Pick<
   z.infer<typeof SendParams>,
@@ -121,6 +123,24 @@ export function assertBotRequestTargetAdmissible(
     return refuse(refusal ?? BOT_REQUEST_TYPE_REFUSAL)
   }
   return { bot, purpose: params.type }
+}
+
+export function shouldFallbackClosedChatToHome(
+  args: Pick<SendBotRequestArgs, 'runtime' | 'acting' | 'receiving' | 'homeOnceClosed'>,
+  target: Bot,
+  inGroup: boolean
+): boolean {
+  return (
+    args.homeOnceClosed === true &&
+    args.receiving.chat !== null &&
+    !shouldBlockPrimaryHomeChatFallback({
+      runtime: args.runtime,
+      senderBot: args.acting.bot,
+      targetBotId: target.id,
+      inGroup
+    }) &&
+    botChatMailReachNow(args.runtime, target, args.receiving.chat).kind === 'closed'
+  )
 }
 
 export async function runWithDispatchSurfaceCleanup<T>(

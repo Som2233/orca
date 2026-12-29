@@ -30,7 +30,6 @@ import {
   type ActingMail
 } from './bot-recipient'
 import { exposeMessage } from './mailbox-message-receipt'
-import { botChatMailReachNow } from '../../bots-chats'
 import { resolveItem } from '../../bots-items-write-support'
 import { recordReceiptForPostCommitNudge } from './mutation-replay-nudge'
 import { botRequestChain, botRequestSendKey } from './bot-request-chain'
@@ -45,6 +44,7 @@ import {
   blockedBotRequestReceipt,
   prepareBotRequestDispatchSurface,
   runWithDispatchSurfaceCleanup,
+  shouldFallbackClosedChatToHome,
   type SendBotRequestArgs,
   type SendParamsInput
 } from './bot-request-send-args'
@@ -128,7 +128,7 @@ async function admitBotRequestMail(
     assertBotRequestTargetAdmissible(args, inGroup, landsInOtherChat)
   const namesOtherChat = toOtherChat(receiving, acting.sessionId)
   const { bot: target, purpose } = check(namesOtherChat)
-  enforceRuntimeCrossBotDepthOne(runtime, acting, target.id, purpose, receiving.newChat, inGroup)
+  enforceRuntimeCrossBotDepthOne({ runtime, db, acting, target, type: purpose, receiving, inGroup })
   const senderDispatchId =
     purpose === 'question' && !args.pairedSender && !args.pairedDevice
       ? acting.dispatchId
@@ -170,7 +170,8 @@ async function admitBotRequestMail(
     ...(acting.turn.origin ? { origin: acting.turn.origin } : {}),
     ...(acting.turn.originPlace ? { originPlace: acting.turn.originPlace } : {}),
     ...asked,
-    ...answersRequest(db, acting)
+    ...answersRequest(db, acting),
+    createdChat: receiving.newChat === true
   }
   // A worker's send is its own: another worker asking the same still gets an answer.
   const sendTurn = acting.worker ? `dispatch:${acting.worker}` : chain.turnKey
@@ -293,11 +294,7 @@ async function admitBotRequestMail(
     if (receiving.via === 'address') {
       const home = receiving.chat !== null && receiving.chat === target.chatSessionId
       const held = await failureHeldChat(runtime, receiving.chat, home)
-      const closedToHome =
-        args.homeOnceClosed === true &&
-        receiving.chat !== null &&
-        botChatMailReachNow(runtime, target, receiving.chat).kind === 'closed'
-      if (!closedToHome) {
+      if (!shouldFallbackClosedChatToHome(args, target, inGroup)) {
         return admit(args.to, false, held).receipt
       }
     }

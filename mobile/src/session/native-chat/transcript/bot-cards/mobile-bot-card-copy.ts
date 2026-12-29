@@ -26,6 +26,27 @@ const REQUEST_PIECES: Pieces<keyof typeof REQUEST> = {
   handedTo: (t) => t('chat.botCards.request.handedTo', REQUEST.handedTo),
   paused: (t, values) => t('chat.botCards.request.paused', REQUEST.paused, values),
   botsOff: (t) => t('chat.botCards.request.botsOff', REQUEST.botsOff),
+  depthCapExceeded: (t) => t('chat.botCards.request.depthCapExceeded', REQUEST.depthCapExceeded),
+  primaryDelegationPolicy: (t) =>
+    t('chat.botCards.request.primaryDelegationPolicy', REQUEST.primaryDelegationPolicy),
+  chatNotOwnedByDelegator: (t) =>
+    t('chat.botCards.request.chatNotOwnedByDelegator', REQUEST.chatNotOwnedByDelegator),
+  invalidDelegationType: (t) =>
+    t('chat.botCards.request.invalidDelegationType', REQUEST.invalidDelegationType),
+  chatNotFound: (t, values) =>
+    t('chat.botCards.request.chatNotFound', REQUEST.chatNotFound, values),
+  botNotFound: (t, values) => t('chat.botCards.request.botNotFound', REQUEST.botNotFound, values),
+  invalidRequestType: (t, values) =>
+    t('chat.botCards.request.invalidRequestType', REQUEST.invalidRequestType, values),
+  workerNotAllowed: (t) => t('chat.botCards.request.workerNotAllowed', REQUEST.workerNotAllowed),
+  sameChat: (t) => t('chat.botCards.request.sameChat', REQUEST.sameChat),
+  surfaceLockConflict: (t, values) =>
+    t('chat.botCards.request.surfaceLockConflict', REQUEST.surfaceLockConflict, values),
+  mandateExceeded: (t) => t('chat.botCards.request.mandateExceeded', REQUEST.mandateExceeded),
+  maxReassignmentsReached: (t) =>
+    t('chat.botCards.request.maxReassignmentsReached', REQUEST.maxReassignmentsReached),
+  multipleExclusiveResources: (t) =>
+    t('chat.botCards.request.multipleExclusiveResources', REQUEST.multipleExclusiveResources),
   couldNotTake: (t, values) => t('chat.botCards.request.couldNotTake', REQUEST.couldNotTake, values)
 }
 

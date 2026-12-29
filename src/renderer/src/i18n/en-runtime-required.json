@@ -2592,11 +2592,24 @@
       },
       "botRequest": {
         "asked": "Asked",
+        "botNotFound": "{{bot}} wasn't found.",
         "botsOff": "Bots are off.",
+        "chatNotFound": "Target chat wasn't found on {{bot}}.",
+        "chatNotOwnedByDelegator": "Target chat wasn't delegated by the primary bot.",
         "couldNotTake": "{{bot}} couldn't take it.",
+        "depthCapExceeded": "Delegation depth limit reached; only the primary bot can delegate across bots.",
         "handedTo": "Handed to",
+        "invalidDelegationType": "Message type isn't allowed for this cross-bot delegation.",
+        "invalidRequestType": "Unsupported request type for {{bot}}.",
+        "mandateExceeded": "Request exceeds the allowed permission level.",
+        "maxReassignmentsReached": "Too many reassignments; needs manual review.",
+        "multipleExclusiveResources": "Task targets multiple exclusive resources and must be split.",
         "notSentTo": "Not sent to",
-        "paused": "{{bot}} is paused."
+        "paused": "{{bot}} is paused.",
+        "primaryDelegationPolicy": "Start a new chat or follow up in a chat delegated by the primary bot.",
+        "sameChat": "Already in this chat.",
+        "surfaceLockConflict": "{{bot}}'s resource is busy with another active task.",
+        "workerNotAllowed": "Worker can't hand off this request."
       },
       "composer": {
         "botCount_one": "{{count}} bot",

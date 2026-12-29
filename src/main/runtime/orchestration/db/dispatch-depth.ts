@@ -1,8 +1,6 @@
 import { createDispatchCreatorEvaluation } from './dispatch-creator-evaluation'
 import { requireOrchestrationAdmission } from '../addressing/orchestration-admission'
 import { canonicalOrcaSessionId } from '../addressing/session-lineage/canonical-orca-session-id'
-import { isBotPrimary, normalizePrimaryBotId } from '../../../../shared/bots/bot-primary'
-import { OrchestrationError } from '../orchestration-error'
 
 import type { OrchestrationDb } from './orchestration-db'
 import {
@@ -217,83 +215,18 @@ export type DispatchDepthMethods = {
   resolveChildDispatchDepth: typeof resolveChildDispatchDepth
 }
 
-export const ORCA_CROSS_BOT_DEPTH_CAP = 1
-
-/**
- * Enforces Orca-layer Depth-1 when a primary bot is designated:
- * - Only the primary bot may delegate across bots (non-primary bots / workers throw `depth_cap_exceeded`).
- * - Primary bot cross-bot delegation requires `--type question` and `--chat new`.
- * Native engine internal subagents and Antigravity Swarm remain unaffected.
- */
-export function assertCrossBotDepthOne(input: {
-  primaryBotId: string | null | undefined
-  senderBot: { readonly id: string; readonly hostId?: string } | null | undefined
-  targetBotId: string
-  type?: string
-  newChat?: boolean
-  inGroup?: boolean
-  fromWorker?: boolean
-}): void {
-  if (normalizePrimaryBotId(input.primaryBotId) === null) {
-    return
-  }
-  if (input.inGroup || !input.senderBot) {
-    return
-  }
-  if (input.fromWorker) {
-    throw new OrchestrationError(
-      'depth_cap_exceeded',
-      'Only the designated primary bot may delegate to another bot (Orca Depth-1).'
-    )
-  }
-  if (input.senderBot.id === input.targetBotId) {
-    return
-  }
-  if (!isBotPrimary(input.primaryBotId, input.senderBot)) {
-    throw new OrchestrationError(
-      'depth_cap_exceeded',
-      'Only the designated primary bot may delegate to another bot (Orca Depth-1).'
-    )
-  }
-  if (input.type !== 'question' || input.newChat !== true) {
-    throw new OrchestrationError(
-      'depth_cap_exceeded',
-      'Primary bot cross-bot delegation requires --type question and --chat new.'
-    )
-  }
-}
-
-export function readRuntimePrimaryBotId(runtime: {
-  getUIState?: () => { primaryBotId?: string | null }
-}): string | null {
-  if (typeof runtime.getUIState !== 'function') {
-    return null
-  }
-  try {
-    return runtime.getUIState().primaryBotId ?? null
-  } catch {
-    return null
-  }
-}
-
-export function enforceRuntimeCrossBotDepthOne(
-  runtime: { getUIState?: () => { primaryBotId?: string | null } },
-  acting: { bot?: { readonly id: string; readonly hostId?: string } | null; worker?: unknown },
-  targetBotId: string,
-  type: string,
-  newChat: boolean | undefined,
-  inGroup: boolean
-): void {
-  assertCrossBotDepthOne({
-    primaryBotId: readRuntimePrimaryBotId(runtime),
-    senderBot: acting.bot,
-    targetBotId,
-    type,
-    newChat: newChat === true,
-    inGroup,
-    fromWorker: acting.worker !== undefined
-  })
-}
+export {
+  assertCrossBotDepthOne,
+  CROSS_BOT_DELEGATION_REFUSAL_CODES,
+  enforceRuntimeCrossBotDepthOne,
+  isPrimaryDelegatedBotChat,
+  ORCA_CROSS_BOT_DEPTH_CAP,
+  readRuntimePrimaryBotId,
+  shouldBlockPrimaryHomeChatFallback,
+  type CrossBotDelegationCheckInput,
+  type CrossBotDelegationRefusalCode,
+  type PrimaryDelegatedChatOwnership
+} from './cross-bot-delegation-policy'
 
 export function attachDispatchDepth(ctor: { prototype: object }): void {
   Object.assign(ctor.prototype, {
