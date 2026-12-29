@@ -114,6 +114,53 @@ export function findActiveAnchorBinding(
   return parseAnchorBindingRow(raw)
 }
 
+export const QUEUED_SURFACE_LOCK_KEY_FIELD = 'queuedSurfaceLockKey'
+
+export function parseWritablePathsFromLease(mountedResourcesJson: string): string[] {
+  try {
+    const parsed: unknown = JSON.parse(mountedResourcesJson)
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return []
+    }
+    const list = Object.fromEntries(Object.entries(parsed)).writablePaths
+    return Array.isArray(list)
+      ? list.filter(
+          (entry): entry is string => typeof entry === 'string' && entry.trim().length > 0
+        )
+      : []
+  } catch {
+    return []
+  }
+}
+
+export function parseQueuedSurfaceLockKey(mountedResourcesJson: string): string | null {
+  try {
+    const parsed: unknown = JSON.parse(mountedResourcesJson)
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return null
+    }
+    const raw = Object.fromEntries(Object.entries(parsed))[QUEUED_SURFACE_LOCK_KEY_FIELD]
+    return typeof raw === 'string' && raw.trim().length > 0 ? raw : null
+  } catch {
+    return null
+  }
+}
+
+export function stripQueuedSurfaceLockKey(mountedResourcesJson: string): string {
+  try {
+    const parsed: unknown = JSON.parse(mountedResourcesJson)
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return mountedResourcesJson
+    }
+    const cleaned = Object.fromEntries(
+      Object.entries(parsed).filter(([key]) => key !== QUEUED_SURFACE_LOCK_KEY_FIELD)
+    )
+    return JSON.stringify(cleaned)
+  } catch {
+    return mountedResourcesJson
+  }
+}
+
 export function parseStagedWritableDirs(mountedResourcesJson: string): StagedWritableMountRef[] {
   try {
     const parsed: unknown = JSON.parse(mountedResourcesJson)

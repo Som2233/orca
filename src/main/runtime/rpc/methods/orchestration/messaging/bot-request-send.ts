@@ -42,6 +42,8 @@ import { assertOwnGroupSeat, groupRequestChat } from './bot-group-request-chat'
 import {
   assertBotRequestTargetAdmissible,
   blockedBotRequestReceipt,
+  enforcePreStatusCrossBotDepthOne,
+  isQuestionLinkedHandoff,
   prepareBotRequestDispatchSurface,
   runWithDispatchSurfaceCleanup,
   shouldFallbackClosedChatToHome,
@@ -85,6 +87,7 @@ export async function sendToBot(
   if (!acting) {
     return null
   }
+  await enforcePreStatusCrossBotDepthOne({ runtime, db, acting, receiving, mail })
   const note = await statusNoteInstead(context, mail, acting, receiving)
   if (note) {
     return note
@@ -128,7 +131,15 @@ async function admitBotRequestMail(
     assertBotRequestTargetAdmissible(args, inGroup, landsInOtherChat)
   const namesOtherChat = toOtherChat(receiving, acting.sessionId)
   const { bot: target, purpose } = check(namesOtherChat)
-  enforceRuntimeCrossBotDepthOne({ runtime, db, acting, target, type: purpose, receiving, inGroup })
+  await enforceRuntimeCrossBotDepthOne({
+    runtime,
+    db,
+    acting,
+    target,
+    type: purpose,
+    receiving,
+    inGroup
+  })
   const senderDispatchId =
     purpose === 'question' && !args.pairedSender && !args.pairedDevice
       ? acting.dispatchId
@@ -192,12 +203,7 @@ async function admitBotRequestMail(
     return blockedReceipt(blocked).receipt
   }
   // The whole payload is Orca's, so the receiving bot never reads the sender's own fields as these.
-  const questionLinked =
-    record.fromBotId !== null &&
-    record.fromBotId === record.toBotId &&
-    record.purpose === 'handoff' &&
-    record.answersRequest !== undefined &&
-    db.getBotRequest(record.answersRequest)?.purpose === 'question'
+  const questionLinked = isQuestionLinkedHandoff(db, record)
   const payload = botRequestPayload(record, messageId, args.from, args.images, questionLinked)
   const request = {
     ...key,

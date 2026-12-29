@@ -14,12 +14,14 @@ import {
   findActiveAnchorBinding,
   inferPrimarySurfaceKind,
   parseStagedWritableDirs,
+  parseWritablePathsFromLease,
   type StagedWritableMountRef
 } from './cross-bot-dispatch-surface-records'
 import {
   deleteUncommittedWatchdogLease,
   ExecutionSurfaceProvisioner,
   getWatchdogLease,
+  resolveLeaseIfActive,
   type WatchdogLeaseRecord
 } from './execution-surface-provisioner'
 import {
@@ -251,5 +253,58 @@ export function resolveCrossBotDispatchLeaseOnReply(
     return null
   }
   cancelRuntimeWatchdogLease(db, askId)
-  return new ExecutionSurfaceProvisioner(db).resolveLease(askId, now)
+  return resolveLeaseIfActive(db, askId, now)
+}
+
+async function abortCrossBotDispatchStaging(
+  db: OrchestrationDb,
+  lease: WatchdogLeaseRecord,
+  pathOptions?: MountPathValidationOptions
+): Promise<void> {
+  const provisioner = new ExecutionSurfaceProvisioner(db, pathOptions)
+  const seen = new Set<string>()
+  const targets: { writablePath: string; dispatchId: string }[] = [
+    ...parseStagedWritableDirs(lease.mountedResourcesJson).map(({ writablePath, dispatchId }) => ({
+      writablePath,
+      dispatchId
+    })),
+    ...(lease.dispatchId
+      ? parseWritablePathsFromLease(lease.mountedResourcesJson).map((writablePath) => ({
+          writablePath,
+          dispatchId: lease.dispatchId!
+        }))
+      : [])
+  ]
+  for (const target of targets) {
+    const key = `${target.writablePath}\0${target.dispatchId}`
+    if (seen.has(key)) {
+      continue
+    }
+    seen.add(key)
+    await provisioner.abortStaging(target.writablePath, target.dispatchId).catch(() => undefined)
+  }
+}
+
+/**
+ * Releases an active/nudged cross-bot watchdog lease when a request settles outside
+ * `orchestration.reply` (handoff completion, external post, unanswered end, or unread drop):
+ * cancels any SLA timer, resolves the lease atomically (handing over queued same-session locks),
+ * and cleans up uncommitted `.orca-staging/<askId>` directories. Safe and idempotent.
+ */
+export async function releaseCrossBotDispatchLeaseOnSettlement(
+  db: OrchestrationDb,
+  askId: string,
+  options?: { pathOptions?: MountPathValidationOptions; now?: number }
+): Promise<{ released: boolean; lease: WatchdogLeaseRecord | null; timerCancelled: boolean }> {
+  const existing = getWatchdogLease(db, askId)
+  if (!existing || (existing.state !== 'active' && existing.state !== 'nudged')) {
+    return { released: false, lease: existing, timerCancelled: false }
+  }
+  const timerCancelled = cancelRuntimeWatchdogLease(db, askId)
+  const resolved = resolveLeaseIfActive(db, askId, options?.now)
+  if (!resolved) {
+    return { released: false, lease: getWatchdogLease(db, askId), timerCancelled }
+  }
+  await abortCrossBotDispatchStaging(db, existing, options?.pathOptions)
+  return { released: true, lease: resolved, timerCancelled }
 }

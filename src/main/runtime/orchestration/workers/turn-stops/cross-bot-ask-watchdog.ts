@@ -3,6 +3,7 @@ import {
   escalateUnverifiableSla,
   getWatchdogLease
 } from '../../../../bots/execution-surface-provisioner'
+import { promoteQueuedSameSessionSurfaceLock } from '../../../../bots/execution-surface-lock-handover'
 import { transcribePitfallNote } from '../../../../memory/event-note-transcriber'
 import { runLifecycleWriteTransaction } from '../../db/lifecycle-write-transaction-runner'
 import type { OrchestrationDb } from '../../db/orchestration-db'
@@ -172,12 +173,16 @@ export class CrossBotAskWatchdog {
           input.askId
         )
 
+      const updatedLease = getWatchdogLease(this.db, input.askId)!
+      if (shouldInterrupt && updatedLease.surfaceLockKey) {
+        promoteQueuedSameSessionSurfaceLock(this.db, updatedLease)
+      }
       return {
         diffChangedReset: diffChanged,
         consecutiveSameCmdFailures: nextConsecutive,
         toolStepsSinceProgress: nextSteps,
         shouldInterrupt,
-        lease: getWatchdogLease(this.db, input.askId)!
+        lease: updatedLease
       }
     })
 
@@ -279,7 +284,11 @@ export class CrossBotAskWatchdog {
              WHERE ask_id = ?`
           )
           .run(now, input.askId)
-        return getWatchdogLease(this.db, input.askId)!
+        const expired = getWatchdogLease(this.db, input.askId)!
+        if (expired.surfaceLockKey) {
+          promoteQueuedSameSessionSurfaceLock(this.db, expired)
+        }
+        return expired
       })
       return { liveness, action: 'expired_safe_redispatch', allowRedispatch: true, lease }
     }

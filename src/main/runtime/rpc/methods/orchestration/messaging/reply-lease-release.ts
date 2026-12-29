@@ -7,6 +7,7 @@ import {
   commitCrossBotDispatchStagingOnReply,
   resolveCrossBotDispatchLeaseOnReply
 } from '../../../../../bots/cross-bot-dispatch-surface-lifecycle'
+import { parseWritablePathsFromLease } from '../../../../../bots/cross-bot-dispatch-surface-records'
 import {
   commitStagedWritableDir,
   getWatchdogLease,
@@ -105,23 +106,6 @@ export type ReleaseLeaseAfterVerifiedReplyResult = {
   lease: WatchdogLeaseRecord | null
   committedFiles: string[]
   timerCancelled: boolean
-}
-
-function parseWritablePathsFromLease(mountedResourcesJson: string): string[] {
-  try {
-    const parsed: unknown = JSON.parse(mountedResourcesJson)
-    if (typeof parsed !== 'object' || parsed === null || !('writablePaths' in parsed)) {
-      return []
-    }
-    const list = parsed.writablePaths
-    return Array.isArray(list)
-      ? list.filter(
-          (entry): entry is string => typeof entry === 'string' && entry.trim().length > 0
-        )
-      : []
-  } catch {
-    return []
-  }
 }
 
 /**

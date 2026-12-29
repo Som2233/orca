@@ -170,7 +170,18 @@ function findNonTerminalLeaseRow(db: OrchestrationDb, sessionId: string) {
     .prepare(
       `SELECT ask_id, target_bot FROM cross_bot_watchdog_leases
        WHERE orca_session_id = ? AND state IN ${ACTIVE_LEASE_STATES}
-       ORDER BY updated_at DESC LIMIT 1`
+       ORDER BY
+         CASE state
+           WHEN 'paused_auth_challenge' THEN 0
+           WHEN 'escalated' THEN 0
+           WHEN 'active' THEN 1
+           WHEN 'nudged' THEN 1
+           ELSE 2
+         END ASC,
+         CASE WHEN surface_lock_key IS NOT NULL THEN 0 ELSE 1 END ASC,
+         updated_at DESC,
+         rowid DESC
+       LIMIT 1`
     )
     .get(sessionId)
 }

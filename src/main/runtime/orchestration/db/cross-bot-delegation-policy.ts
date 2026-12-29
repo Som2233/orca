@@ -6,8 +6,15 @@ import { soleTeammateOfActsFor, type BotRequestAsker } from '../../../../shared/
 import { isBotGroupMemberSession } from '../../../../shared/bots/bot-group'
 import { botHomeOfActsFor, botHomeRoots } from '../../../../shared/bots/bot-home-of'
 import { isBotPrimary, normalizePrimaryBotId } from '../../../../shared/bots/bot-primary'
+import { getStructuredAgentSessionHost } from '../../../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import { canonicalOrcaSessionId } from '../addressing/session-lineage/canonical-orca-session-id'
 import { OrchestrationError } from '../orchestration-error'
+import {
+  hasRetiredHomeRecord,
+  readEarliestChatMessage,
+  verifyLegacyDelegatedChatJournal,
+  type StructuredDelegationHost
+} from './cross-bot-delegation-journal-proof'
 import type { OrchestrationDb } from './orchestration-db'
 
 export const ORCA_CROSS_BOT_DEPTH_CAP = 1
@@ -50,44 +57,20 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-function readEarliestChatMessage(db: OrchestrationDb, handles: readonly string[]) {
-  if (handles.length === 1) {
-    return db.db
-      .prepare(
-        `SELECT br.message_id, br.from_bot_id, br.to_bot_id, br.purpose, br.record
-           FROM messages m
-           LEFT JOIN bot_requests br ON br.message_id = m.id
-          WHERE m.to_handle = ?
-          ORDER BY m.sequence ASC
-          LIMIT 1`
-      )
-      .get(handles[0])
-  }
-  return db.db
-    .prepare(
-      `SELECT br.message_id, br.from_bot_id, br.to_bot_id, br.purpose, br.record
-         FROM messages m
-         LEFT JOIN bot_requests br ON br.message_id = m.id
-        WHERE m.to_handle IN (?, ?)
-        ORDER BY m.sequence ASC
-        LIMIT 1`
-    )
-    .get(handles[0], handles[1])
-}
-
 /**
  * Verifies via persisted host records (`bot_requests`, `messages`, `bot_conversation_acts_for`, and
  * target Home pointers) that `targetChatId` is a non-Home, non-automation, non-teammate delegated
  * chat originally initiated by `senderBot` on `targetBot`. Fails closed on missing or ambiguous proof.
  */
-export function isPrimaryDelegatedBotChat(input: {
+export async function isPrimaryDelegatedBotChat(input: {
   db: OrchestrationDb
   senderBot: Pick<Bot, 'id' | 'shares'>
   senderAskers?: readonly BotRequestAsker[]
   targetBot: Pick<Bot, 'id' | 'chatSessionId' | 'shares'>
   targetChatId: string
   rootOf?: (sessionId: string) => string
-}): PrimaryDelegatedChatOwnership {
+  host?: StructuredDelegationHost | null
+}): Promise<PrimaryDelegatedChatOwnership> {
   const { db, senderBot, targetBot, targetChatId } = input
   const rootOf = input.rootOf ?? defaultChatRootOf
   if (!targetChatId || isBotGroupMemberSession(targetChatId)) {
@@ -154,13 +137,28 @@ export function isPrimaryDelegatedBotChat(input: {
     parsed.group !== undefined ||
     parsed.fromPairedComputer !== undefined ||
     parsed.fromPairedServer !== undefined ||
-    parsed.fromComputer !== undefined ||
-    parsed.createdChat === false
+    parsed.fromComputer !== undefined
   ) {
     return { owned: false, isHomeChat: false }
   }
 
-  return { owned: true, isHomeChat: false }
+  const host = input.host !== undefined ? input.host : getStructuredAgentSessionHost()
+  if (parsed.createdChat === true) {
+    if (hasRetiredHomeRecord(host, [targetRoot, targetChatId])) {
+      return { owned: false, isHomeChat: true }
+    }
+    return { owned: true, isHomeChat: false }
+  }
+  if (parsed.createdChat !== undefined) {
+    return { owned: false, isHomeChat: false }
+  }
+
+  return verifyLegacyDelegatedChatJournal({
+    host,
+    targetChatId,
+    targetRoot,
+    earliestMessageId: earliest.message_id
+  })
 }
 
 /**
@@ -194,6 +192,12 @@ export function assertCrossBotDepthOne(input: CrossBotDelegationCheckInput): voi
       'Only the designated primary bot may delegate to another bot (Orca Depth-1).'
     )
   }
+  if (input.type !== 'question' && input.type !== 'handoff') {
+    throw new OrchestrationError(
+      'invalid_delegation_type',
+      'Primary bot cross-bot delegation only allows --type question (with --chat new or --chat <id>) or --type handoff (with --chat <id> for a delegated chat you started).'
+    )
+  }
   if (input.newChat === true) {
     if (input.type !== 'question') {
       throw new OrchestrationError(
@@ -204,12 +208,6 @@ export function assertCrossBotDepthOne(input: CrossBotDelegationCheckInput): voi
     return
   }
   if (input.targetChatId) {
-    if (input.type !== 'question' && input.type !== 'handoff') {
-      throw new OrchestrationError(
-        'invalid_delegation_type',
-        'Primary bot cross-bot follow-up to an existing delegated chat requires --type question or --type handoff.'
-      )
-    }
     if (input.targetIsHomeChat === true) {
       throw new OrchestrationError(
         'chat_not_owned_by_delegator',
@@ -261,8 +259,11 @@ export function shouldBlockPrimaryHomeChatFallback(input: {
   )
 }
 
-export function enforceRuntimeCrossBotDepthOne(input: {
-  runtime: { getUIState?: () => { primaryBotId?: string | null } }
+export async function enforceRuntimeCrossBotDepthOne(input: {
+  runtime: {
+    getUIState?: () => { primaryBotId?: string | null }
+    ensureStructuredAgentSessionHost?: () => Promise<unknown>
+  }
   db: OrchestrationDb
   acting: {
     bot?: Pick<Bot, 'id' | 'hostId' | 'shares'> | null
@@ -273,7 +274,7 @@ export function enforceRuntimeCrossBotDepthOne(input: {
   type: string
   receiving: { via: 'alias' | 'address'; chat: string | null; newChat?: boolean }
   inGroup: boolean
-}): void {
+}): Promise<void> {
   const { runtime, db, acting, target, type, receiving, inGroup } = input
   const primaryBotId = readRuntimePrimaryBotId(runtime)
   const targetChatId = receiving.via === 'address' ? receiving.chat : null
@@ -289,16 +290,23 @@ export function enforceRuntimeCrossBotDepthOne(input: {
     Boolean(targetChatId) &&
     (type === 'question' || type === 'handoff')
 
-  const ownership =
-    needsOwnershipLookup && acting.bot && targetChatId
-      ? isPrimaryDelegatedBotChat({
-          db,
-          senderBot: acting.bot,
-          senderAskers: acting.turn?.askers,
-          targetBot: target,
-          targetChatId
-        })
-      : { owned: false, isHomeChat: false }
+  let ownership: PrimaryDelegatedChatOwnership = { owned: false, isHomeChat: false }
+  if (needsOwnershipLookup && acting.bot && targetChatId) {
+    if (
+      !getStructuredAgentSessionHost() &&
+      typeof runtime.ensureStructuredAgentSessionHost === 'function'
+    ) {
+      await runtime.ensureStructuredAgentSessionHost().catch(() => undefined)
+    }
+    ownership = await isPrimaryDelegatedBotChat({
+      db,
+      senderBot: acting.bot,
+      senderAskers: acting.turn?.askers,
+      targetBot: target,
+      targetChatId,
+      host: getStructuredAgentSessionHost()
+    })
+  }
 
   assertCrossBotDepthOne({
     primaryBotId,

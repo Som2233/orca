@@ -10,6 +10,12 @@ import {
   type WatchdogLeaseState
 } from './execution-surface-lease-record'
 import {
+  buildLeaseMountedResourcesJson,
+  promoteQueuedSameSessionSurfaceLock,
+  readMaxLeaseEpochForLock,
+  resolveSameSessionQueuedSurfaceLock
+} from './execution-surface-lock-handover'
+import {
   abortStagedWritableDir,
   commitStagedWritableDir,
   prepareStagedWritableDir,
@@ -65,19 +71,6 @@ export function getWatchdogLease(db: OrchestrationDb, askId: string): WatchdogLe
   return toWatchdogLeaseRecord(row)
 }
 
-function readMaxLeaseEpoch(db: OrchestrationDb, lockKey: string): number {
-  const raw = db.db
-    .prepare(
-      'SELECT MAX(lease_epoch) AS max_epoch FROM cross_bot_watchdog_leases WHERE surface_lock_key = ?'
-    )
-    .get(lockKey)
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-    return 0
-  }
-  const maxEpoch = Object.fromEntries(Object.entries(raw)).max_epoch
-  return typeof maxEpoch === 'number' ? maxEpoch : 0
-}
-
 /** Acquires a fenced lease enforcing at most 1 exclusive surface_lock_key per dispatch. */
 export function acquireFencedResourceLease(
   orchestrationDb: OrchestrationDb,
@@ -96,7 +89,21 @@ export function acquireFencedResourceLease(
   const db = orchestrationDb.db
   try {
     return runLifecycleWriteTransaction(db, 'acquire_fenced_resource_lease', () => {
-      const nextEpoch = lockKey ? readMaxLeaseEpoch(orchestrationDb, lockKey) + 1 : 1
+      const { queueLockOnSameSession } = lockKey
+        ? resolveSameSessionQueuedSurfaceLock(orchestrationDb, {
+            askId: input.askId,
+            targetBot: input.targetBot,
+            targetChatId: input.targetChatId,
+            orcaSessionId: input.orcaSessionId,
+            lockKey
+          })
+        : { queueLockOnSameSession: false }
+      const persistedLockKey = queueLockOnSameSession ? null : lockKey
+      const mountedResourcesJson = buildLeaseMountedResourcesJson(
+        input.mountedResources,
+        queueLockOnSameSession ? lockKey : null
+      )
+      const nextEpoch = lockKey ? readMaxLeaseEpochForLock(orchestrationDb, lockKey) + 1 : 1
       db.prepare(
         `INSERT INTO cross_bot_watchdog_leases (
            ask_id, dispatch_id, target_bot, target_chat_id, pane_key, orca_session_id,
@@ -114,8 +121,8 @@ export function acquireFencedResourceLease(
         input.boundProcessIncarnation ?? null,
         input.boundTurnId ?? null,
         input.primarySurfaceKind,
-        JSON.stringify(input.mountedResources ?? {}),
-        lockKey,
+        mountedResourcesJson,
+        persistedLockKey,
         nextEpoch,
         input.taintedExternal ? 1 : 0,
         input.slaTier,
@@ -137,38 +144,54 @@ export function acquireFencedResourceLease(
   }
 }
 
+function runLeaseMutation<T>(
+  orchestrationDb: OrchestrationDb,
+  operation: string,
+  work: () => T
+): T {
+  return runLifecycleWriteTransaction(orchestrationDb.db, operation, work)
+}
+
 export function deleteUncommittedWatchdogLease(
   orchestrationDb: OrchestrationDb,
   askId: string
 ): void {
-  orchestrationDb.db.prepare('DELETE FROM cross_bot_watchdog_leases WHERE ask_id = ?').run(askId)
+  runLeaseMutation(orchestrationDb, 'delete_uncommitted_watchdog_lease', () => {
+    const current = getWatchdogLease(orchestrationDb, askId)
+    orchestrationDb.db.prepare('DELETE FROM cross_bot_watchdog_leases WHERE ask_id = ?').run(askId)
+    if (current?.surfaceLockKey) {
+      promoteQueuedSameSessionSurfaceLock(orchestrationDb, current)
+    }
+  })
 }
 
-function transitionLeaseState(
+type LeaseTransitionInput = {
+  askId: string
+  allowedFrom: readonly WatchdogLeaseState[]
+  to: WatchdogLeaseState
+  boundTurnId: string | null
+  boundProcessIncarnation?: string | null
+  now?: number
+  ignoreInvalid?: boolean
+}
+
+function tryTransitionLeaseState(
   orchestrationDb: OrchestrationDb,
-  input: {
-    askId: string
-    allowedFrom: readonly WatchdogLeaseState[]
-    to: WatchdogLeaseState
-    boundTurnId: string | null
-    boundProcessIncarnation?: string | null
-    now?: number
-  }
-): WatchdogLeaseRecord {
+  input: LeaseTransitionInput
+): WatchdogLeaseRecord | null {
   const now = input.now ?? Date.now()
   const db = orchestrationDb.db
-  return runLifecycleWriteTransaction(db, 'transition_watchdog_lease', () => {
+  return runLeaseMutation(orchestrationDb, 'transition_watchdog_lease', () => {
     const current = getWatchdogLease(orchestrationDb, input.askId)
-    if (!current) {
+    if (!current || !input.allowedFrom.includes(current.state)) {
+      if (input.ignoreInvalid) {
+        return null
+      }
       throw new OrchestrationError(
-        'lease_not_found',
-        `Watchdog lease ${input.askId} was not found.`
-      )
-    }
-    if (!input.allowedFrom.includes(current.state)) {
-      throw new OrchestrationError(
-        'invalid_lease_transition',
-        `Lease ${input.askId} cannot transition from ${current.state} to ${input.to}.`
+        current ? 'invalid_lease_transition' : 'lease_not_found',
+        current
+          ? `Lease ${input.askId} cannot transition from ${current.state} to ${input.to}.`
+          : `Watchdog lease ${input.askId} was not found.`
       )
     }
     const nextIncarnation =
@@ -181,9 +204,22 @@ function transitionLeaseState(
            lease_epoch = lease_epoch + 1, heartbeat_at = ?, updated_at = ?
        WHERE ask_id = ?`
     ).run(input.to, input.boundTurnId, nextIncarnation, now, now, input.askId)
+    if (
+      current.surfaceLockKey &&
+      input.to !== 'active' &&
+      input.to !== 'nudged' &&
+      input.to !== 'paused_auth_challenge'
+    ) {
+      promoteQueuedSameSessionSurfaceLock(orchestrationDb, current)
+    }
     return getWatchdogLease(orchestrationDb, input.askId)!
   })
 }
+
+const transitionLeaseState = (
+  orchestrationDb: OrchestrationDb,
+  input: Omit<LeaseTransitionInput, 'ignoreInvalid'>
+): WatchdogLeaseRecord => tryTransitionLeaseState(orchestrationDb, input)!
 
 export const pauseForAuthChallenge = (db: OrchestrationDb, askId: string, now = Date.now()) =>
   transitionLeaseState(db, {
@@ -225,6 +261,22 @@ export const resolveLease = (db: OrchestrationDb, askId: string, now = Date.now(
     boundTurnId: null,
     now
   })
+
+/** Atomically resolves an active/nudged lease (and transfers any queued same-session lock); null if already settled. */
+export function resolveLeaseIfActive(
+  orchestrationDb: OrchestrationDb,
+  askId: string,
+  now = Date.now()
+): WatchdogLeaseRecord | null {
+  return tryTransitionLeaseState(orchestrationDb, {
+    askId,
+    allowedFrom: ['active', 'nudged'],
+    to: 'resolved',
+    boundTurnId: null,
+    now,
+    ignoreInvalid: true
+  })
+}
 
 export class ExecutionSurfaceProvisioner {
   constructor(

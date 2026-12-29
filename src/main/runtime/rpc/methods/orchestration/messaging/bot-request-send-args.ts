@@ -1,7 +1,11 @@
 // What a bot request's admission is given: the mail, who sends it and for whom, and where it lands.
 import type { z } from 'zod'
+import { parseBotAddress } from '../../../../../../shared/bot-roster'
+import { isBotGroupMemberSession } from '../../../../../../shared/bots/bot-group'
+import { normalizePrimaryBotId } from '../../../../../../shared/bots/bot-primary'
 import type { BotRequestAdmission } from '../../../../orchestration/db/bot-requests/bot-request-store'
 import type { OrchestrationDb } from '../../../../orchestration/db/orchestration-db'
+import { OrchestrationError } from '../../../../orchestration/orchestration-error'
 import type { OrcaRuntimeService } from '../../../../orca-runtime'
 import {
   prepareCrossBotDispatchSurface,
@@ -19,10 +23,79 @@ import {
 } from '../../../../../bots/requests/bot-request-policy'
 import { assertOwnGroupSeat } from './bot-group-request-chat'
 import { refuse, type ActingMail, type ActingSender, type ReceivingBot } from './bot-recipient'
+import { ownerChatCard } from './bot-request-owner-card'
+import { askedInConversation } from './bot-request-record'
 import { exposeMessage } from './mailbox-message-receipt'
 import type { SendParams } from './send-params'
 import { botChatMailReachNow } from '../../bots-chats'
-import { shouldBlockPrimaryHomeChatFallback } from '../../../../orchestration/db/dispatch-depth'
+import {
+  enforceRuntimeCrossBotDepthOne,
+  readRuntimePrimaryBotId,
+  shouldBlockPrimaryHomeChatFallback
+} from '../../../../orchestration/db/dispatch-depth'
+
+/** `--chat new`: the receiving bot starts a new chat for a handoff or question. */
+export const BOT_NEW_CHAT = 'new'
+
+/** `--chat new` goes with `--to bot:<name>` and a handoff or question, so no other mail (status
+ *  included: it brings no job) opens a chat. */
+export function assertNewChatAddress(
+  to: string,
+  type: string | undefined,
+  primaryPolicyActive = false
+): void {
+  if (parseBotAddress(to) === null || !isBotRequestPurpose(type) || type === 'status') {
+    throw new OrchestrationError(
+      'invalid_argument',
+      primaryPolicyActive
+        ? '--chat new starts a new chat on a bot, yours included, so send it with --to bot:<name> and --type question (or --type handoff on your own bot).'
+        : '--chat new starts a new chat on a bot, yours included, so send it with --to bot:<name> and --type handoff or --type question.'
+    )
+  }
+}
+
+/** Enforces cross-bot Depth-1 ahead of `statusNoteInstead` and `--chat new` validation for `--type status`. */
+export async function enforcePreStatusCrossBotDepthOne(input: {
+  runtime: OrcaRuntimeService
+  db: OrchestrationDb
+  acting: ActingSender
+  receiving: ReceivingBot
+  mail: { to: string; newChat?: boolean; params: SendParamsInput }
+}): Promise<void> {
+  const { runtime, db, acting, receiving, mail } = input
+  const target = runtime.bots.list().find((entry) => entry.id === receiving.bot.id)
+  if (
+    target &&
+    runtime.bots.enabled() &&
+    acting.bot &&
+    acting.bot.id !== target.id &&
+    mail.params.type === 'status'
+  ) {
+    const asked = askedInConversation(runtime, acting)
+    const card = ownerChatCard(acting, receiving, mail.params, asked)
+    try {
+      await enforceRuntimeCrossBotDepthOne({
+        runtime,
+        db,
+        acting,
+        target,
+        type: 'status',
+        receiving,
+        inGroup: isBotGroupMemberSession(acting.sessionId)
+      })
+    } catch (error) {
+      card.refused(error)
+      throw error
+    }
+  }
+  if (mail.newChat) {
+    assertNewChatAddress(
+      mail.to,
+      mail.params.type,
+      normalizePrimaryBotId(readRuntimePrimaryBotId(runtime)) !== null
+    )
+  }
+}
 
 export type SendParamsInput = Pick<
   z.infer<typeof SendParams>,
@@ -123,6 +196,24 @@ export function assertBotRequestTargetAdmissible(
     return refuse(refusal ?? BOT_REQUEST_TYPE_REFUSAL)
   }
   return { bot, purpose: params.type }
+}
+
+export function isQuestionLinkedHandoff(
+  db: OrchestrationDb,
+  record: {
+    fromBotId: string | null
+    toBotId: string
+    purpose: string
+    answersRequest?: string
+  }
+): boolean {
+  return (
+    record.fromBotId !== null &&
+    record.fromBotId === record.toBotId &&
+    record.purpose === 'handoff' &&
+    record.answersRequest !== undefined &&
+    db.getBotRequest(record.answersRequest)?.purpose === 'question'
+  )
 }
 
 export function shouldFallbackClosedChatToHome(

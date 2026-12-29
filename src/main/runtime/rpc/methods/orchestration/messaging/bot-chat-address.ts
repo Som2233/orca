@@ -1,6 +1,7 @@
 // `--to bot:<name> --chat <id>`: mail to one of a bot's chats, which then routes as that chat's
 // session address does; `--chat new` starts a new chat for it.
 import { botOfAddress, parseBotAddress } from '../../../../../../shared/bot-roster'
+import { normalizePrimaryBotId } from '../../../../../../shared/bots/bot-primary'
 import { quotePosixDoubleQuotedUnlessPlain } from '../../../../../../shared/shell/launch/shell-argument-quoting'
 import {
   terminalWorkerStartCommand,
@@ -13,30 +14,64 @@ import {
   type OrcaSessionAddress
 } from '../../../../../../shared/agent-session/identity/orca-session-address'
 import { botOfSession } from '../../../../../bots/bot-session-tabs'
-import { botNotFound, isBotRequestPurpose } from '../../../../../bots/requests/bot-request-policy'
+import { botNotFound } from '../../../../../bots/requests/bot-request-policy'
 import { OrchestrationError } from '../../../../orchestration/orchestration-error'
 import type { OrcaRuntimeService } from '../../../../orca-runtime'
 import type { Bot } from '../../../../../../shared/bot-types'
 import { resolveItem } from '../../bots-items-write-support'
 import { botChatMailReach, botChatTakingMail } from '../../bots-chats'
-import { mayReachBot, refuse } from './bot-recipient'
+import { readRuntimePrimaryBotId } from '../../../../orchestration/db/dispatch-depth'
+import { mayReachBot, readActingSender, refuse } from './bot-recipient'
+import { askedInConversation } from './bot-request-record'
+import { writePreSendBotRefusalCard } from './bot-request-owner-card'
+import { assertNewChatAddress, BOT_NEW_CHAT } from './bot-request-send-args'
 import { sendToBot } from './bot-request-send'
+
+export { assertNewChatAddress, BOT_NEW_CHAT }
 import { sessionCallerOf } from '../../../../orchestration/addressing/orchestration-caller-identity'
 import { assertNoStatusFiles, recordedStatusSender } from './bot-status-note'
 import { itemMailFilesBody, withItemMailFiles } from './bot-item-mail-files'
 
-/** `--chat new`: the receiving bot starts a new chat for a handoff or question. */
-export const BOT_NEW_CHAT = 'new'
-
-/** `--chat new` goes with `--to bot:<name>` and a handoff or question, so no other mail (status
- *  included: it brings no job) opens a chat. */
-export function assertNewChatAddress(to: string, type: string | undefined): void {
-  if (parseBotAddress(to) === null || !isBotRequestPurpose(type) || type === 'status') {
-    throw new OrchestrationError(
-      'invalid_argument',
-      '--chat new starts a new chat on a bot, yours included, so send it with --to bot:<name> and --type handoff or --type question.'
-    )
+async function recordPreSendBotRefusalCard(
+  context: Parameters<typeof sendToBot>[0],
+  input: {
+    to: string
+    params: { type?: string; subject: string }
+    sender: Parameters<typeof sendToBot>[1]['sender']
+    from: string
+    pairedSender?: Parameters<typeof sendToBot>[1]['pairedSender']
+    pairedDevice?: boolean
+    carriedAskers?: Parameters<typeof sendToBot>[1]['carriedAskers']
+    teammate?: Parameters<typeof sendToBot>[1]['teammate']
+  },
+  callerSessionId: string | undefined,
+  error: unknown
+): Promise<void> {
+  if (
+    !(error instanceof OrchestrationError) ||
+    (error.code !== 'bot_chat_not_found' && error.code !== 'bot_not_found')
+  ) {
+    return
   }
+  const name = parseBotAddress(input.to)
+  if (name === null) {
+    return
+  }
+  const { runtime } = context
+  const db = runtime.getOrchestrationDb()
+  const acting = await readActingSender(runtime, db, callerSessionId, input, null).catch(() => null)
+  if (!acting) {
+    return
+  }
+  const target = botOfAddress(runtime.bots.list(), name)
+  const targetRef = target ? { id: target.id, name: target.name } : { id: `unknown:${name}`, name }
+  writePreSendBotRefusalCard(
+    acting,
+    targetRef,
+    input.params,
+    askedInConversation(runtime, acting),
+    error
+  )
 }
 
 /** `--chat` and bot addresses, ahead of ordinary routing: the address mail goes on to, or the
@@ -57,21 +92,41 @@ export async function routeBotMail(
     callerSessionId
   )
   assertNoStatusFiles(statusSender, input.params.files)
-  const rawChat = await chatForItem(context.runtime, input.to, input.params, statusSender)
-  const chat = input.homeOnceClosed
-    ? await chatUnlessClosed(context.runtime, input.to, rawChat)
-    : rawChat
-  const mail = await withItemMailFiles(context.runtime, input, chat)
-  const newChat = chat === BOT_NEW_CHAT
-  let to = mail.to
-  if (newChat) {
-    assertNewChatAddress(to, mail.params.type)
-  } else if (chat) {
-    to = await botChatAddress(context.runtime, to, chat)
+  const normalizedParams =
+    input.params.chat !== undefined
+      ? { ...input.params, chat: input.params.chat.trim() }
+      : input.params
+  const primaryPolicyActive =
+    normalizePrimaryBotId(readRuntimePrimaryBotId(context.runtime)) !== null
+
+  const normalizedInput = { ...input, params: normalizedParams }
+  let mail: typeof normalizedInput = normalizedInput
+  let newChat = false
+  let to: string
+  let reachesBot = false
+  try {
+    const rawChat = await chatForItem(context.runtime, input.to, normalizedParams, statusSender)
+    const chat = input.homeOnceClosed
+      ? await chatUnlessClosed(context.runtime, input.to, rawChat)
+      : rawChat
+    mail = await withItemMailFiles(context.runtime, normalizedInput, chat)
+    newChat = chat === BOT_NEW_CHAT
+    to = mail.to
+    if (newChat) {
+      if (parseBotAddress(to) === null) {
+        assertNewChatAddress(to, mail.params.type, primaryPolicyActive)
+      }
+    } else if (chat !== undefined) {
+      to = await botChatAddress(context.runtime, to, chat)
+    }
+    // Checked first so other mail keeps sending without a pause before it is stored.
+    reachesBot = mayReachBot(context.runtime, to, mail.sender)
+  } catch (error) {
+    await recordPreSendBotRefusalCard(context, input, callerSessionId, error)
+    throw error
   }
-  // Checked first so other mail keeps sending without a pause before it is stored.
   const toBot =
-    mayReachBot(context.runtime, to, mail.sender) &&
+    reachesBot &&
     (await sendToBot(context, {
       ...mail,
       to,
@@ -93,20 +148,24 @@ async function chatUnlessClosed(
   to: string,
   chat: string | undefined
 ): Promise<string | undefined> {
-  if (chat === undefined || chat === BOT_NEW_CHAT) {
-    return chat
+  if (chat === undefined) {
+    return undefined
+  }
+  const trimmed = chat.trim()
+  if (!trimmed || trimmed === BOT_NEW_CHAT) {
+    return trimmed
   }
   const name = parseBotAddress(to)
   const bot = name === null ? undefined : botOfAddress(runtime.bots.list(), name)
   if (!bot) {
-    return chat
+    return trimmed
   }
-  const id = chat.startsWith('chat:') ? chat.slice('chat:'.length) : chat
+  const id = trimmed.startsWith('chat:') ? trimmed.slice('chat:'.length) : trimmed
   const sessionId = parseOrcaSessionAddress(id) ?? (isOrcaSessionId(id) ? id : null)
   if (!sessionId) {
-    return chat
+    return trimmed
   }
-  return (await botChatMailReach(runtime, bot, sessionId)).kind === 'closed' ? undefined : chat
+  return (await botChatMailReach(runtime, bot, sessionId)).kind === 'closed' ? undefined : trimmed
 }
 
 /** `--item <n>` names the chat that owns item n while it takes mail, else the Home Chat, as the
@@ -165,17 +224,18 @@ function addressedBot(runtime: OrcaRuntimeService, to: string, flag: string, ite
 export async function botChatAddress(
   runtime: OrcaRuntimeService,
   to: string,
-  chat: string
+  rawChat: string
 ): Promise<OrcaSessionAddress> {
   const bot = addressedBot(runtime, to, '--chat')
   await runtime.ensureStructuredAgentSessionHost().catch(() => undefined)
+  const chat = rawChat.trim()
   // `orca bot chats` prints `chat:<id>`; the bare id and a session address name it too.
   const id = chat.startsWith('chat:') ? chat.slice('chat:'.length) : chat
   const sessionId = parseOrcaSessionAddress(id) ?? (isOrcaSessionId(id) ? id : null)
   if (!sessionId || botOfSession(runtime.bots, sessionId)?.id !== bot.id) {
     return refuse({
       code: 'bot_chat_not_found',
-      message: `${bot.name} has no chat ${chat}, so pick one that \`orca bot chats --bot ${quotePosixDoubleQuotedUnlessPlain(bot.name)}\` lists.`
+      message: `${bot.name} has no chat ${chat || rawChat}, so pick one that \`orca bot chats --bot ${quotePosixDoubleQuotedUnlessPlain(bot.name)}\` lists.`
     })
   }
   return formatOrcaSessionAddress(sessionId)

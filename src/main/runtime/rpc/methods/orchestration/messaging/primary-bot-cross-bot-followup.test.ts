@@ -13,11 +13,14 @@ import { setStructuredAgentSessionHost } from '../../../../../native-chat/agent-
 import type { StructuredAgentSessionHost } from '../../../../../native-chat/agent-session-wire/host/structured-agent-session-host'
 import { botChat } from '../federation/sending-bot-turn.test-fixture'
 import { testOrcaSessionId } from '../../../../../../shared/agent-session/identity/orca-session-address-test-fixture'
+import { latestStructuredAgentSessionUserItem } from '../../../../../../shared/agent-session/requests/structured-agent-session-latest-request'
 import {
   cards,
   DOCS_CHAT,
   DOCS_REQUEST,
   DOCS_THREAD,
+  journals,
+  message,
   RANGER_CHAT,
   RANGER_THREAD,
   sessionsOf,
@@ -25,7 +28,10 @@ import {
   WORKER
 } from './bot-recipient.test-fixture'
 import { botRequestCardOf } from '../../../../../../shared/bots/bot-request-card'
-import type { AgentJournalItemBody } from '../../../../../../shared/agent-session/journal/agent-session-journal-types'
+import type {
+  AgentJournalItemBody,
+  AgentJournalRenderItem
+} from '../../../../../../shared/agent-session/journal/agent-session-journal-types'
 
 const DOCS_LEGACY_DELEGATED = '88888888-8888-4888-8888-888888888888'
 const DOCS_OTHER_BOT_CHAT = '99999999-9999-4999-8999-999999999999'
@@ -93,7 +99,27 @@ async function expectRpcErrorCode(promise: Promise<unknown>, expectedCode: strin
   throw new Error(`Expected RPC error with code "${expectedCode}"`)
 }
 
-function seedSessionHost(activeTurns: ReadonlyMap<string, string | null> = new Map()): void {
+function mailNoticeItem(itemId: string, messageId: string): AgentJournalRenderItem {
+  return message(itemId, {
+    from: {
+      orchestration: {
+        message: 'mail-notice',
+        messages: [{ messageId, from: `orca_session_id:${RANGER_THREAD}` }]
+      }
+    }
+  })
+}
+
+function seedSessionHost(
+  activeTurns: ReadonlyMap<string, string | null> = new Map(),
+  options?: {
+    recordOverrides?: ReadonlyMap<
+      string,
+      Partial<{ conversationName: string; conversationNameSource: 'user' }>
+    >
+    unreadableJournals?: ReadonlySet<string>
+  }
+): void {
   const allIds = [
     RANGER_THREAD,
     RANGER_CHAT,
@@ -109,12 +135,46 @@ function seedSessionHost(activeTurns: ReadonlyMap<string, string | null> = new M
     OPS_CHAT,
     WORKER
   ]
-  const records = new Map(allIds.map((id) => [id, botChat('Chat', id).record]))
+  const records = new Map(
+    allIds.map((id) => {
+      const override = options?.recordOverrides?.get(id)
+      const base = botChat('Chat', id).record
+      return [id, override ? { ...base, ...override } : base]
+    })
+  )
   const host = {
     hasSession: (id: string) => records.has(id),
+    publishBackgroundTasks: () => {},
     publishedWork: (id: string) => {
       const turnId = activeTurns.get(id) ?? null
       return turnId ? { activeTurn: { turnId } } : { activeTurn: null }
+    },
+    journalReads: async (id: string) => {
+      if (options?.unreadableJournals?.has(id)) {
+        throw new Error(`journal_unreadable:${id}`)
+      }
+      const items = journals[id] ?? []
+      return {
+        promptItem: async (end: 'first' | 'last') =>
+          latestStructuredAgentSessionUserItem(end === 'first' ? items.toReversed() : items),
+        visitItems: async (
+          filter: { kinds: readonly AgentJournalItemBody['kind'][]; signal?: AbortSignal },
+          visit: (
+            itemId: string,
+            sequence: number,
+            body: AgentJournalItemBody,
+            attribution: unknown,
+            item: AgentJournalRenderItem
+          ) => void
+        ) => {
+          for (const item of items) {
+            filter.signal?.throwIfAborted()
+            if (filter.kinds.includes(item.body.kind)) {
+              visit(item.itemId, item.sequence, item.body, item, item)
+            }
+          }
+        }
+      }
     },
     deps: {
       store: {
@@ -123,7 +183,7 @@ function seedSessionHost(activeTurns: ReadonlyMap<string, string | null> = new M
       }
     }
   }
-  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: routing and active-turn fencing read only these methods.
+  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: routing, fencing, and legacy journal provenance read only these methods.
   setStructuredAgentSessionHost(host as unknown as StructuredAgentSessionHost)
 }
 
@@ -218,7 +278,7 @@ describe('primary bot cross-bot follow-up policy and refusal codes', () => {
     expect(mail.runtime.notifyMessageArrived).toHaveBeenCalledTimes(4)
   })
 
-  it('allows follow-up into historical delegated chats created before createdChat was stamped', async () => {
+  it('allows follow-up into genuine pre-patch historical delegated chats when journal first prompt proves mail-notice origin', async () => {
     const legacyMsg = mail.db.insertMessage({
       id: 'msg_legacy_new_1',
       from: `orca_session_id:${RANGER_THREAD}`,
@@ -230,7 +290,7 @@ describe('primary bot cross-bot follow-up policy and refusal codes', () => {
     mail.db.db
       .prepare(
         `INSERT INTO bot_requests (message_id, root_key, from_bot_id, to_bot_id, purpose, depth, record)
-         VALUES (?, 'root-1', 'ranger', 'docs', 'question', 1, ?)`
+         VALUES (?, 'root-legacy-1', 'ranger', 'docs', 'question', 1, ?)`
       )
       .run(
         legacyMsg.id,
@@ -246,6 +306,7 @@ describe('primary bot cross-bot follow-up policy and refusal codes', () => {
           conversation: null
         })
       )
+    journals[DOCS_LEGACY_DELEGATED] = [mailNoticeItem('prompt-legacy-1', 'msg_legacy_new_1')]
 
     const followUp = await mail.sent(RANGER_THREAD, {
       to: 'bot:Docs',

@@ -13,6 +13,7 @@ import {
   type BotRequestNoticeWhy
 } from '../../../../../bots/requests/bot-request-view'
 import { ensureSenderRecords, tellSender, tellSenderHeld } from './bot-request-sender-notice'
+import { releaseCrossBotDispatchLeaseOnSettlement } from '../../../../../bots/cross-bot-dispatch-surface-lifecycle'
 
 type FailureWords = {
   requestId: string
@@ -94,8 +95,11 @@ export async function botQuestionNotices(
     if (held) {
       return held === 'unverified' ? 'unverified' : 'held'
     }
-    return tellSender(runtime, db, message, outcome, words.why, words.reason)
-      ? 'told'
-      : 'unverified'
+    const settled = tellSender(runtime, db, message, outcome, words.why, words.reason)
+    if (settled) {
+      // Timer cancellation and DB resolution execute synchronously before async staging cleanup.
+      void releaseCrossBotDispatchLeaseOnSettlement(db, messageId).catch(() => undefined)
+    }
+    return settled ? 'told' : 'unverified'
   }
 }
