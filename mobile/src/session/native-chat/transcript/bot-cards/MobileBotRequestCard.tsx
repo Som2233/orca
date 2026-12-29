@@ -7,6 +7,7 @@ import { Text } from 'react-native'
 import { Send } from 'lucide-react-native'
 import {
   botRequestCardView,
+  formatInlineBotRequestReason,
   sentRequestHeading
 } from '../../../../../../src/shared/bots/bot-request-card-view'
 import type { SentSessionRequest } from '../../../../../../src/shared/native-chat/transcript/events/sent-session-request'
@@ -115,14 +116,14 @@ function SendGlyph(): React.JSX.Element {
 type RequestFace = {
   leading: ReactNode
   title: string
+  /** Optional override for the row title when `failure` is set (e.g. unreachable paired computer). */
+  failureTitle?: string
   preview: string | null
   /** Spoken alongside the row when it isn't already the preview (e.g. the question once answered). */
   subject?: string | null
   dimmed?: boolean
   /** Didn't go, and why: the line's mark turns red. */
   failure?: string | null
-  /** The recipient, for the failure's title. */
-  recipient: string
   timestamp: number | null
   sheetTitle: string
   sheetSubtitle?: string
@@ -135,11 +136,11 @@ type RequestFace = {
 function MobileBotRequestFace({
   leading,
   title,
+  failureTitle,
   preview,
   subject,
   dimmed,
   failure,
-  recipient,
   timestamp,
   sheetTitle,
   sheetSubtitle,
@@ -148,7 +149,6 @@ function MobileBotRequestFace({
   testID
 }: RequestFace): React.JSX.Element {
   const colors = useMobileColors()
-  const t = useMobileTranslation()
   const failed = failure !== undefined && failure !== null
   const sheet = useMobileNativeChatDetailsSheet()
   const time = useMobileNativeChatMessageTimeLabel(timestamp, true)
@@ -166,13 +166,7 @@ function MobileBotRequestFace({
             leading
           )
         }
-        title={
-          failed
-            ? t('chat.botCards.request.couldNotReach', 'Couldn’t reach {{name}}', {
-                name: recipient
-              })
-            : title
-        }
+        title={failed ? (failureTitle ?? title) : title}
         preview={failed ? failure : preview}
         dimmed={dimmed && !failed}
         onPress={opens ? sheet.show : undefined}
@@ -215,7 +209,6 @@ export function MobileSentSessionRequest({
       title={`${heading} ${recipient}`}
       preview={subject || null}
       subject={subject}
-      recipient={recipient}
       timestamp={timestamp}
       sheetTitle={`${heading} ${recipient}`}
       fontScale={fontScale}
@@ -282,7 +275,13 @@ function ClientAskRequestRow({
       subject={subject}
       dimmed={waiting && !view.answer}
       failure={failure}
-      recipient={card.toBotName}
+      failureTitle={
+        !view.sent
+          ? t('chat.botCards.request.couldNotReach', 'Couldn’t reach {{name}}', {
+              name: card.toBotName
+            })
+          : undefined
+      }
       timestamp={timestamp}
       sheetTitle={`${view.heading} ${card.toBotName}`}
       sheetSubtitle={computer}
@@ -382,8 +381,7 @@ function HostBotRequestRow({
             (waiting ? t('chat.botCards.request.waiting', 'Waiting for an answer') : null)
       }
       subject={subject}
-      failure={view.sent ? null : view.line.replace(/\.$/, '')}
-      recipient={name}
+      failure={view.sent ? null : formatInlineBotRequestReason(view.line)}
       timestamp={timestamp}
       sheetTitle={`${view.heading} ${name}`}
       fontScale={fontScale}

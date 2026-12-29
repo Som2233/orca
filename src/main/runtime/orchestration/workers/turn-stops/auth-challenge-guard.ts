@@ -8,6 +8,7 @@ import {
   resumeFromAuthChallenge,
   type WatchdogLeaseRecord
 } from '../../../../bots/execution-surface-provisioner'
+import { cancelSameSessionWatchdogTimers } from '../../../../bots/execution-surface-session-fencing'
 import { markLeaseTaintedExternal } from '../../../../bots/tool-relay/authorized-cli-executor'
 import { transcribePitfallNote } from '../../../../memory/event-note-transcriber'
 import { runLifecycleWriteTransaction } from '../../db/lifecycle-write-transaction-runner'
@@ -119,6 +120,7 @@ export async function freezeLeaseForAuthChallenge(
     })
     return lease
   })
+  cancelSameSessionWatchdogTimers(db, frozen)
 
   const resolvedScopeKey =
     input.scopeKey?.trim() || (frozen.targetBot ? `bot-${frozen.targetBot}` : '')
@@ -151,12 +153,14 @@ export function resumeLeaseAfterAuthChallenge(
     askId: string
     newTurnId: string
     newProcessIncarnation?: string | null
+    slaOverrideMs?: number
     now?: number
   }
 ): WatchdogLeaseRecord {
   return resumeFromAuthChallenge(db, input.askId, {
     boundTurnId: input.newTurnId,
     boundProcessIncarnation: input.newProcessIncarnation,
+    slaOverrideMs: input.slaOverrideMs,
     now: input.now
   })
 }

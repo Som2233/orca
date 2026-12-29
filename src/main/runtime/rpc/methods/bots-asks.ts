@@ -39,16 +39,21 @@ export function registerAskWatchdogLease(
     bundleSlaOverrideMs?: number | null
   }
 ): WatchdogLeaseRecord {
-  const effectiveSlaMs =
-    input.slaOverrideMs ??
-    resolveEffectiveSlaMs({
-      slaTier: input.slaTier,
-      manifestSlaOverrideMs: input.manifestSlaOverrideMs,
-      bundleSlaOverrideMs: input.bundleSlaOverrideMs
-    })
+  const hasExplicitOverride =
+    (typeof input.slaOverrideMs === 'number' && input.slaOverrideMs > 0) ||
+    (typeof input.manifestSlaOverrideMs === 'number' && input.manifestSlaOverrideMs > 0) ||
+    (typeof input.bundleSlaOverrideMs === 'number' && input.bundleSlaOverrideMs > 0)
+  const effectiveSlaMs = hasExplicitOverride
+    ? (input.slaOverrideMs ??
+      resolveEffectiveSlaMs({
+        slaTier: input.slaTier,
+        manifestSlaOverrideMs: input.manifestSlaOverrideMs,
+        bundleSlaOverrideMs: input.bundleSlaOverrideMs
+      }))
+    : undefined
   return acquireFencedResourceLease(db, {
     ...input,
-    slaOverrideMs: effectiveSlaMs
+    ...(effectiveSlaMs !== undefined ? { slaOverrideMs: effectiveSlaMs } : {})
   })
 }
 

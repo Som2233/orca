@@ -15,6 +15,7 @@ import { passedOnRequestIds } from '../../../../orchestration/mailbox/questions/
 import type { DeliverableArtifactMetadata } from '../../../../../../shared/native-chat/artifacts/deliverable-artifact-types'
 import { readBotTurn } from './bot-recipient'
 import { botRequestRecord } from './bot-request-record'
+import { releaseCrossBotDispatchLeaseOnSettlement } from '../../../../../bots/cross-bot-dispatch-surface-lifecycle'
 
 export const BOT_ANSWER_CORRECTION = 'This answer supersedes the earlier notice about this request.'
 
@@ -132,6 +133,7 @@ export async function noteBotRequestPost(
     // A message ref in the thread starts with the thread's ref.
     if (answerRef && ref && `${ref}:`.startsWith(`${answerRef}:`)) {
       db.recordBotRequestOutcome(requestId, 'posted')
+      await releaseCrossBotDispatchLeaseOnSettlement(db, requestId).catch(() => undefined)
     }
   }
 }

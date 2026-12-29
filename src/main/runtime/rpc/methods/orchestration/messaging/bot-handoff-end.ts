@@ -7,6 +7,7 @@ import { hasPendingFollowUpMail } from '../../../../orchestration/mailbox/questi
 import { chatHandles, sessionMailboxes } from './bot-status-waiting-ask'
 import { canonicalOrcaSessionId } from '../../../../orchestration/addressing/session-lineage/canonical-orca-session-id'
 import { isOrcaSessionId } from '../../../../../../shared/agent-session/identity/orca-session-address'
+import { releaseCrossBotDispatchLeaseOnSettlement } from '../../../../../bots/cross-bot-dispatch-surface-lifecycle'
 
 // The partial idx_dispatch_active_creator_orca_session holds only running dispatches, keyed by
 // creator: the check seeks this chat's own, reading neither its finished ones nor other chats'.
@@ -93,9 +94,14 @@ export async function closeEndedHandoffs(
   if (hasPendingFollowUpMail(db, sessionMailboxes(db, handles), [...own])) {
     return
   }
+  const closedIds: string[] = []
   for (const id of closing) {
     if (!db.hasOpenChildBotRequest({ fromBotId: botId, fromHandles: handles, parentId: id })) {
       db.recordBotHandoffEnded(id)
+      closedIds.push(id)
     }
+  }
+  for (const id of closedIds) {
+    await releaseCrossBotDispatchLeaseOnSettlement(db, id).catch(() => undefined)
   }
 }

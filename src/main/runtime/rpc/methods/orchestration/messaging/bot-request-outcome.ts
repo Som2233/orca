@@ -30,6 +30,7 @@ import { chatHandles, sessionMailboxes } from './bot-status-waiting-ask'
 import { hasDeliverableFollowUpMail } from '../../../../orchestration/mailbox/questions/question-reconcile'
 import { ORCA_SESSION_ADDRESS_PREFIX } from '../../../../../../shared/agent-session/identity/orca-session-address-prefix'
 import { botChatWorking, closeEndedHandoffs } from './bot-handoff-end'
+import { releaseCrossBotDispatchLeaseOnSettlement } from '../../../../../bots/cross-bot-dispatch-surface-lifecycle'
 
 export {
   botAnswerOf,
@@ -231,8 +232,12 @@ async function settleBotRequests(
     why === 'ended' &&
     hasDeliverableFollowUpMail(db, sessionMailboxes(db, handles), [...requestIds, ...noticeIds])
   for (const message of messages) {
-    if (message && (!deferActing || wokenParentIds.has(message.id))) {
+    if (
+      message &&
+      (!deferActing || wokenParentIds.has(message.id)) &&
       tellSender(runtime, db, message, 'unanswered', why, reason)
+    ) {
+      await releaseCrossBotDispatchLeaseOnSettlement(db, message.id).catch(() => undefined)
     }
   }
 }
@@ -275,17 +280,26 @@ export async function dropUnreadBotRequests(
     // A question is dropped as a take: the reconciler tells its asker, and retries an asker it
     // can't verify yet. One being handed to the chat now is taken unread; a handover that still
     // reaches the chat reads it, and a later answer still lands.
+    const droppedQuestionIds: string[] = []
     for (const { request, message } of unread) {
       if (request.purpose === 'question') {
+        let markedDropped = false
         runLifecycleWriteTransaction(db.db, 'drop_bot_question', () => {
           const dropped: MailTaker = { kind: 'dropped', why }
           if (db.getStructuredMailSendsForMessages([message.id]).length === 0) {
             db.markAsRead([message.id], dropped)
+            markedDropped = true
           } else {
             stampQuestionTakes(db, [message.id], dropped)
           }
         })
+        if (markedDropped) {
+          droppedQuestionIds.push(message.id)
+        }
       }
+    }
+    for (const id of droppedQuestionIds) {
+      await releaseCrossBotDispatchLeaseOnSettlement(db, id).catch(() => undefined)
     }
     const droppedById = new Map<string, MessageRow>()
     for (const { request, message } of unread) {
@@ -309,16 +323,20 @@ export async function dropUnreadBotRequests(
     for (const message of dropped) {
       const wasRead = Boolean(message.read)
       // Read in the same write as its outcome and notice, so the drop is never half done.
-      tellSender(
-        runtime,
-        db,
-        message,
-        'dropped',
-        why,
-        undefined,
-        wasRead ? () => {} : () => db.markAsRead([message.id], { kind: 'dropped', why }),
-        wasRead
-      )
+      if (
+        tellSender(
+          runtime,
+          db,
+          message,
+          'dropped',
+          why,
+          undefined,
+          wasRead ? () => {} : () => db.markAsRead([message.id], { kind: 'dropped', why }),
+          wasRead
+        )
+      ) {
+        await releaseCrossBotDispatchLeaseOnSettlement(db, message.id).catch(() => undefined)
+      }
     }
   } catch (error) {
     // The change itself stands; only the senders go untold.

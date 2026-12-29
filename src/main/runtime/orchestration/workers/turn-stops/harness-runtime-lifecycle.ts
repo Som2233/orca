@@ -11,6 +11,10 @@ import {
   type WatchdogLeaseRecord
 } from '../../../../bots/execution-surface-provisioner'
 import {
+  hasFrozenSameSessionLease,
+  listSameSessionActiveWatchdogLeases
+} from '../../../../bots/execution-surface-session-fencing'
+import {
   botToolRelay,
   setRelayHarnessMcpEndpoint
 } from '../../../../bots/tool-relay/bot-tool-relay'
@@ -57,6 +61,7 @@ type InstalledHarnessLifecycle = {
   watchdog: CrossBotAskWatchdog
   outboxDispatcher: HostOutboxDispatcher
   probeDeps: RuntimeWatchdogProbeDeps
+  nowFn: () => number
   dispose: () => void
 }
 
@@ -217,21 +222,32 @@ export function installHarnessRuntimeLifecycle(
 
   registerHarnessRuntimeHooks(db, {
     recordRpcActivity: (lookup) => watchdog.recordHostActivity(lookup, 'rpc_call'),
-    armWatchdogLease: (lease) => {
-      watchdog.scheduleSlaTimer(lease.askId, lease.slaDeadlineAt, async () => {
-        const current = getWatchdogLease(db, lease.askId) ?? lease
-        await watchdog.evaluateSlaDeadline({
-          askId: lease.askId,
-          supportsTurnInterrupt: true,
-          interruptTarget: current.targetChatId,
-          probeLiveness: () => probeRuntimeLeaseLiveness(current, probeDeps)
-        })
-      })
+    armWatchdogLease: (lease, referenceNow) => {
+      watchdog.scheduleSlaTimer(
+        lease.askId,
+        lease.slaDeadlineAt,
+        async () => {
+          const current = getWatchdogLease(db, lease.askId) ?? lease
+          await watchdog.evaluateSlaDeadline({
+            askId: lease.askId,
+            supportsTurnInterrupt: true,
+            interruptTarget: current.targetChatId,
+            probeLiveness: () => probeRuntimeLeaseLiveness(current, probeDeps)
+          })
+        },
+        referenceNow
+      )
       return true
     },
     cancelWatchdogLease: (askId) => watchdog.cancelSlaTimer(askId)
   })
-  const installed: InstalledHarnessLifecycle = { watchdog, outboxDispatcher, probeDeps, dispose }
+  const installed: InstalledHarnessLifecycle = {
+    watchdog,
+    outboxDispatcher,
+    probeDeps,
+    nowFn: options.now ?? Date.now,
+    dispose
+  }
   lifecyclesByDb.set(db, installed)
   return installed
 }
@@ -244,17 +260,26 @@ export function getInstalledHostOutboxDispatcher(db: OrchestrationDb): HostOutbo
   return lifecyclesByDb.get(db)?.outboxDispatcher ?? null
 }
 
-/** Resumes a paused auth-challenge lease on a new turn (`lease_epoch + 1`) and re-arms its SLA timer. */
+/** Resumes a paused auth-challenge lease (`lease_epoch + 1`) and re-arms primary + queued SLA timers. */
 export function resumeRuntimeAuthChallengeLease(
   db: OrchestrationDb,
   input: {
     askId: string
     newTurnId: string
     newProcessIncarnation?: string | null
+    slaOverrideMs?: number
     now?: number
   }
 ): WatchdogLeaseRecord {
-  const resumed = resumeLeaseAfterAuthChallenge(db, input)
-  armRuntimeWatchdogLease(db, resumed)
+  const effectiveNow = input.now ?? lifecyclesByDb.get(db)?.nowFn() ?? Date.now()
+  const resumed = resumeLeaseAfterAuthChallenge(db, { ...input, now: effectiveNow })
+  armRuntimeWatchdogLease(db, resumed, input.now)
+  if (!hasFrozenSameSessionLease(db, resumed)) {
+    for (const queued of listSameSessionActiveWatchdogLeases(db, resumed, {
+      excludeAskId: resumed.askId
+    })) {
+      armRuntimeWatchdogLease(db, queued, input.now)
+    }
+  }
   return resumed
 }

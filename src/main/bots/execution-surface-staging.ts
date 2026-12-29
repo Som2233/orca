@@ -9,6 +9,10 @@ import {
 } from '../bot-capabilities/mount-path-policy'
 import { OrchestrationError } from '../runtime/orchestration/orchestration-error'
 import {
+  parseStagedWritableDirs,
+  parseWritablePathsFromLease
+} from './cross-bot-dispatch-surface-records'
+import {
   assertDestinationAncestorsSafe,
   baselineMetaFilePath,
   normalizeRelativeKey,
@@ -67,6 +71,35 @@ export async function abortStagedWritableDir(
     rm(stagingRoot, { recursive: true, force: true }),
     rm(metaPath, { force: true })
   ])
+}
+
+/** Safely and idempotently aborts all uncommitted `.orca-staging/<id>` dirs recorded on a lease. */
+export async function abortWatchdogLeaseStagingDirs(
+  lease: { mountedResourcesJson: string; dispatchId?: string | null; askId?: string | null },
+  pathOptions?: MountPathValidationOptions
+): Promise<void> {
+  const seen = new Set<string>()
+  const writablePaths = parseWritablePathsFromLease(lease.mountedResourcesJson)
+  const targets: { writablePath: string; dispatchId: string }[] = [
+    ...parseStagedWritableDirs(lease.mountedResourcesJson).map(({ writablePath, dispatchId }) => ({
+      writablePath,
+      dispatchId
+    })),
+    ...(lease.dispatchId
+      ? writablePaths.map((writablePath) => ({ writablePath, dispatchId: lease.dispatchId! }))
+      : []),
+    ...(lease.askId
+      ? writablePaths.map((writablePath) => ({ writablePath, dispatchId: lease.askId! }))
+      : [])
+  ]
+  for (const target of targets) {
+    const key = `${target.writablePath}\0${target.dispatchId}`
+    if (seen.has(key)) {
+      continue
+    }
+    seen.add(key)
+    await abortStagedWritableDir({ ...pathOptions, ...target }).catch(() => undefined)
+  }
 }
 
 async function collectStagedFiles(

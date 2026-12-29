@@ -80,7 +80,20 @@ function findActiveLeaseForSession(
     .prepare(
       `SELECT ask_id FROM cross_bot_watchdog_leases
        WHERE orca_session_id = ?
-       ORDER BY updated_at DESC LIMIT 1`
+       ORDER BY
+         CASE state
+           WHEN 'paused_auth_challenge' THEN 0
+           WHEN 'escalated' THEN 0
+           WHEN 'expired' THEN 0
+           WHEN 'interrupted' THEN 0
+           WHEN 'active' THEN 1
+           WHEN 'nudged' THEN 1
+           ELSE 2
+         END ASC,
+         CASE WHEN state IN ('active', 'nudged') AND surface_lock_key IS NOT NULL THEN 0 ELSE 1 END ASC,
+         updated_at DESC,
+         rowid DESC
+       LIMIT 1`
     )
     .get(orcaSessionId)
   return row && typeof row.ask_id === 'string' ? getWatchdogLease(db, row.ask_id) : null
@@ -114,22 +127,11 @@ export function verifyCallerFencingAgainstLease(
     )
   }
 
-  const lease = findActiveLeaseForSession(db, binding.orcaSessionId, input.askId ?? binding.askId)
+  const explicitAskId = input.askId ?? binding.askId
+  const lease = findActiveLeaseForSession(db, binding.orcaSessionId, explicitAskId)
   const activeTurn = resolveRpcCallerActiveTurn(binding.orcaSessionId, input.hostOverride)
   if (!lease) {
     return { binding, lease: null, activeTurn }
-  }
-
-  if (
-    lease.state === 'paused_auth_challenge' ||
-    lease.state === 'escalated' ||
-    lease.state === 'resolved' ||
-    lease.state === 'expired'
-  ) {
-    throw new OrchestrationError(
-      'stale_fencing_token',
-      `Lease ${lease.askId} is in state "${lease.state}" (epoch ${lease.leaseEpoch}); caller request is fenced.`
-    )
   }
 
   if (
@@ -139,6 +141,27 @@ export function verifyCallerFencingAgainstLease(
     throw new OrchestrationError(
       'stale_fencing_token',
       `Process incarnation mismatch for lease ${lease.askId}: expected ${lease.boundProcessIncarnation}.`
+    )
+  }
+
+  // Session-level tokens (not bound to a specific ask or lease epoch) may continue after a prior
+  // ask resolved cleanly (e.g. acceptance reply followed by final reply). Keep the resolved lease
+  // provenance (dispatchId, targetChatId, targetBot) so task-level M1 and observe-phase limits
+  // remain enforced while exclusive surfaceLockKey claims stay gated to active/nudged leases.
+  if (!explicitAskId && input.expectedLeaseEpoch == null && lease.state === 'resolved') {
+    return { binding, lease, activeTurn }
+  }
+
+  if (
+    lease.state === 'paused_auth_challenge' ||
+    lease.state === 'escalated' ||
+    lease.state === 'interrupted' ||
+    lease.state === 'resolved' ||
+    lease.state === 'expired'
+  ) {
+    throw new OrchestrationError(
+      'stale_fencing_token',
+      `Lease ${lease.askId} is in state "${lease.state}" (epoch ${lease.leaseEpoch}); caller request is fenced.`
     )
   }
 

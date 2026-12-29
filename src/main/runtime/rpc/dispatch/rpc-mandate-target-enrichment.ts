@@ -22,7 +22,7 @@ import {
   type ResolvedMandateRequestTarget
 } from './rpc-mandate-request-target'
 
-const ACTIVE_LEASE_STATES = `('active', 'nudged', 'paused_auth_challenge', 'escalated')`
+const ACTIVE_LEASE_STATES = `('active', 'nudged', 'paused_auth_challenge', 'escalated', 'interrupted', 'expired')`
 const MANDATE_TIER_RANK: Record<BotCapabilityMandateTier, number> = {
   M1_READ_AND_REPORT: 3,
   M2_REVERSIBLE_ROUTINE: 2,
@@ -170,7 +170,20 @@ function findNonTerminalLeaseRow(db: OrchestrationDb, sessionId: string) {
     .prepare(
       `SELECT ask_id, target_bot FROM cross_bot_watchdog_leases
        WHERE orca_session_id = ? AND state IN ${ACTIVE_LEASE_STATES}
-       ORDER BY updated_at DESC LIMIT 1`
+       ORDER BY
+         CASE state
+           WHEN 'paused_auth_challenge' THEN 0
+           WHEN 'escalated' THEN 0
+           WHEN 'expired' THEN 0
+           WHEN 'interrupted' THEN 0
+           WHEN 'active' THEN 1
+           WHEN 'nudged' THEN 1
+           ELSE 2
+         END ASC,
+         CASE WHEN state IN ('active', 'nudged') AND surface_lock_key IS NOT NULL THEN 0 ELSE 1 END ASC,
+         updated_at DESC,
+         rowid DESC
+       LIMIT 1`
     )
     .get(sessionId)
 }

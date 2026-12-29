@@ -16,20 +16,19 @@ import {
   parseStagedWritableDirs,
   type StagedWritableMountRef
 } from './cross-bot-dispatch-surface-records'
+import { abortWatchdogLeaseStagingDirs } from './execution-surface-staging'
 import {
   deleteUncommittedWatchdogLease,
   ExecutionSurfaceProvisioner,
   getWatchdogLease,
+  resolveLeaseIfActive,
   type WatchdogLeaseRecord
 } from './execution-surface-provisioner'
 import {
   armRuntimeWatchdogLease,
   cancelRuntimeWatchdogLease
 } from '../runtime/orchestration/workers/turn-stops/harness-rpc-activity-registry'
-import {
-  getLatestCallerTokenBindingForSession,
-  resolveRpcCallerActiveTurn
-} from '../runtime/rpc/dispatch/caller-session-token-registry'
+import { getLatestCallerTokenBindingForSession } from '../runtime/rpc/dispatch/caller-session-token-registry'
 import { registerAskWatchdogLease } from '../runtime/rpc/methods/bots-asks'
 import { StandingProgramStore } from './standing-program-store'
 
@@ -183,7 +182,6 @@ export async function prepareCrossBotDispatchSurface(input: {
       const tokenBinding = bareSessionId
         ? getLatestCallerTokenBindingForSession(bareSessionId)
         : null
-      const activeTurn = bareSessionId ? resolveRpcCallerActiveTurn(bareSessionId) : null
       const lease = registerAskWatchdogLease(input.db, {
         askId: input.askId,
         dispatchId: input.dispatchId ?? null,
@@ -191,7 +189,9 @@ export async function prepareCrossBotDispatchSurface(input: {
         targetChatId,
         orcaSessionId: bareSessionId || null,
         boundProcessIncarnation: tokenBinding?.processIncarnation ?? null,
-        boundTurnId: activeTurn?.activeTurnId ?? null,
+        // A newly admitted ask has not started its own turn yet and may queue behind an
+        // in-flight turn on an existing delegated chat, so never pin it to an earlier turn id.
+        boundTurnId: null,
         primarySurfaceKind,
         mountedResources: {
           readOnlyPaths: targetBundle?.mountsAndLocks.readOnlyPaths ?? [],
@@ -253,5 +253,41 @@ export function resolveCrossBotDispatchLeaseOnReply(
     return null
   }
   cancelRuntimeWatchdogLease(db, askId)
-  return new ExecutionSurfaceProvisioner(db).resolveLease(askId, now)
+  return resolveLeaseIfActive(db, askId, now)
+}
+
+/**
+ * Releases an active/nudged cross-bot watchdog lease when a request settles outside
+ * `orchestration.reply` (handoff completion, handback, external post, unanswered end, or unread
+ * drop): cancels any SLA timer, resolves the lease atomically (handing over queued same-session
+ * locks), and cleans up uncommitted `.orca-staging/<askId>` directories. Safe and idempotent.
+ */
+export async function releaseCrossBotDispatchLeaseOnSettlement(
+  db: OrchestrationDb,
+  askId: string,
+  options?: { pathOptions?: MountPathValidationOptions; now?: number }
+): Promise<{ released: boolean; lease: WatchdogLeaseRecord | null; timerCancelled: boolean }> {
+  const existing = getWatchdogLease(db, askId)
+  if (!existing) {
+    return { released: false, lease: null, timerCancelled: false }
+  }
+  if (existing.state === 'expired' || existing.state === 'interrupted') {
+    const timerCancelled = cancelRuntimeWatchdogLease(db, askId)
+    await abortWatchdogLeaseStagingDirs(existing, options?.pathOptions)
+    return { released: false, lease: existing, timerCancelled }
+  }
+  if (existing.state !== 'active' && existing.state !== 'nudged') {
+    return { released: false, lease: existing, timerCancelled: false }
+  }
+  const timerCancelled = cancelRuntimeWatchdogLease(db, askId)
+  const resolved = resolveLeaseIfActive(db, askId, options?.now)
+  if (!resolved) {
+    const latest = getWatchdogLease(db, askId)
+    if (latest?.state === 'expired' || latest?.state === 'interrupted') {
+      await abortWatchdogLeaseStagingDirs(latest, options?.pathOptions)
+    }
+    return { released: false, lease: latest, timerCancelled }
+  }
+  await abortWatchdogLeaseStagingDirs(existing, options?.pathOptions)
+  return { released: true, lease: resolved, timerCancelled }
 }

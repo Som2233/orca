@@ -10,10 +10,25 @@ export const BOT_REQUEST_CARD_COPY = {
   handedTo: 'Handed to',
   paused: '{{bot}} is paused.',
   botsOff: 'Bots are off.',
+  depthCapExceeded:
+    'Delegation depth limit reached; only the primary bot can delegate across bots.',
+  primaryDelegationPolicy: 'Start a new chat or follow up in a chat delegated by the primary bot.',
+  chatNotOwnedByDelegator: "Target chat wasn't delegated by the primary bot.",
+  invalidDelegationType: "Message type isn't allowed for this cross-bot delegation.",
+  chatNotFound: "Target chat wasn't found on {{bot}}.",
+  botNotFound: "{{bot}} wasn't found.",
+  invalidRequestType: 'Unsupported request type for {{bot}}.',
+  workerNotAllowed: "Worker can't hand off this request.",
+  sameChat: 'Already in this chat.',
+  surfaceLockConflict: "{{bot}}'s resource is busy with another active task.",
+  mandateExceeded: 'Request exceeds the allowed permission level.',
+  maxReassignmentsReached: 'Too many reassignments; needs manual review.',
+  multipleExclusiveResources: 'Task targets multiple exclusive resources and must be split.',
   couldNotTake: "{{bot}} couldn't take it."
 } as const
 
-export type BotRequestCardSay = BotCardSay<keyof typeof BOT_REQUEST_CARD_COPY>
+export type BotRequestCardCopyId = keyof typeof BOT_REQUEST_CARD_COPY
+export type BotRequestCardSay = BotCardSay<BotRequestCardCopyId>
 
 export function sentRequestHeading(purpose: BotRequestCard['purpose']): 'asked' | 'handedTo' {
   return purpose === 'question' ? 'asked' : 'handedTo'
@@ -36,9 +51,31 @@ export type BotRequestCardView = {
 }
 
 // Why Orca didn't send it, for the owner, by refusal code; the bot reads its own sentence.
-const REFUSAL_COPY: Record<string, keyof typeof BOT_REQUEST_CARD_COPY> = {
+const REFUSAL_COPY: Record<string, BotRequestCardCopyId> = {
   bot_paused: 'paused',
-  bots_disabled: 'botsOff'
+  bots_disabled: 'botsOff',
+  depth_cap_exceeded: 'depthCapExceeded',
+  primary_delegation_policy: 'primaryDelegationPolicy',
+  chat_not_owned_by_delegator: 'chatNotOwnedByDelegator',
+  invalid_delegation_type: 'invalidDelegationType',
+  bot_chat_not_found: 'chatNotFound',
+  bot_not_found: 'botNotFound',
+  bot_request_type: 'invalidRequestType',
+  bot_request_worker: 'workerNotAllowed',
+  bot_self: 'sameChat',
+  surface_lock_conflict: 'surfaceLockConflict',
+  l1_anchor_mandate_exceeded: 'mandateExceeded',
+  max_reassignments_reached: 'maxReassignmentsReached',
+  multiple_exclusive_resources: 'multipleExclusiveResources'
+}
+
+export function botRequestRefusalCopyKey(refusal: string | undefined): BotRequestCardCopyId {
+  return refusal && Object.hasOwn(REFUSAL_COPY, refusal) ? REFUSAL_COPY[refusal]! : 'couldNotTake'
+}
+
+/** Strips a single trailing full stop (ASCII or CJK) for compact one-line row summaries. */
+export function formatInlineBotRequestReason(line: string): string {
+  return line.replace(/[.。]$/, '')
 }
 
 /** The avatar's dot for a sent request; none for a handoff it kept or a request not sent. */
@@ -72,11 +109,9 @@ export function botRequestCardView(
 ): BotRequestCardView {
   const sent = Boolean(card.messageId)
   const heading = say(sent ? sentRequestHeading(card.purpose) : 'notSentTo')
-  const refusal =
-    card.refusal && Object.hasOwn(REFUSAL_COPY, card.refusal)
-      ? REFUSAL_COPY[card.refusal]
-      : undefined
-  const line = sent ? card.subject : say(refusal ?? 'couldNotTake', { bot: card.toBotName })
+  const line = sent
+    ? card.subject
+    : say(botRequestRefusalCopyKey(card.refusal), { bot: card.toBotName })
   const answer = reading.answer || null
   const dot = requestDot(card, reading.outcome, activity)
   return {

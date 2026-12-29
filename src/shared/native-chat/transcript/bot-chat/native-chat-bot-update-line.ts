@@ -10,7 +10,13 @@ import { botItemQuestionLine } from '../../../bots/bot-item-ask'
 import { BOT_CONTEXT_NOTE_COPY, type BotContextChange } from '../../../bots/bot-context-note'
 import { botItemNoteStatusItems, isAgentOwnItemStatusNote } from '../../../bots/bot-item-note'
 import { botItemStatusName } from '../../../bots/bot-item-status-name'
-import { BOT_REQUEST_CARD_COPY, sentRequestHeading } from '../../../bots/bot-request-card-view'
+import {
+  BOT_REQUEST_CARD_COPY,
+  botRequestRefusalCopyKey,
+  formatInlineBotRequestReason,
+  sentRequestHeading,
+  type BotRequestCardCopyId
+} from '../../../bots/bot-request-card-view'
 import {
   nativeChatBotCardOf,
   nativeChatBotMessageCardOf,
@@ -39,6 +45,81 @@ export type NativeChatBotUpdateLine = {
 
 function firstLine(text: string): string {
   return agentMessagePreviewLine(text).line
+}
+
+const REFUSAL_LINE_COPY: Record<BotRequestCardCopyId, (t: Translate, bot: string) => string> = {
+  notSentTo: (t) =>
+    t('components.native-chat.botRequest.notSentTo', BOT_REQUEST_CARD_COPY.notSentTo),
+  asked: (t) => t('components.native-chat.botRequest.asked', BOT_REQUEST_CARD_COPY.asked),
+  handedTo: (t) => t('components.native-chat.botRequest.handedTo', BOT_REQUEST_CARD_COPY.handedTo),
+  paused: (t, bot) =>
+    t('components.native-chat.botRequest.paused', BOT_REQUEST_CARD_COPY.paused, { bot }),
+  botsOff: (t) => t('components.native-chat.botRequest.botsOff', BOT_REQUEST_CARD_COPY.botsOff),
+  depthCapExceeded: (t) =>
+    t('components.native-chat.botRequest.depthCapExceeded', BOT_REQUEST_CARD_COPY.depthCapExceeded),
+  primaryDelegationPolicy: (t) =>
+    t(
+      'components.native-chat.botRequest.primaryDelegationPolicy',
+      BOT_REQUEST_CARD_COPY.primaryDelegationPolicy
+    ),
+  chatNotOwnedByDelegator: (t) =>
+    t(
+      'components.native-chat.botRequest.chatNotOwnedByDelegator',
+      BOT_REQUEST_CARD_COPY.chatNotOwnedByDelegator
+    ),
+  invalidDelegationType: (t) =>
+    t(
+      'components.native-chat.botRequest.invalidDelegationType',
+      BOT_REQUEST_CARD_COPY.invalidDelegationType
+    ),
+  chatNotFound: (t, bot) =>
+    t('components.native-chat.botRequest.chatNotFound', BOT_REQUEST_CARD_COPY.chatNotFound, {
+      bot
+    }),
+  botNotFound: (t, bot) =>
+    t('components.native-chat.botRequest.botNotFound', BOT_REQUEST_CARD_COPY.botNotFound, { bot }),
+  invalidRequestType: (t, bot) =>
+    t(
+      'components.native-chat.botRequest.invalidRequestType',
+      BOT_REQUEST_CARD_COPY.invalidRequestType,
+      { bot }
+    ),
+  workerNotAllowed: (t) =>
+    t('components.native-chat.botRequest.workerNotAllowed', BOT_REQUEST_CARD_COPY.workerNotAllowed),
+  sameChat: (t) => t('components.native-chat.botRequest.sameChat', BOT_REQUEST_CARD_COPY.sameChat),
+  surfaceLockConflict: (t, bot) =>
+    t(
+      'components.native-chat.botRequest.surfaceLockConflict',
+      BOT_REQUEST_CARD_COPY.surfaceLockConflict,
+      { bot }
+    ),
+  mandateExceeded: (t) =>
+    t('components.native-chat.botRequest.mandateExceeded', BOT_REQUEST_CARD_COPY.mandateExceeded),
+  maxReassignmentsReached: (t) =>
+    t(
+      'components.native-chat.botRequest.maxReassignmentsReached',
+      BOT_REQUEST_CARD_COPY.maxReassignmentsReached
+    ),
+  multipleExclusiveResources: (t) =>
+    t(
+      'components.native-chat.botRequest.multipleExclusiveResources',
+      BOT_REQUEST_CARD_COPY.multipleExclusiveResources
+    ),
+  couldNotTake: (t, bot) =>
+    t('components.native-chat.botRequest.couldNotTake', BOT_REQUEST_CARD_COPY.couldNotTake, { bot })
+}
+
+function refusedRequestLine(
+  recipient: string,
+  refusal: string | undefined,
+  t: Translate,
+  computer?: string
+): string {
+  const heading = REFUSAL_LINE_COPY.notSentTo(t, recipient)
+  const reason = formatInlineBotRequestReason(
+    REFUSAL_LINE_COPY[botRequestRefusalCopyKey(refusal)](t, recipient)
+  )
+  return firstLine([`${heading} ${recipient}`, computer, reason].filter(Boolean).join(' · '))
 }
 
 function sentRequestLine(
@@ -191,7 +272,9 @@ function deriveLine(message: NativeChatMessage, t: Translate): NativeChatBotUpda
         : undefined
       return {
         sender: null,
-        line: sentRequestLine(card.purpose, card.toBotName, card.subject, t, computer),
+        line: card.messageId
+          ? sentRequestLine(card.purpose, card.toBotName, card.subject, t, computer)
+          : refusedRequestLine(card.toBotName, card.refusal, t, computer),
         mark: 'request'
       }
     }

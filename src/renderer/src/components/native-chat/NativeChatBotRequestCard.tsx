@@ -19,6 +19,7 @@ import { foldBotRequestMail } from './bot-request-folded-mail'
 import {
   BOT_REQUEST_CARD_COPY,
   botRequestCardView,
+  formatInlineBotRequestReason,
   type BotRequestCardSay
 } from '../../../../shared/bots/bot-request-card-view'
 import type { BotCardCopyValues } from '../../../../shared/native-chat/bot-cards/bot-card-copy'
@@ -26,7 +27,10 @@ import { NativeChatEventRow } from './messages/events/NativeChatEventRow'
 import { NativeChatClientAskRequestCard } from './NativeChatClientAskRequestCard'
 import { NativeChatDeliverableArtifactCard } from './media/artifacts/NativeChatDeliverableArtifactCard'
 import { useNativeChatVisualOwner } from './media/visuals/native-chat-visual-owner'
-import { NATIVE_CHAT_INLINE_NAME } from './messages/events/native-chat-inline-chip'
+import {
+  NATIVE_CHAT_INLINE_NAME,
+  NATIVE_CHAT_ROW_SHARE
+} from './messages/events/native-chat-inline-chip'
 import {
   NativeChatRequestSubject,
   REQUEST_ICON,
@@ -39,10 +43,59 @@ const PIECES: Record<keyof typeof COPY, (values?: BotCardCopyValues) => string> 
   ...sentRequestCopy,
   paused: (values) => translate('components.native-chat.botRequest.paused', COPY.paused, values),
   botsOff: () => translate('components.native-chat.botRequest.botsOff', COPY.botsOff),
+  depthCapExceeded: () =>
+    translate('components.native-chat.botRequest.depthCapExceeded', COPY.depthCapExceeded),
+  primaryDelegationPolicy: () =>
+    translate(
+      'components.native-chat.botRequest.primaryDelegationPolicy',
+      COPY.primaryDelegationPolicy
+    ),
+  chatNotOwnedByDelegator: () =>
+    translate(
+      'components.native-chat.botRequest.chatNotOwnedByDelegator',
+      COPY.chatNotOwnedByDelegator
+    ),
+  invalidDelegationType: () =>
+    translate(
+      'components.native-chat.botRequest.invalidDelegationType',
+      COPY.invalidDelegationType
+    ),
+  chatNotFound: (values) =>
+    translate('components.native-chat.botRequest.chatNotFound', COPY.chatNotFound, values),
+  botNotFound: (values) =>
+    translate('components.native-chat.botRequest.botNotFound', COPY.botNotFound, values),
+  invalidRequestType: (values) =>
+    translate(
+      'components.native-chat.botRequest.invalidRequestType',
+      COPY.invalidRequestType,
+      values
+    ),
+  workerNotAllowed: () =>
+    translate('components.native-chat.botRequest.workerNotAllowed', COPY.workerNotAllowed),
+  sameChat: () => translate('components.native-chat.botRequest.sameChat', COPY.sameChat),
+  surfaceLockConflict: (values) =>
+    translate(
+      'components.native-chat.botRequest.surfaceLockConflict',
+      COPY.surfaceLockConflict,
+      values
+    ),
+  mandateExceeded: () =>
+    translate('components.native-chat.botRequest.mandateExceeded', COPY.mandateExceeded),
+  maxReassignmentsReached: () =>
+    translate(
+      'components.native-chat.botRequest.maxReassignmentsReached',
+      COPY.maxReassignmentsReached
+    ),
+  multipleExclusiveResources: () =>
+    translate(
+      'components.native-chat.botRequest.multipleExclusiveResources',
+      COPY.multipleExclusiveResources
+    ),
   couldNotTake: (values) =>
     translate('components.native-chat.botRequest.couldNotTake', COPY.couldNotTake, values)
 }
 const say: BotRequestCardSay = (id, values) => PIECES[id](values)
+const EMPTY_READING: BotRequestCardReading = { outcome: null, answer: null, mailIds: [] }
 
 /** Nothing to read for a request Orca refused to send. */
 function useOutcome(
@@ -108,12 +161,41 @@ export function NativeChatBotRequestCard({
     )
   }
   if (!bot) {
+    if (!card.messageId) {
+      const view = botRequestCardView(card, EMPTY_READING, '', say)
+      const refusalInline = formatInlineBotRequestReason(view.line)
+      return (
+        <NativeChatEventRow
+          icon={REQUEST_ICON}
+          badge="failed"
+          label={[`${view.heading} ${card.toBotName}`, refusalInline].filter(Boolean).join(' · ')}
+          timestamp={timestamp}
+          disclosureKey={cardId ? `bot-request:${cardId}` : undefined}
+          details={
+            <>
+              <p>{view.line}</p>
+              {card.subject ? <p className="text-chat-foreground-faint">{card.subject}</p> : null}
+            </>
+          }
+        >
+          <span className="shrink-0">{view.heading}</span>
+          <span className={NATIVE_CHAT_INLINE_NAME} title={card.toBotName}>
+            {card.toBotName}
+          </span>
+          {refusalInline ? (
+            <span
+              data-bot-request-refusal-reason
+              className={cn(NATIVE_CHAT_ROW_SHARE, 'text-chat-foreground-faint')}
+              title={view.line}
+            >
+              · {refusalInline}
+            </span>
+          ) : null}
+        </NativeChatEventRow>
+      )
+    }
     return (
-      <NativeChatEventRow
-        icon={REQUEST_ICON}
-        badge={card.messageId ? null : 'failed'}
-        timestamp={timestamp}
-      >
+      <NativeChatEventRow icon={REQUEST_ICON} badge={null} timestamp={timestamp}>
         {fallback}
       </NativeChatEventRow>
     )
@@ -141,13 +223,16 @@ function KnownBotRequestCard({
     chatId && chatId !== bot.chatSessionId ? openBotSession(bot, chatId) : void openBotHomeTab(bot)
   const view = botRequestCardView(card, reading, status, say)
   const subject = view.sent ? card.subject : ''
+  const refusalInline = view.sent ? '' : formatInlineBotRequestReason(view.line)
   const bubbledArtifacts = reading.artifacts ?? []
   return (
     <div>
       <NativeChatEventRow
         icon={REQUEST_ICON}
         badge={view.badge}
-        label={[`${view.heading} ${bot.name}`, subject].filter(Boolean).join(' · ')}
+        label={[`${view.heading} ${bot.name}`, view.sent ? subject : refusalInline]
+          .filter(Boolean)
+          .join(' · ')}
         timestamp={timestamp}
         disclosureKey={cardId ? `bot-request:${cardId}` : undefined}
         details={
@@ -181,7 +266,17 @@ function KnownBotRequestCard({
             {bot.name}
           </span>
         )}
-        <NativeChatRequestSubject subject={subject} />
+        {view.sent ? (
+          <NativeChatRequestSubject subject={subject} />
+        ) : refusalInline ? (
+          <span
+            data-bot-request-refusal-reason
+            className={cn(NATIVE_CHAT_ROW_SHARE, 'text-chat-foreground-faint')}
+            title={view.line}
+          >
+            · {refusalInline}
+          </span>
+        ) : null}
       </NativeChatEventRow>
       {owner && bubbledArtifacts.length > 0 ? (
         <div data-bot-request-artifacts className="ml-5 mt-1">

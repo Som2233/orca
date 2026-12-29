@@ -30,7 +30,6 @@ import {
   type ActingMail
 } from './bot-recipient'
 import { exposeMessage } from './mailbox-message-receipt'
-import { botChatMailReachNow } from '../../bots-chats'
 import { resolveItem } from '../../bots-items-write-support'
 import { recordReceiptForPostCommitNudge } from './mutation-replay-nudge'
 import { botRequestChain, botRequestSendKey } from './bot-request-chain'
@@ -43,8 +42,11 @@ import { assertOwnGroupSeat, groupRequestChat } from './bot-group-request-chat'
 import {
   assertBotRequestTargetAdmissible,
   blockedBotRequestReceipt,
+  enforcePreStatusCrossBotDepthOne,
+  isQuestionLinkedHandoff,
   prepareBotRequestDispatchSurface,
   runWithDispatchSurfaceCleanup,
+  shouldFallbackClosedChatToHome,
   type SendBotRequestArgs,
   type SendParamsInput
 } from './bot-request-send-args'
@@ -85,6 +87,7 @@ export async function sendToBot(
   if (!acting) {
     return null
   }
+  await enforcePreStatusCrossBotDepthOne({ runtime, db, acting, receiving, mail })
   const note = await statusNoteInstead(context, mail, acting, receiving)
   if (note) {
     return note
@@ -128,7 +131,15 @@ async function admitBotRequestMail(
     assertBotRequestTargetAdmissible(args, inGroup, landsInOtherChat)
   const namesOtherChat = toOtherChat(receiving, acting.sessionId)
   const { bot: target, purpose } = check(namesOtherChat)
-  enforceRuntimeCrossBotDepthOne(runtime, acting, target.id, purpose, receiving.newChat, inGroup)
+  await enforceRuntimeCrossBotDepthOne({
+    runtime,
+    db,
+    acting,
+    target,
+    type: purpose,
+    receiving,
+    inGroup
+  })
   const senderDispatchId =
     purpose === 'question' && !args.pairedSender && !args.pairedDevice
       ? acting.dispatchId
@@ -170,7 +181,8 @@ async function admitBotRequestMail(
     ...(acting.turn.origin ? { origin: acting.turn.origin } : {}),
     ...(acting.turn.originPlace ? { originPlace: acting.turn.originPlace } : {}),
     ...asked,
-    ...answersRequest(db, acting)
+    ...answersRequest(db, acting),
+    createdChat: receiving.newChat === true
   }
   // A worker's send is its own: another worker asking the same still gets an answer.
   const sendTurn = acting.worker ? `dispatch:${acting.worker}` : chain.turnKey
@@ -191,12 +203,7 @@ async function admitBotRequestMail(
     return blockedReceipt(blocked).receipt
   }
   // The whole payload is Orca's, so the receiving bot never reads the sender's own fields as these.
-  const questionLinked =
-    record.fromBotId !== null &&
-    record.fromBotId === record.toBotId &&
-    record.purpose === 'handoff' &&
-    record.answersRequest !== undefined &&
-    db.getBotRequest(record.answersRequest)?.purpose === 'question'
+  const questionLinked = isQuestionLinkedHandoff(db, record)
   const payload = botRequestPayload(record, messageId, args.from, args.images, questionLinked)
   const request = {
     ...key,
@@ -293,11 +300,7 @@ async function admitBotRequestMail(
     if (receiving.via === 'address') {
       const home = receiving.chat !== null && receiving.chat === target.chatSessionId
       const held = await failureHeldChat(runtime, receiving.chat, home)
-      const closedToHome =
-        args.homeOnceClosed === true &&
-        receiving.chat !== null &&
-        botChatMailReachNow(runtime, target, receiving.chat).kind === 'closed'
-      if (!closedToHome) {
+      if (!shouldFallbackClosedChatToHome(args, target, inGroup)) {
         return admit(args.to, false, held).receipt
       }
     }

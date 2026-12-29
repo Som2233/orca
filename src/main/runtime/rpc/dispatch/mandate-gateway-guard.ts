@@ -212,20 +212,22 @@ export function enforceMandateGateway(input: EnforceMandateGatewayInput): Mandat
   }
 
   const lease = verified.lease
-  if (lease || verified.binding?.orcaSessionId) {
+  const hasActiveLease = lease !== null && (lease.state === 'active' || lease.state === 'nudged')
+  if (hasActiveLease || verified.binding?.orcaSessionId) {
     recordRuntimeRpcActivity(input.db, {
-      askId: lease?.askId ?? null,
+      askId: hasActiveLease ? lease.askId : null,
       orcaSessionId: verified.binding?.orcaSessionId ?? null
     })
   }
   const targetResourceKey = input.targetResourceKey?.trim() || null
-  if (targetResourceKey && lease?.surfaceLockKey !== targetResourceKey) {
+  const activeSurfaceLockKey = hasActiveLease ? lease.surfaceLockKey : null
+  if (targetResourceKey && activeSurfaceLockKey !== targetResourceKey) {
     return handleViolation(
       mode,
       input.method,
       new OrchestrationError(
         'resource_not_leased',
-        `Resource "${targetResourceKey}" is not leased by this dispatch (active lease: ${lease?.surfaceLockKey ?? 'none'}).`
+        `Resource "${targetResourceKey}" is not leased by this dispatch (active lease: ${activeSurfaceLockKey ?? 'none'}).`
       ),
       input.onAuditViolation
     )
@@ -266,7 +268,7 @@ export function enforceMandateGateway(input: EnforceMandateGatewayInput): Mandat
   const m3Decision = enforceM3GrantStep(input, mode, {
     dispatchId: lease?.dispatchId ?? verified.binding?.dispatchId ?? '',
     botId: botId ?? '',
-    resourceKey: targetResourceKey ?? lease?.surfaceLockKey ?? null
+    resourceKey: targetResourceKey ?? activeSurfaceLockKey
   })
   if (m3Decision) {
     return m3Decision
