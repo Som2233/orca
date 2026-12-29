@@ -1,7 +1,9 @@
 import type { z } from 'zod'
 import { HandBackParams } from '../../../../../../shared/rpc-contract/orchestration/orchestration-params'
+import { releaseCrossBotDispatchLeaseOnSettlement } from '../../../../../bots/cross-bot-dispatch-surface-lifecycle'
 import { recordOrchestrationHandBack } from '../../../../orchestration/db/messages/helper-mailbox-hand-back'
 import { freezeLeaseForAuthChallenge } from '../../../../orchestration/workers/turn-stops/auth-challenge-guard'
+import { cancelRuntimeWatchdogLease } from '../../../../orchestration/workers/turn-stops/harness-rpc-activity-registry'
 import type { OrchestrationDb } from '../../../../orchestration/db/orchestration-db'
 import type { RpcContext } from '../../../core'
 import { defineOrchestrationMethod } from '../access/orchestration-method-access'
@@ -23,12 +25,15 @@ export async function executeOrchestrationHandBack(
     from: params.from
   })
   if (params.reason === 'auth_challenge' && result.leasePaused) {
+    cancelRuntimeWatchdogLease(db, params.id)
     await freezeLeaseForAuthChallenge(db, {
       askId: params.id,
       reason: 'auth_challenge',
       channel: 'external_cli',
       detail: params.note
     })
+  } else if (params.reason === 'misrouted' || params.reason === 'out_of_scope') {
+    await releaseCrossBotDispatchLeaseOnSettlement(db, params.id)
   }
   if (result.coordinatorHandle) {
     const targetHandle = result.coordinatorHandle

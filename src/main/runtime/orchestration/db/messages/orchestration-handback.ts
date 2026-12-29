@@ -1,5 +1,6 @@
 import { runLifecycleWriteTransaction } from '../lifecycle-write-transaction-runner'
 import { OrchestrationError } from '../../orchestration-error'
+import { cancelRuntimeWatchdogLease } from '../../workers/turn-stops/harness-rpc-activity-registry'
 import type { OrchestrationDb } from '../orchestration-db'
 
 export const HAND_BACK_REASONS = ['misrouted', 'out_of_scope', 'auth_challenge'] as const
@@ -176,7 +177,7 @@ export function recordOrchestrationHandBack(
 ): OrchestrationHandBackResult {
   const now = input.now ?? Date.now()
   const db = orchestrationDb.db
-  return runLifecycleWriteTransaction(db, 'orchestration_handback', () => {
+  const result = runLifecycleWriteTransaction(db, 'orchestration_handback', () => {
     const leaseRow = readRowObject(
       db
         .prepare(
@@ -290,4 +291,8 @@ export function recordOrchestrationHandBack(
       notificationMessageId
     }
   })
+  if (result.leasePaused) {
+    cancelRuntimeWatchdogLease(orchestrationDb, input.askId)
+  }
+  return result
 }

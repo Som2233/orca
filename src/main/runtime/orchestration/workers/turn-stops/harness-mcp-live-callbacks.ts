@@ -1,5 +1,6 @@
 // Live runtime callbacks for built-in loopback `orca-harness-mcp` (SRC-14/B-02).
 import { BotCapabilityBundleStore } from '../../../../bot-capabilities/bot-capability-bundle-store'
+import { releaseCrossBotDispatchLeaseOnSettlement } from '../../../../bots/cross-bot-dispatch-surface-lifecycle'
 import { getWatchdogLease } from '../../../../bots/execution-surface-provisioner'
 import type {
   HarnessMcpToolContext,
@@ -21,6 +22,7 @@ import {
   observeBrowserResponseForHarness
 } from './auth-challenge-guard'
 import type { CrossBotAskWatchdog } from './cross-bot-ask-watchdog'
+import { cancelRuntimeWatchdogLease } from './harness-rpc-activity-registry'
 
 export type HarnessMcpLiveCallbackOptions = {
   db: OrchestrationDb
@@ -135,6 +137,8 @@ export function buildLiveHarnessMcpCallbacks(
         from: ctx.orcaSessionId ? `orca_session_id:${ctx.orcaSessionId}` : undefined
       })
       if (reason === 'auth_challenge' && result.leasePaused) {
+        watchdog.cancelSlaTimer(askId)
+        cancelRuntimeWatchdogLease(db, askId)
         await freezeLeaseForAuthChallenge(db, {
           askId,
           reason: 'auth_challenge',
@@ -142,6 +146,11 @@ export function buildLiveHarnessMcpCallbacks(
           detail: note,
           originSessionId: ctx.orcaSessionId,
           memoryRoot
+        })
+      } else if (reason === 'misrouted' || reason === 'out_of_scope') {
+        watchdog.cancelSlaTimer(askId)
+        await releaseCrossBotDispatchLeaseOnSettlement(db, askId, {
+          pathOptions: userDataPath ? { userDataPath } : undefined
         })
       }
       if (result.coordinatorHandle) {

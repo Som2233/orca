@@ -13,6 +13,7 @@ import { transcribePitfallNote } from '../../../../memory/event-note-transcriber
 import { runLifecycleWriteTransaction } from '../../db/lifecycle-write-transaction-runner'
 import type { OrchestrationDb } from '../../db/orchestration-db'
 import { sessionCallerOf } from '../../addressing/orchestration-caller-identity'
+import { cancelRuntimeWatchdogLease } from './harness-rpc-activity-registry'
 
 export { markLeaseTaintedExternal as markSessionTaintedExternal }
 
@@ -119,6 +120,7 @@ export async function freezeLeaseForAuthChallenge(
     })
     return lease
   })
+  cancelRuntimeWatchdogLease(db, frozen.askId)
 
   const resolvedScopeKey =
     input.scopeKey?.trim() || (frozen.targetBot ? `bot-${frozen.targetBot}` : '')

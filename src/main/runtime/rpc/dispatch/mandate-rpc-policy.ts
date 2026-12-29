@@ -1,4 +1,5 @@
 // Feature flags and RPC write/connector classification for Scheme B mandate gateway (SRC-14).
+import { ORCA_SESSION_ADDRESS_PREFIX } from '../../../../shared/agent-session/identity/orca-session-address-prefix'
 import type { OrchestrationDb } from '../../orchestration/db/orchestration-db'
 
 export type MandateGatewayMode = 'enforce' | 'audit_only' | 'off'
@@ -281,14 +282,20 @@ export function isStandingProgramInObservePhase(
   }
   const targetChatId = lookup.targetChatId?.trim()
   if (targetChatId) {
+    const bareSessionId = targetChatId.startsWith(ORCA_SESSION_ADDRESS_PREFIX)
+      ? targetChatId.slice(ORCA_SESSION_ADDRESS_PREFIX.length).trim()
+      : targetChatId
+    const prefixedSessionId = bareSessionId
+      ? `${ORCA_SESSION_ADDRESS_PREFIX}${bareSessionId}`
+      : targetChatId
     const row = db.db
       .prepare(
         `SELECT pm.phase FROM scope_anchor_bindings sab
          JOIN program_manifests pm ON pm.program_id = sab.program_id
-         WHERE sab.target_chat_id = ? AND sab.status = 'active' AND pm.phase = 'observe'
+         WHERE sab.target_chat_id IN (?, ?, ?) AND sab.status = 'active' AND pm.phase = 'observe'
          LIMIT 1`
       )
-      .get(targetChatId)
+      .get(targetChatId, bareSessionId, prefixedSessionId)
     if (row?.phase === 'observe') {
       return true
     }

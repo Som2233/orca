@@ -1,18 +1,26 @@
 // Default-agent adaptive CrossBotAskWatchdog with host-derived heartbeat and TDD diff guard (SRC-17).
 import {
-  escalateUnverifiableSla,
+  escalateUnverifiableSlaIfActive,
   getWatchdogLease
 } from '../../../../bots/execution-surface-provisioner'
-import { promoteQueuedSameSessionSurfaceLock } from '../../../../bots/execution-surface-lock-handover'
-import { transcribePitfallNote } from '../../../../memory/event-note-transcriber'
+import {
+  cascadeQueuedSameSessionLeasesToTerminalState,
+  type CascadedQueuedLeaseRef
+} from '../../../../bots/execution-surface-lock-handover'
 import { runLifecycleWriteTransaction } from '../../db/lifecycle-write-transaction-runner'
 import type { OrchestrationDb } from '../../db/orchestration-db'
-import { INTERRUPT_UNAVAILABLE } from '../../../../../shared/rpc-contract/orchestration/orchestration-params'
-import { interruptWorkerTurnAndNudge } from '../../../rpc/methods/orchestration/messaging/worker-turn-interrupt'
 import {
-  WATCHDOG_CONSECUTIVE_FAILURE_THRESHOLD,
+  buildIgnoredCommandFailureOutcome,
+  cleanupCascadedWatchdogLeases,
+  executeDeadlockInterruptEffects,
+  handleLiveSlaLiveness,
+  ignoredInactiveSlaResult,
+  WatchdogSlaTimerMap
+} from './cross-bot-ask-watchdog-actions'
+import {
+  computeCommandFailureTransition,
+  isActiveWatchdogLeaseState,
   WATCHDOG_LEASE_TTL_MS,
-  WATCHDOG_STALL_TOOL_STEPS_THRESHOLD,
   type CommandFailureOutcome,
   type CrossBotAskWatchdogOptions,
   type EvaluateSlaDeadlineInput,
@@ -20,6 +28,9 @@ import {
   type HostActivitySource,
   type RecordCommandFailureInput
 } from './cross-bot-ask-watchdog-types'
+import { cancelRuntimeWatchdogLease } from './harness-rpc-activity-registry'
+
+const EMPTY_CASCADED_LEASES: readonly CascadedQueuedLeaseRef[] = []
 
 export {
   resolveEffectiveSlaMs,
@@ -44,9 +55,7 @@ export {
  */
 export class CrossBotAskWatchdog {
   private readonly nowFn: () => number
-  private readonly setTimerFn: (fn: () => void, ms: number) => ReturnType<typeof setTimeout>
-  private readonly clearTimerFn: (handle: ReturnType<typeof setTimeout>) => void
-  private readonly timers = new Map<string, ReturnType<typeof setTimeout>>()
+  private readonly slaTimers: WatchdogSlaTimerMap
   private readonly lastFailedCommand = new Map<string, string>()
 
   constructor(
@@ -54,8 +63,11 @@ export class CrossBotAskWatchdog {
     private readonly options: CrossBotAskWatchdogOptions = {}
   ) {
     this.nowFn = options.now ?? Date.now
-    this.setTimerFn = options.setTimer ?? ((fn, ms) => setTimeout(fn, ms))
-    this.clearTimerFn = options.clearTimer ?? ((handle) => clearTimeout(handle))
+    this.slaTimers = new WatchdogSlaTimerMap(
+      this.nowFn,
+      options.setTimer ?? ((fn, ms) => setTimeout(fn, ms)),
+      options.clearTimer ?? ((handle) => clearTimeout(handle))
+    )
   }
 
   /** Refreshes `heartbeat_at` and 3-minute lease TTL from host-observed activity. */
@@ -120,7 +132,7 @@ export class CrossBotAskWatchdog {
     const state = runLifecycleWriteTransaction(this.db.db, 'watchdog_command_failure', () => {
       const row = this.db.db
         .prepare(
-          `SELECT consecutive_same_cmd_failures, tool_steps_since_progress, last_failure_diff_fingerprint
+          `SELECT state, consecutive_same_cmd_failures, tool_steps_since_progress, last_failure_diff_fingerprint
            FROM cross_bot_watchdog_leases
            WHERE ask_id = ?`
         )
@@ -128,37 +140,40 @@ export class CrossBotAskWatchdog {
       if (!row) {
         throw new Error(`Watchdog lease ${input.askId} not found`)
       }
-      const prevDiff =
-        typeof row.last_failure_diff_fingerprint === 'string'
-          ? row.last_failure_diff_fingerprint
-          : null
-      const diffChanged = prevDiff !== null && prevDiff !== input.workspaceDiffFingerprint
-      const sameCommand = prevCommand === undefined || prevCommand === input.commandKey
-
-      const nextConsecutive = diffChanged
-        ? 1
-        : prevDiff === null || !sameCommand
-          ? 1
-          : Number(row.consecutive_same_cmd_failures) + 1
-      const nextSteps = diffChanged ? 0 : Number(row.tool_steps_since_progress) + 1
-      const shouldInterrupt =
-        !diffChanged &&
-        (nextConsecutive >= WATCHDOG_CONSECUTIVE_FAILURE_THRESHOLD ||
-          nextSteps >= WATCHDOG_STALL_TOOL_STEPS_THRESHOLD)
-
-      this.db.db
+      if (!isActiveWatchdogLeaseState(row.state)) {
+        return {
+          ignored: true,
+          diffChangedReset: false,
+          consecutiveSameCmdFailures: Number(row.consecutive_same_cmd_failures),
+          toolStepsSinceProgress: Number(row.tool_steps_since_progress),
+          shouldInterrupt: false,
+          lease: getWatchdogLease(this.db, input.askId)!,
+          cascaded: EMPTY_CASCADED_LEASES
+        }
+      }
+      const { diffChanged, nextConsecutive, nextSteps, shouldInterrupt } =
+        computeCommandFailureTransition({
+          prevDiff:
+            typeof row.last_failure_diff_fingerprint === 'string'
+              ? row.last_failure_diff_fingerprint
+              : null,
+          prevCommand,
+          commandKey: input.commandKey,
+          workspaceDiffFingerprint: input.workspaceDiffFingerprint,
+          consecutiveFailures: Number(row.consecutive_same_cmd_failures),
+          toolSteps: Number(row.tool_steps_since_progress)
+        })
+      const flag = shouldInterrupt ? 1 : 0
+      const res = this.db.db
         .prepare(
           `UPDATE cross_bot_watchdog_leases
-           SET consecutive_same_cmd_failures = ?,
-               tool_steps_since_progress = ?,
-               last_failure_diff_fingerprint = ?,
-               heartbeat_at = ?,
-               expires_at = ?,
+           SET consecutive_same_cmd_failures = ?, tool_steps_since_progress = ?,
+               last_failure_diff_fingerprint = ?, heartbeat_at = ?, expires_at = ?,
                state = CASE WHEN ? = 1 THEN 'interrupted' ELSE state END,
                bound_turn_id = CASE WHEN ? = 1 THEN NULL ELSE bound_turn_id END,
                lease_epoch = CASE WHEN ? = 1 THEN lease_epoch + 1 ELSE lease_epoch END,
                updated_at = ?
-           WHERE ask_id = ?`
+           WHERE ask_id = ? AND state IN ('active', 'nudged')`
         )
         .run(
           nextConsecutive,
@@ -166,66 +181,53 @@ export class CrossBotAskWatchdog {
           input.workspaceDiffFingerprint,
           now,
           now + WATCHDOG_LEASE_TTL_MS,
-          shouldInterrupt ? 1 : 0,
-          shouldInterrupt ? 1 : 0,
-          shouldInterrupt ? 1 : 0,
+          flag,
+          flag,
+          flag,
           now,
           input.askId
         )
-
       const updatedLease = getWatchdogLease(this.db, input.askId)!
-      if (shouldInterrupt && updatedLease.surfaceLockKey) {
-        promoteQueuedSameSessionSurfaceLock(this.db, updatedLease)
-      }
+      const changed = Number(res.changes) > 0
+      const transitionedInterrupt = shouldInterrupt && changed
+      const cascaded = transitionedInterrupt
+        ? cascadeQueuedSameSessionLeasesToTerminalState(this.db, updatedLease, 'interrupted', now)
+        : []
       return {
+        ignored: !changed,
         diffChangedReset: diffChanged,
         consecutiveSameCmdFailures: nextConsecutive,
         toolStepsSinceProgress: nextSteps,
-        shouldInterrupt,
-        lease: updatedLease
+        shouldInterrupt: transitionedInterrupt,
+        lease: updatedLease,
+        cascaded
       }
     })
+
+    if (state.ignored) {
+      return buildIgnoredCommandFailureOutcome(state)
+    }
 
     this.lastFailedCommand.set(input.askId, input.commandKey)
     let interruptStrategy: CommandFailureOutcome['interruptStrategy'] = 'none'
     if (state.shouldInterrupt) {
       this.cancelSlaTimer(input.askId)
-      if (input.supportsTurnInterrupt) {
-        const target = input.interruptTarget ?? state.lease.targetChatId
-        if (this.options.interruptTurn) {
-          this.options.interruptTurn(target, input.askId)
-        } else {
-          interruptWorkerTurnAndNudge(
-            this.db,
-            target,
-            () => {},
-            () => INTERRUPT_UNAVAILABLE
-          )
-        }
-        interruptStrategy = 'worker_turn_interrupt'
-      } else if (this.options.fallbackSignalProcess) {
-        this.options.fallbackSignalProcess(input.askId)
-        interruptStrategy = 'process_signal'
-      } else {
-        interruptStrategy = 'escalated'
-      }
-      if (input.scopeKey) {
-        await transcribePitfallNote({
-          scope: input.scopeKey,
-          reason: 'watchdog_deadlock_interrupt',
-          summary: `0-diff deadlock interrupted after ${state.consecutiveSameCmdFailures} consecutive failures of "${input.commandKey}"`,
-          evidenceLines: [
-            `diffFingerprint=${input.workspaceDiffFingerprint}`,
-            `toolStepsSinceProgress=${state.toolStepsSinceProgress}`
-          ],
-          callerSessionId: state.lease.orcaSessionId,
-          dispatchId: state.lease.dispatchId,
-          askId: input.askId,
-          db: this.db,
-          memoryRoot: input.memoryRoot ?? this.options.memoryRoot,
-          now: new Date(now)
-        })
-      }
+      cancelRuntimeWatchdogLease(this.db, input.askId)
+      await cleanupCascadedWatchdogLeases(
+        this.db,
+        state.cascaded,
+        (askId) => this.cancelSlaTimer(askId),
+        this.options.pathOptions
+      )
+      interruptStrategy = await executeDeadlockInterruptEffects({
+        db: this.db,
+        lease: state.lease,
+        failureInput: input,
+        options: this.options,
+        consecutiveSameCmdFailures: state.consecutiveSameCmdFailures,
+        toolStepsSinceProgress: state.toolStepsSinceProgress,
+        now
+      })
     }
 
     return {
@@ -243,30 +245,15 @@ export class CrossBotAskWatchdog {
     deadlineAt: number,
     onDeadline: () => void | Promise<void>
   ): void {
-    this.cancelSlaTimer(askId)
-    const delayMs = Math.max(0, deadlineAt - this.nowFn())
-    const handle = this.setTimerFn(() => {
-      this.timers.delete(askId)
-      void onDeadline()
-    }, delayMs)
-    this.timers.set(askId, handle)
+    this.slaTimers.schedule(askId, deadlineAt, onDeadline)
   }
 
   cancelSlaTimer(askId: string): boolean {
-    const handle = this.timers.get(askId)
-    if (handle === undefined) {
-      return false
-    }
-    this.clearTimerFn(handle)
-    this.timers.delete(askId)
-    return true
+    return this.slaTimers.cancel(askId)
   }
 
   dispose(): void {
-    for (const handle of this.timers.values()) {
-      this.clearTimerFn(handle)
-    }
-    this.timers.clear()
+    this.slaTimers.clear()
     this.lastFailedCommand.clear()
   }
 
@@ -274,47 +261,62 @@ export class CrossBotAskWatchdog {
   async evaluateSlaDeadline(input: EvaluateSlaDeadlineInput): Promise<EvaluateSlaDeadlineResult> {
     const now = input.now ?? this.nowFn()
     this.cancelSlaTimer(input.askId)
+    const initial = getWatchdogLease(this.db, input.askId)
+    if (!initial) {
+      throw new Error(`Watchdog lease ${input.askId} not found`)
+    }
+    if (!isActiveWatchdogLeaseState(initial.state)) {
+      return ignoredInactiveSlaResult('unverifiable', initial)
+    }
     const liveness = await input.probeLiveness()
     if (liveness === 'exited') {
-      const lease = runLifecycleWriteTransaction(this.db.db, 'watchdog_sla_expired', () => {
-        this.db.db
+      const outcome = runLifecycleWriteTransaction(this.db.db, 'watchdog_sla_expired', () => {
+        const res = this.db.db
           .prepare(
             `UPDATE cross_bot_watchdog_leases
              SET state = 'expired', bound_turn_id = NULL, lease_epoch = lease_epoch + 1, updated_at = ?
-             WHERE ask_id = ?`
+             WHERE ask_id = ? AND state IN ('active', 'nudged')`
           )
           .run(now, input.askId)
-        const expired = getWatchdogLease(this.db, input.askId)!
-        if (expired.surfaceLockKey) {
-          promoteQueuedSameSessionSurfaceLock(this.db, expired)
+        const current = getWatchdogLease(this.db, input.askId)!
+        if (Number(res.changes) === 0) {
+          return { transitioned: false, lease: current, cascaded: EMPTY_CASCADED_LEASES }
         }
-        return expired
+        const cascaded = cascadeQueuedSameSessionLeasesToTerminalState(
+          this.db,
+          current,
+          'expired',
+          now
+        )
+        return { transitioned: true, lease: current, cascaded }
       })
-      return { liveness, action: 'expired_safe_redispatch', allowRedispatch: true, lease }
+      if (!outcome.transitioned) {
+        return ignoredInactiveSlaResult(liveness, outcome.lease)
+      }
+      await cleanupCascadedWatchdogLeases(
+        this.db,
+        outcome.cascaded,
+        (askId) => this.cancelSlaTimer(askId),
+        this.options.pathOptions
+      )
+      return {
+        liveness,
+        action: 'expired_safe_redispatch',
+        allowRedispatch: true,
+        lease: outcome.lease
+      }
     }
     if (liveness === 'live') {
       const lease = getWatchdogLease(this.db, input.askId)!
-      if (input.supportsTurnInterrupt) {
-        const target = input.interruptTarget ?? lease.targetChatId
-        if (this.options.interruptTurn) {
-          this.options.interruptTurn(target, input.askId)
-        } else {
-          interruptWorkerTurnAndNudge(
-            this.db,
-            target,
-            () => {},
-            () => INTERRUPT_UNAVAILABLE
-          )
-        }
-        return { liveness, action: 'interrupted_live_turn', allowRedispatch: false, lease }
+      if (!isActiveWatchdogLeaseState(lease.state)) {
+        return ignoredInactiveSlaResult(liveness, lease)
       }
-      if (input.signalProcess) {
-        await input.signalProcess()
-        return { liveness, action: 'signaled_live_process', allowRedispatch: false, lease }
-      }
-      return { liveness, action: 'wait_hard_cap', allowRedispatch: false, lease }
+      return handleLiveSlaLiveness(this.db, input, lease, this.options.interruptTurn)
     }
-    const escalated = escalateUnverifiableSla(this.db, input.askId, now)
+    const escalated = escalateUnverifiableSlaIfActive(this.db, input.askId, now)
+    if (!escalated) {
+      return ignoredInactiveSlaResult(liveness, getWatchdogLease(this.db, input.askId)!)
+    }
     return { liveness, action: 'escalated_frozen', allowRedispatch: false, lease: escalated }
   }
 }

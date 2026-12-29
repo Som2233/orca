@@ -563,14 +563,18 @@ describe('primary bot follow-up watchdog lease closure (B-01) and dual-lease que
       resourceKey: 'resource:docs-exclusive-1',
       summary: 'Turn 1 completed'
     })
-    expect(getWatchdogLease(mail.db, msg1.message.id)).toMatchObject({
+    const msg1Resolved = getWatchdogLease(mail.db, msg1.message.id)
+    const msg2Promoted = getWatchdogLease(mail.db, msg2.message.id)
+    expect(msg1Resolved).toMatchObject({
       state: 'resolved',
       updatedAt: 3000
     })
-    expect(getWatchdogLease(mail.db, msg2.message.id)).toMatchObject({
+    expect(msg2Promoted).toMatchObject({
       state: 'active',
-      surfaceLockKey: 'resource:docs-exclusive-1'
+      surfaceLockKey: 'resource:docs-exclusive-1',
+      updatedAt: 3000
     })
+    expect(msg2Promoted!.leaseEpoch).toBeGreaterThan(msg1Resolved!.leaseEpoch)
 
     // Third session is STILL blocked while msg_2 holds the handed-over lock.
     expect(() =>

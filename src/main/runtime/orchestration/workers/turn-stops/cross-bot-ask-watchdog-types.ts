@@ -1,5 +1,6 @@
 // Constants, SLA tier override resolution, and contract types for CrossBotAskWatchdog (SRC-17).
 import type { BotCapabilitySlaTier } from '#shared/bot-capabilities/bot-capabilities-types'
+import type { MountPathValidationOptions } from '../../../../bot-capabilities/mount-path-policy'
 import {
   SLA_TIER_DEADLINE_MS,
   type WatchdogLeaseRecord
@@ -64,6 +65,7 @@ export type EvaluateSlaDeadlineResult = {
     | 'signaled_live_process'
     | 'wait_hard_cap'
     | 'escalated_frozen'
+    | 'ignored_inactive_lease'
   allowRedispatch: boolean
   lease: WatchdogLeaseRecord
 }
@@ -75,4 +77,37 @@ export type CrossBotAskWatchdogOptions = {
   interruptTurn?: (target: string, askId: string) => void
   fallbackSignalProcess?: (askId: string) => void
   memoryRoot?: string
+  pathOptions?: MountPathValidationOptions
+}
+
+export function isActiveWatchdogLeaseState(state: unknown): boolean {
+  return state === 'active' || state === 'nudged'
+}
+
+export function computeCommandFailureTransition(input: {
+  prevDiff: string | null
+  prevCommand: string | undefined
+  commandKey: string
+  workspaceDiffFingerprint: string
+  consecutiveFailures: number
+  toolSteps: number
+}): {
+  diffChanged: boolean
+  nextConsecutive: number
+  nextSteps: number
+  shouldInterrupt: boolean
+} {
+  const diffChanged = input.prevDiff !== null && input.prevDiff !== input.workspaceDiffFingerprint
+  const sameCommand = input.prevCommand === undefined || input.prevCommand === input.commandKey
+  const nextConsecutive = diffChanged
+    ? 1
+    : input.prevDiff === null || !sameCommand
+      ? 1
+      : input.consecutiveFailures + 1
+  const nextSteps = diffChanged ? 0 : input.toolSteps + 1
+  const shouldInterrupt =
+    !diffChanged &&
+    (nextConsecutive >= WATCHDOG_CONSECUTIVE_FAILURE_THRESHOLD ||
+      nextSteps >= WATCHDOG_STALL_TOOL_STEPS_THRESHOLD)
+  return { diffChanged, nextConsecutive, nextSteps, shouldInterrupt }
 }

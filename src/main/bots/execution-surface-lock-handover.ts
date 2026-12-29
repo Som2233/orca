@@ -52,7 +52,14 @@ function findActiveSurfaceLockHolder(
         `SELECT ask_id, target_bot, target_chat_id, orca_session_id, state
          FROM cross_bot_watchdog_leases
          WHERE surface_lock_key = ?
-           AND state IN ('active', 'nudged', 'paused_auth_challenge')
+           AND state IN ('active', 'nudged', 'paused_auth_challenge', 'escalated')
+         ORDER BY
+           CASE state
+             WHEN 'paused_auth_challenge' THEN 0
+             WHEN 'escalated' THEN 1
+             ELSE 2
+           END ASC,
+           updated_at DESC
          LIMIT 1`
       )
       .get(lockKey)
@@ -71,8 +78,9 @@ function findActiveSurfaceLockHolder(
 
 /**
  * Checks whether an active `surface_lock_key` holder allows queueing a follow-up lease on the
- * exact same target bot and target session. Blocks cross-session, cross-bot, and 2FA-frozen
- * (`paused_auth_challenge`) conflicts fail-closed with `surface_lock_conflict`.
+ * exact same target bot and target session. Blocks cross-session, cross-bot, 2FA-frozen
+ * (`paused_auth_challenge`), and unverifiable escalated (`escalated`) conflicts fail-closed with
+ * `surface_lock_conflict`.
  */
 export function resolveSameSessionQueuedSurfaceLock(
   db: OrchestrationDb,
@@ -88,10 +96,12 @@ export function resolveSameSessionQueuedSurfaceLock(
   if (!holder || holder.askId === input.askId) {
     return { queueLockOnSameSession: false }
   }
-  if (holder.state === 'paused_auth_challenge') {
+  if (holder.state === 'paused_auth_challenge' || holder.state === 'escalated') {
     throw new OrchestrationError(
       'surface_lock_conflict',
-      `Exclusive surface lock "${input.lockKey}" is already held and frozen by an active auth challenge.`
+      holder.state === 'paused_auth_challenge'
+        ? `Exclusive surface lock "${input.lockKey}" is already held and frozen by an active auth challenge.`
+        : `Exclusive surface lock "${input.lockKey}" is frozen by an unverifiable escalated dispatch.`
     )
   }
   const holderIdentity = leaseSessionIdentity(holder)
@@ -153,7 +163,8 @@ export function promoteQueuedSameSessionSurfaceLock(
     targetChatId: string
     orcaSessionId: string | null
     surfaceLockKey: string | null
-  }
+  },
+  now = Date.now()
 ): string | null {
   const lockKey = released.surfaceLockKey
   if (!lockKey) {
@@ -191,14 +202,84 @@ export function promoteQueuedSameSessionSurfaceLock(
       continue
     }
     const cleanedJson = stripQueuedSurfaceLockKey(row.mounted_resources_json)
+    const nextEpoch = readMaxLeaseEpochForLock(db, lockKey) + 1
     db.db
       .prepare(
         `UPDATE cross_bot_watchdog_leases
-         SET surface_lock_key = ?, mounted_resources_json = ?
+         SET surface_lock_key = ?, mounted_resources_json = ?, lease_epoch = ?, updated_at = ?
          WHERE ask_id = ?`
       )
-      .run(lockKey, cleanedJson, row.ask_id)
+      .run(lockKey, cleanedJson, nextEpoch, now, row.ask_id)
     return row.ask_id
   }
   return null
+}
+
+export type CascadedQueuedLeaseRef = {
+  askId: string
+  dispatchId: string | null
+  mountedResourcesJson: string
+}
+
+/**
+ * Cascades unlocked queued active/nudged leases on the same bot and session to an abnormal
+ * terminal fenced state (`expired` or `interrupted`) inside the caller's write transaction so no
+ * deadlocked queued lease remains active or blocks safe cross-session redispatch.
+ */
+export function cascadeQueuedSameSessionLeasesToTerminalState(
+  db: OrchestrationDb,
+  source: {
+    askId: string
+    targetBot: string
+    targetChatId: string
+    orcaSessionId: string | null
+  },
+  targetState: 'expired' | 'interrupted',
+  now: number
+): CascadedQueuedLeaseRef[] {
+  const sourceIdentity = leaseSessionIdentity(source)
+  if (!sourceIdentity) {
+    return []
+  }
+  const rows = db.db
+    .prepare(
+      `SELECT ask_id, dispatch_id, orca_session_id, target_chat_id, mounted_resources_json
+       FROM cross_bot_watchdog_leases
+       WHERE target_bot = ?
+         AND state IN ('active', 'nudged')
+         AND surface_lock_key IS NULL
+         AND ask_id != ?
+       ORDER BY updated_at ASC, rowid ASC`
+    )
+    .all(source.targetBot, source.askId)
+
+  const updateStmt = db.db.prepare(
+    `UPDATE cross_bot_watchdog_leases
+     SET state = ?, bound_turn_id = NULL, lease_epoch = lease_epoch + 1, updated_at = ?
+     WHERE ask_id = ? AND state IN ('active', 'nudged') AND surface_lock_key IS NULL`
+  )
+  const cascaded: CascadedQueuedLeaseRef[] = []
+  for (const raw of rows) {
+    const row = readRowObject(raw)
+    if (!row || typeof row.ask_id !== 'string') {
+      continue
+    }
+    const candidateIdentity = leaseSessionIdentity({
+      orcaSessionId: typeof row.orca_session_id === 'string' ? row.orca_session_id : null,
+      targetChatId: typeof row.target_chat_id === 'string' ? row.target_chat_id : null
+    })
+    if (candidateIdentity !== sourceIdentity) {
+      continue
+    }
+    const res = updateStmt.run(targetState, now, row.ask_id)
+    if (Number(res.changes) > 0) {
+      cascaded.push({
+        askId: row.ask_id,
+        dispatchId: typeof row.dispatch_id === 'string' ? row.dispatch_id : null,
+        mountedResourcesJson:
+          typeof row.mounted_resources_json === 'string' ? row.mounted_resources_json : '{}'
+      })
+    }
+  }
+  return cascaded
 }

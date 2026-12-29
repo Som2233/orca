@@ -4,6 +4,7 @@ import { runLifecycleWriteTransaction } from '../runtime/orchestration/db/lifecy
 import type { OrchestrationDb } from '../runtime/orchestration/db/orchestration-db'
 import type { TaskPrimarySurfaceKind } from '../runtime/orchestration/db/orchestration-records'
 import { OrchestrationError } from '../runtime/orchestration/orchestration-error'
+import { cancelRuntimeWatchdogLease } from '../runtime/orchestration/workers/turn-stops/harness-rpc-activity-registry'
 import {
   toWatchdogLeaseRecord,
   type WatchdogLeaseRecord,
@@ -181,7 +182,7 @@ function tryTransitionLeaseState(
 ): WatchdogLeaseRecord | null {
   const now = input.now ?? Date.now()
   const db = orchestrationDb.db
-  return runLeaseMutation(orchestrationDb, 'transition_watchdog_lease', () => {
+  const updated = runLeaseMutation(orchestrationDb, 'transition_watchdog_lease', () => {
     const current = getWatchdogLease(orchestrationDb, input.askId)
     if (!current || !input.allowedFrom.includes(current.state)) {
       if (input.ignoreInvalid) {
@@ -204,16 +205,15 @@ function tryTransitionLeaseState(
            lease_epoch = lease_epoch + 1, heartbeat_at = ?, updated_at = ?
        WHERE ask_id = ?`
     ).run(input.to, input.boundTurnId, nextIncarnation, now, now, input.askId)
-    if (
-      current.surfaceLockKey &&
-      input.to !== 'active' &&
-      input.to !== 'nudged' &&
-      input.to !== 'paused_auth_challenge'
-    ) {
-      promoteQueuedSameSessionSurfaceLock(orchestrationDb, current)
+    if (current.surfaceLockKey && input.to === 'resolved') {
+      promoteQueuedSameSessionSurfaceLock(orchestrationDb, current, now)
     }
     return getWatchdogLease(orchestrationDb, input.askId)!
   })
+  if (updated && (input.to === 'paused_auth_challenge' || input.to === 'escalated')) {
+    cancelRuntimeWatchdogLease(orchestrationDb, input.askId)
+  }
+  return updated
 }
 
 const transitionLeaseState = (
@@ -251,6 +251,20 @@ export const escalateUnverifiableSla = (db: OrchestrationDb, askId: string, now 
     to: 'escalated',
     boundTurnId: null,
     now
+  })
+
+export const escalateUnverifiableSlaIfActive = (
+  db: OrchestrationDb,
+  askId: string,
+  now = Date.now()
+): WatchdogLeaseRecord | null =>
+  tryTransitionLeaseState(db, {
+    askId,
+    allowedFrom: ['active', 'nudged'],
+    to: 'escalated',
+    boundTurnId: null,
+    now,
+    ignoreInvalid: true
   })
 
 export const resolveLease = (db: OrchestrationDb, askId: string, now = Date.now()) =>
