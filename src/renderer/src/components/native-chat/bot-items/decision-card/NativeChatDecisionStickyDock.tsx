@@ -5,22 +5,15 @@ import type { VirtualItem } from '@tanstack/react-virtual'
 import { Button } from '@/components/ui/button'
 import { useTranslate } from '@/i18n/use-translate'
 import { recomputeOn } from '@/lib/recompute-on'
-import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { useBotNeedsYouItems } from '@/components/activity/inbox/use-bot-needs-you-items'
-import { resolveDecisionCardChatTarget } from '@/components/bots/items/decision-card-chat-target'
+import { useHarnessInboxSnapshot } from '@/components/activity/inbox/harness-inbox-client'
 import type { BotDecisionCardTarget } from '@/lib/agent-session/open/bot-link-item-target'
 import type { Bot } from '../../../../../../shared/bot-types'
-import { botItemQuestionLine } from '../../../../../../shared/bots/bot-item-ask'
-import type { BotItem } from '../../../../../../shared/bots/bot-items'
 import type { NativeChatTranscriptSlot } from '../../conversation/slots/native-chat-transcript-slots'
 import { useNativeChatComposerDecisionDockSlot } from '../../composer/tray/NativeChatComposerTrayStack'
-import { getLiveItem, liveItemKey, subscribeLiveReadCache } from '../bot-item-live-cache'
-import { isBotAskedItemWaiting } from '../bot-item-live-read'
-import {
-  isDecisionCardSubmittingByUid,
-  subscribeAllDecisionCardDrafts
-} from './use-decision-card-draft'
-
+import { subscribeLiveReadCache } from '../bot-item-live-cache'
+import { subscribeAllDecisionCardDrafts } from './use-decision-card-draft'
+import { collectStickyDockCandidates } from './collect-sticky-dock-candidates'
 import {
   computeOffscreenDecisionCards,
   cycleStickyDockIndex,
@@ -29,15 +22,8 @@ import {
   type StickyDockCandidate
 } from './decision-sticky-dock-model'
 import {
-  filterVisibleSessionSecurityApprovals,
-  isPrimaryBotHomeChat,
-  toSecurityApprovalStickyCandidate
-} from './decision-card-slots'
-import {
   useSecurityApprovalKindLabels,
-  useSessionSecurityApprovals,
-  type SecurityApprovalCardItem,
-  type SecurityApprovalKindLabels
+  useSessionSecurityApprovals
 } from './security-approval-client'
 
 export {
@@ -162,101 +148,6 @@ function StickyDockBar({
   )
 }
 
-function collectStickyDockCandidates(args: {
-  bot: Bot | null
-  sessionId: string | null
-  slots: readonly NativeChatTranscriptSlot[]
-  needsYouItems: readonly BotItem[]
-  sessionSecurityApprovals: readonly SecurityApprovalCardItem[]
-  includeChatless: boolean
-  securityKindLabels: SecurityApprovalKindLabels
-}): StickyDockCandidate[] {
-  const {
-    bot,
-    sessionId,
-    slots,
-    needsYouItems,
-    sessionSecurityApprovals,
-    includeChatless,
-    securityKindLabels
-  } = args
-  if (!sessionId) {
-    return []
-  }
-  const byUid = new Map<string, StickyDockCandidate>()
-  if (bot) {
-    const needsYouItemsByUid = new Map(needsYouItems.map((item) => [item.uid, item] as const))
-
-    slots.forEach((slot, slotIndex) => {
-      if (slot.kind !== 'message' || !slot.needsYou?.length) {
-        return
-      }
-      const ownerBotId = slot.message.botItemNote?.owner?.botId ?? bot.id
-      const itemBot = { hostId: bot.hostId, id: ownerBotId }
-      for (const asked of slot.needsYou) {
-        if (isDecisionCardSubmittingByUid(asked.uid)) {
-          continue
-        }
-        const live =
-          getLiveItem(liveItemKey(itemBot, asked.uid)) ?? needsYouItemsByUid.get(asked.uid)
-        if (!live || !isBotAskedItemWaiting(asked, live)) {
-          continue
-        }
-        const summary =
-          live.question?.gist ||
-          botItemQuestionLine(live.question?.text || asked.question) ||
-          live.title
-        byUid.set(asked.uid, {
-          itemUid: asked.uid,
-          questionId: asked.questionId ?? live.waitingAsk ?? live.question?.eventId ?? null,
-          summary,
-          slotIndex,
-          lastActivityAt: live.lastActivityAt
-        })
-      }
-    })
-
-    for (const item of needsYouItems) {
-      if (item.status !== 'needs_you' || byUid.has(item.uid)) {
-        continue
-      }
-      if (isDecisionCardSubmittingByUid(item.uid)) {
-        continue
-      }
-      const target = resolveDecisionCardChatTarget(bot, item)
-      if (target.sessionId !== sessionId) {
-        continue
-      }
-      const summary =
-        item.question?.gist ||
-        (item.question?.text ? botItemQuestionLine(item.question.text) : '') ||
-        item.title
-      byUid.set(item.uid, {
-        itemUid: item.uid,
-        questionId: item.waitingAsk ?? item.question?.eventId ?? null,
-        summary,
-        slotIndex: null,
-        lastActivityAt: item.lastActivityAt
-      })
-    }
-  }
-
-  for (const approval of filterVisibleSessionSecurityApprovals(
-    sessionSecurityApprovals,
-    sessionId,
-    includeChatless
-  )) {
-    if (!byUid.has(approval.approvalId)) {
-      byUid.set(
-        approval.approvalId,
-        toSecurityApprovalStickyCandidate(approval, securityKindLabels)
-      )
-    }
-  }
-
-  return [...byUid.values()]
-}
-
 export function NativeChatDecisionStickyDock({
   bot,
   sessionId,
@@ -276,11 +167,18 @@ export function NativeChatDecisionStickyDock({
 }): React.JSX.Element | null {
   const traySlot = useNativeChatComposerDecisionDockSlot()
   const needsYou = useBotNeedsYouItems(bot)
-  const primaryBotId = useAppStoreKey('primaryBotId')
-  const includeChatless = isPrimaryBotHomeChat(bot, sessionId, primaryBotId)
+  // Chatless system proposals must NEVER appear in the conversation sticky dock (Inbox-only rule).
   const { approvals: sessionSecurityApprovals } = useSessionSecurityApprovals(sessionId, {
-    includeChatless
+    includeChatless: false
   })
+  const inboxSnapshot = useHarnessInboxSnapshot()
+  const sessionOutboxItems = useMemo(
+    () =>
+      sessionId
+        ? inboxSnapshot.outboxItems.filter((item) => item.proposerSessionId === sessionId)
+        : [],
+    [inboxSnapshot.outboxItems, sessionId]
+  )
   const securityKindLabels = useSecurityApprovalKindLabels()
   const liveVersion = useLiveReadVersion()
   const [offscreenCards, setOffscreenCards] = useState<OffscreenDecisionCard[]>([])
@@ -296,17 +194,17 @@ export function NativeChatDecisionStickyDock({
           slots,
           needsYouItems: needsYou.read?.items ?? [],
           sessionSecurityApprovals,
-          includeChatless,
+          sessionOutboxItems,
           securityKindLabels
         })
       ),
     [
       bot,
-      includeChatless,
       liveVersion,
       needsYou.read?.items,
       securityKindLabels,
       sessionId,
+      sessionOutboxItems,
       sessionSecurityApprovals,
       slots
     ]

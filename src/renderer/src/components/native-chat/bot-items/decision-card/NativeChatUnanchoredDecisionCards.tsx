@@ -11,8 +11,10 @@ import {
 } from './decision-card-state'
 import { filterVisibleSessionSecurityApprovals, isPrimaryBotHomeChat } from './decision-card-slots'
 import { NativeChatDecisionCard } from './NativeChatDecisionCard'
+import { NativeChatOutboxCards } from './NativeChatOutboxCards'
 import { NativeChatSecurityApprovalCards } from './NativeChatSecurityApprovalCards'
 import { useSessionSecurityApprovals } from './security-approval-client'
+import { useHarnessInboxSnapshot } from '@/components/activity/inbox/harness-inbox-client'
 import { usePrimaryConsoleSnapshot } from '@/components/bots/primary-console-client'
 import { NativeChatOrganizedDivider } from '../../messages/notices/NativeChatOrganizedDivider'
 
@@ -33,19 +35,26 @@ export function NativeChatUnanchoredDecisionCards({
   const needsYou = useBotNeedsYouItems(bot)
   const primaryBotId = useAppStoreKey('primaryBotId')
   const isPrimaryHome = isPrimaryBotHomeChat(bot, sessionId, primaryBotId)
-  const includeChatless = isPrimaryHome
   const consoleSnapshot = usePrimaryConsoleSnapshot(
     isPrimaryHome && sessionId ? sessionId : undefined
   )
   const lastRotationSummary = isPrimaryHome
     ? (consoleSnapshot.context?.lastRotationSummary ?? null)
     : null
+  // Chatless system proposals live strictly in Inbox and NEVER insert cards into conversations.
   const { approvals: sessionSecurityApprovals, refresh: refreshSecurityApprovals } =
-    useSessionSecurityApprovals(sessionId, { includeChatless })
+    useSessionSecurityApprovals(sessionId, { includeChatless: false })
   const pendingSecurityApprovals = useMemo(
+    () => filterVisibleSessionSecurityApprovals(sessionSecurityApprovals, sessionId, false),
+    [sessionId, sessionSecurityApprovals]
+  )
+  const inboxSnapshot = useHarnessInboxSnapshot()
+  const sessionOutboxItems = useMemo(
     () =>
-      filterVisibleSessionSecurityApprovals(sessionSecurityApprovals, sessionId, includeChatless),
-    [includeChatless, sessionId, sessionSecurityApprovals]
+      sessionId
+        ? inboxSnapshot.outboxItems.filter((item) => item.proposerSessionId === sessionId)
+        : [],
+    [inboxSnapshot.outboxItems, sessionId]
   )
   const [recentlyResolved, setRecentlyResolved] = useState<ReadonlyMap<string, BotItem>>(
     () => new Map()
@@ -103,6 +112,7 @@ export function NativeChatUnanchoredDecisionCards({
     !sessionId ||
     (displayedItems.length === 0 &&
       pendingSecurityApprovals.length === 0 &&
+      sessionOutboxItems.length === 0 &&
       !showPostClearOrganizedDivider)
   ) {
     return null
@@ -119,6 +129,7 @@ export function NativeChatUnanchoredDecisionCards({
           onDecided={refreshSecurityApprovals}
         />
       ) : null}
+      {sessionOutboxItems.length > 0 ? <NativeChatOutboxCards items={sessionOutboxItems} /> : null}
       {bot
         ? displayedItems.map((item) => {
             const questionId = item.waitingAsk ?? item.question?.eventId

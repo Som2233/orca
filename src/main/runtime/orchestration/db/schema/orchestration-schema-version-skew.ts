@@ -86,6 +86,11 @@ const VERSIONED_POST_V6_INDEX_PREDICATES = [
     version: 35,
     index: 'idx_messages_pending_pointer_enter',
     predicate: 'pointer_enter_pending > 0'
+  },
+  {
+    version: 59,
+    index: 'idx_outbox_intents_pending_confirm',
+    predicate: "gate_status = 'pending_confirm'"
   }
 ] as const
 
@@ -191,10 +196,16 @@ const ADD_MISSING_COLUMN_STEPS_FROM = 51
 /** Where a stamp's migration resumes: the stamp, or just before the earliest add-a-column step whose
  *  column it lacks; null when anything older is missing. */
 function postV6ResumeStep(db: Database.Database, storedVersion: number): number | null {
-  const missing = VERSIONED_POST_V6_COLUMNS.filter(
-    ({ version, table, column }) =>
-      version <= storedVersion && !hasOrchestrationColumn(db, table, column)
-  ).map(({ version }) => version)
+  const missing = [
+    ...VERSIONED_POST_V6_COLUMNS.filter(
+      ({ version, table, column }) =>
+        version <= storedVersion && !hasOrchestrationColumn(db, table, column)
+    ).map(({ version }) => version),
+    ...VERSIONED_POST_V6_INDEX_PREDICATES.filter(
+      ({ version, index, predicate }) =>
+        version <= storedVersion && !hasOrchestrationIndexPredicate(db, index, predicate)
+    ).map(({ version }) => version)
+  ]
   const complete =
     missing.every((version) => version >= ADD_MISSING_COLUMN_STEPS_FROM) &&
     POST_V6_COLUMNS.every(([table, column]) => hasOrchestrationColumn(db, table, column)) &&
@@ -202,10 +213,6 @@ function postV6ResumeStep(db: Database.Database, storedVersion: number): number 
     VERSIONED_POST_V6_COLUMN_DEFAULTS.every(
       ({ version, table, column, defaultValue }) =>
         storedVersion < version || hasOrchestrationColumnDefault(db, table, column, defaultValue)
-    ) &&
-    VERSIONED_POST_V6_INDEX_PREDICATES.every(
-      ({ version, index, predicate }) =>
-        storedVersion < version || hasOrchestrationIndexPredicate(db, index, predicate)
     ) &&
     POST_V6_INDEXES.every((index) => hasOrchestrationIndex(db, index)) &&
     messagesAllowQuestions(db) &&

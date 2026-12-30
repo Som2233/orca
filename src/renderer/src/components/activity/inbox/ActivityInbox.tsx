@@ -40,7 +40,10 @@ import { ActivityInboxEmpty } from './ActivityInboxEmpty'
 import { ActivityInboxHeaderCount } from './ActivityInboxHeaderCount'
 import { ActivityInboxMarkAllRead } from './ActivityInboxMarkAllRead'
 import { ActivityInboxToolbar } from './ActivityInboxToolbar'
-import { filterActivityInboxEntries } from './activity-inbox-filters'
+import { ActivityInboxCategoryPills, type InboxCategoryPill } from './ActivityInboxCategoryPills'
+import { buildHarnessInboxEntries } from './ActivityInboxHarnessRows'
+import { filterActivityInboxEntries, matchesInboxCategoryPill } from './activity-inbox-filters'
+import { useHarnessInboxSnapshot } from './harness-inbox-client'
 import { ActivityInboxRowHandlersContext } from './ActivityInboxRowControls'
 import { useActivityInboxActions } from './use-activity-inbox-actions'
 import {
@@ -86,6 +89,8 @@ export default function ActivityInbox({
   const botsEnabled = useAppStore(selectBotsEnabled)
   const bots = botsEnabled ? allBots : NO_BOTS
   const sources = useActivityInboxBotSources()
+  const harnessInbox = useHarnessInboxSnapshot()
+  const [categoryFilter, setCategoryFilter] = useState<InboxCategoryPill>('all')
   const seenVersion = useSyncExternalStore(subscribeBotItemsSeen, readBotItemsSeenVersion)
   const itemMarks = useAppStoreKey('botItemActivityMarks')
   const [opened, setOpened] = useState<ActivityInboxEntry | null>(null)
@@ -131,7 +136,6 @@ export default function ActivityInbox({
           ...agentEntries,
           ...buildBotItemEntries(itemsByBot, countedBotsByKey, itemMarks, openedKey)
         ]
-        // A request is a to-do: listed until it is decided or expires, opened or not.
         for (const request of sources.requests) {
           all.push({
             kind: 'access',
@@ -142,6 +146,7 @@ export default function ActivityInbox({
               bots.find((bot) => bot.id === request.botId && bot.hostId === request.hostId) ?? null
           })
         }
+        all.push(...buildHarnessInboxEntries(harnessInbox))
         const botOfThread = (thread: AgentPaneThread): Bot | null =>
           botOfWorkspace(useAppStore.getState(), bots, thread.worktree)
         const openedBotKey = opened?.kind === 'item' ? botRefKey(opened.bot) : ''
@@ -156,6 +161,7 @@ export default function ActivityInbox({
       itemMarks,
       seenVersion,
       sources.requests,
+      harnessInbox,
       bots,
       opened,
       openedKey,
@@ -185,18 +191,28 @@ export default function ActivityInbox({
   // Unreads is a filter too: clearing leaves nothing hiding rows.
   const clearFilters = useCallback(() => {
     setStatusFilter('all')
+    setCategoryFilter('all')
     setSearchQuery('')
     setUnreadsOnly(false)
   }, [setStatusFilter, setUnreadsOnly])
+  const waitingCategoryCount = useMemo(
+    () => orderedEntries.filter((entry) => matchesInboxCategoryPill(entry, 'waiting')).length,
+    [orderedEntries]
+  )
+  const backgroundCategoryCount = useMemo(
+    () => orderedEntries.filter((entry) => matchesInboxCategoryPill(entry, 'background')).length,
+    [orderedEntries]
+  )
   const shownEntries = useMemo(
     () =>
       filterActivityInboxEntries(orderedEntries, {
         unreadsOnly,
         openedKey,
         statusFilter,
+        categoryFilter,
         searchQuery
       }),
-    [orderedEntries, unreadsOnly, openedKey, statusFilter, searchQuery]
+    [orderedEntries, unreadsOnly, openedKey, statusFilter, categoryFilter, searchQuery]
   )
 
   const [selection] = useState(createActivityInboxSelection)
@@ -320,7 +336,8 @@ export default function ActivityInbox({
   const pickedEntries = pickableEntries.filter((entry) => pickedKeys.has(entry.key))
   const readCount = pickableEntries.filter((entry) => entry.kind !== 'access' && entry.read).length
   // With no rows at all, a saved filter is not what hides them: say caught up, not "no match".
-  const filtersApplied = statusFilter !== 'all' || searchQuery.trim().length > 0
+  const filtersApplied =
+    statusFilter !== 'all' || categoryFilter !== 'all' || searchQuery.trim().length > 0
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {headerActions}
@@ -333,6 +350,12 @@ export default function ActivityInbox({
       {sources.bots.map(({ bot }) => (
         <ActivityInboxBotItemsReader key={botRefKey(bot)} bot={bot} onItems={onItems} />
       ))}
+      <ActivityInboxCategoryPills
+        value={categoryFilter}
+        onChange={setCategoryFilter}
+        waitingCount={waitingCategoryCount}
+        backgroundCount={backgroundCategoryCount}
+      />
       {hasRows || statusFilter !== 'all' ? (
         <ActivityInboxToolbar
           pickedCount={pickedEntries.length}

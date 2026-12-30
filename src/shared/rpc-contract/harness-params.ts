@@ -76,6 +76,16 @@ export const HarnessConsoleRotateContextParams = lazyZodSchema(() =>
   })
 )
 
+export const HarnessInboxSnapshotParams = lazyZodSchema(() => z.strictObject({}).optional())
+
+export const HarnessOutboxResolveParams = lazyZodSchema(() =>
+  z.strictObject({
+    intentId: z.string().trim().min(1).max(128),
+    action: z.enum(['approve_send', 'redact_and_resubmit', 'discard']),
+    sanitizedBody: z.string().max(64_000).optional()
+  })
+)
+
 export type HarnessApprovalsListInput = z.infer<typeof HarnessApprovalsListParams>
 export type HarnessApprovalsDecideInput = z.infer<typeof HarnessApprovalsDecideParams>
 export type HarnessOutboxSubmitInput = z.infer<typeof HarnessOutboxSubmitParams>
@@ -86,3 +96,5 @@ export type HarnessDeliverablesListInput = z.infer<typeof HarnessDeliverablesLis
 export type HarnessDeliverablesReadInput = z.infer<typeof HarnessDeliverablesReadParams>
 export type HarnessConsoleStatusInput = z.infer<typeof HarnessConsoleStatusParams>
 export type HarnessConsoleRotateContextInput = z.infer<typeof HarnessConsoleRotateContextParams>
+export type HarnessInboxSnapshotInput = z.infer<typeof HarnessInboxSnapshotParams>
+export type HarnessOutboxResolveInput = z.infer<typeof HarnessOutboxResolveParams>

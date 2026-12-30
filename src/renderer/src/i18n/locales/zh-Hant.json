@@ -36285,7 +36285,71 @@
     "filterByStatusActive": "篩選：{{status}}",
     "rowCount_one": "{{count}} 項",
     "jumpToDecisionChat": "跳轉對話",
-    "jumpToDecisionChatHint": "跳轉至對話中的內嵌決策卡"
+    "jumpToDecisionChatHint": "跳轉至對話中的內嵌決策卡",
+    "harness": {
+      "filter": {
+        "ariaLabel": "收件匣分類篩選",
+        "all": "全部",
+        "waiting": "等你確認",
+        "background": "背景完成紀錄"
+      },
+      "badge": {
+        "dualCard": "收件匣 + 對話雙卡",
+        "inboxOnly": "僅收件匣 · 不佔對話",
+        "silentArchive": "靜默歸檔 · 僅收件匣",
+        "localOnly": "僅限本機確認",
+        "privacyPassed": "隱私檢查通過",
+        "securityInterception": "安全攔截"
+      },
+      "header": {
+        "chatApproval": "需要你確認",
+        "systemProposal": "背景系統提議",
+        "outboundConfirm": "對外發送確認",
+        "backgroundRecord": "背景完成紀錄"
+      },
+      "goToChatConfirm": "去對話裡查看並確認",
+      "approveButton": "同意",
+      "notNowButton": "暫不收錄",
+      "settledApproved": "已同意並生效",
+      "settledRejected": "已暫不執行",
+      "proposalApprovedToast": "已同意並生效。",
+      "proposalRejectedToast": "已暫不收錄，未做任何更動。",
+      "outbox": {
+        "confirmPrompt": "請先預覽以下待外發內容，確認無誤後再發送。",
+        "secretBlockedReason": "偵測到訊息中可能包含敏感憑證或金鑰，已自動攔截外發。",
+        "policyBlockedReason": "目標外部通道需要你的本機複核，已自動攔截。",
+        "confirmSend": "確認發送",
+        "cancelSend": "取消發送",
+        "redactAndReview": "去掉敏感片段後重審",
+        "discardNow": "直接作廢",
+        "sentToast": "已在本機確認並發送。",
+        "resubmittedToast": "已清理敏感片段，等待你最終確認發送。",
+        "discardedToast": "已作廢該外發訊息。",
+        "actionFailed": "暫時無法完成此操作，請稍後再試。",
+        "settledSent": "已確認發送至 {{target}}",
+        "settledDiscarded": "已作廢該外發訊息"
+      },
+      "diff": {
+        "changesHeading": "本次擬新增 / 調整內容",
+        "newSkillFallback": "可複用工作技能",
+        "addSkill": "收錄新技能：{{name}}",
+        "addAutoCheck": "附帶後續自動檢查腳本，用於驗證同類交付結果",
+        "skillTitle": "收錄新技能提議",
+        "skillImpact": "同意後助手即可複用該技能；不會更動你現有的其他技能與規則。",
+        "assistantFallback": "目標助手",
+        "updateExecutionScope": "調整 {{name}} 的可執行命令範圍",
+        "addTool": "啟用工具能力：{{tool}}",
+        "updatePermissions": "為 {{name}} 套用請求的權限調整",
+        "capabilityTitle": "調整助手權限提議",
+        "capabilityImpact": "僅調整該助手自身權限；涉及高風險更動與對外發送仍需你本機確認。",
+        "createProgram": "建立長期專案並預設開啟唯讀試運行保護",
+        "programTitle": "確認開啟新的長期專案",
+        "programImpact": "啟用後將先進入試運行期，助手僅巡檢回報、不更動檔案或外發。",
+        "highRiskAction": "請求執行的敏感操作",
+        "m3Title": "高風險操作確認",
+        "m3Impact": "僅本次生效的一次性授權，完成後自動失效。"
+      }
+    }
   },
   "queueBatch": {
     "changed": "佇列已變更。請查看最新訊息後再試一次。",

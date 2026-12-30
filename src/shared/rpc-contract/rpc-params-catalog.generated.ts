@@ -8,6 +8,7 @@ import {
   AiVaultSearchStatusRequestSchema,
   AiVaultSetSearchEnabledParamsSchema
 } from '../ai-vault/search/ai-vault-search-contract'
+import { GlobalComposingStateSchema } from '../attention/outbox-gate-types'
 import { UsageCallParams } from '../backend/backend-service-contract'
 import {
   BotGroupCreate,
@@ -704,11 +705,12 @@ import {
 import {
   HarnessApprovalsDecideParams,
   HarnessApprovalsListParams,
-  HarnessAttentionReportComposingParams,
   HarnessConsoleRotateContextParams,
   HarnessConsoleStatusParams,
   HarnessDeliverablesListParams,
   HarnessDeliverablesReadParams,
+  HarnessInboxSnapshotParams,
+  HarnessOutboxResolveParams,
   HarnessOutboxSubmitParams,
   HarnessSupervisorSnapshotParams
 } from './harness-params'
@@ -2229,11 +2231,13 @@ export const RPC_PARAMS_BY_METHOD = {
   'google.status': GoogleStatusParams,
   'harness.approvals.decide': HarnessApprovalsDecideParams,
   'harness.approvals.list': HarnessApprovalsListParams,
-  'harness.attention.reportComposing': HarnessAttentionReportComposingParams,
+  'harness.attention.reportComposing': GlobalComposingStateSchema,
   'harness.console.rotateContext': HarnessConsoleRotateContextParams,
   'harness.console.status': HarnessConsoleStatusParams,
   'harness.deliverables.list': HarnessDeliverablesListParams,
   'harness.deliverables.read': HarnessDeliverablesReadParams,
+  'harness.inbox.snapshot': HarnessInboxSnapshotParams,
+  'harness.outbox.resolve': HarnessOutboxResolveParams,
   'harness.outbox.submit': HarnessOutboxSubmitParams,
   'harness.supervisor.snapshot': HarnessSupervisorSnapshotParams,
   'host.declareAccount': DeclareOrcaAccountParamsSchema,

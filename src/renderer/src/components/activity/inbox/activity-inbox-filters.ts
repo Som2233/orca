@@ -10,8 +10,42 @@ import {
 import { activityThreadStatusId } from '../threads/activity-thread-presentation'
 import type { ActivityInboxEntry } from './activity-inbox-entries'
 import { needsActivityInboxAttention } from './activity-inbox-entry-state'
+import type { InboxCategoryPill } from './ActivityInboxCategoryPills'
 
-export type { ActivityInboxStatusFilter }
+export type { ActivityInboxStatusFilter, InboxCategoryPill }
+
+export function matchesInboxCategoryPill(
+  entry: ActivityInboxEntry,
+  category: InboxCategoryPill
+): boolean {
+  if (category === 'all') {
+    return true
+  }
+  if (category === 'waiting') {
+    if (
+      entry.kind === 'security_approval' ||
+      entry.kind === 'outbox_intent' ||
+      entry.kind === 'access' ||
+      entry.kind === 'item'
+    ) {
+      return !entry.gone
+    }
+    if (entry.kind === 'background_record') {
+      return false
+    }
+    const status = activityThreadStatusId(entry.thread)
+    return entry.todo === true || entry.ask || agentListStatusNeedsYou(status)
+  }
+  // background
+  if (entry.kind === 'background_record') {
+    return true
+  }
+  if (entry.kind === 'agent') {
+    const status = activityThreadStatusId(entry.thread)
+    return !entry.todo && !entry.ask && status === 'done'
+  }
+  return false
+}
 
 export function filterActivityInboxEntries(
   entries: readonly ActivityInboxEntry[],
@@ -19,11 +53,13 @@ export function filterActivityInboxEntries(
     unreadsOnly,
     openedKey,
     statusFilter,
+    categoryFilter = 'all',
     searchQuery
   }: {
     unreadsOnly: boolean
     openedKey: string | null
     statusFilter: ActivityInboxStatusFilter
+    categoryFilter?: InboxCategoryPill
     searchQuery: string
   }
 ): ActivityInboxEntry[] {
@@ -32,6 +68,7 @@ export function filterActivityInboxEntries(
       return false
     }
     return (
+      matchesInboxCategoryPill(entry, categoryFilter) &&
       matchesActivityInboxStatusFilter(entry, statusFilter) &&
       matchesActivityInboxSearch(entry, searchQuery)
     )
@@ -50,8 +87,16 @@ export function matchesActivityInboxStatusFilter(
   if (filter === 'all') {
     return true
   }
-  if (entry.kind === 'access' || entry.kind === 'item') {
+  if (
+    entry.kind === 'access' ||
+    entry.kind === 'item' ||
+    entry.kind === 'security_approval' ||
+    entry.kind === 'outbox_intent'
+  ) {
     return filter === 'attention'
+  }
+  if (entry.kind === 'background_record') {
+    return filter === 'done'
   }
   const status = activityThreadStatusId(entry.thread)
   switch (filter) {
@@ -104,6 +149,20 @@ export function matchesActivityInboxSearch(entry: ActivityInboxEntry, rawQuery: 
         request.requester.handle,
         request.source
       ])
+    }
+    case 'security_approval': {
+      const { approval } = entry
+      const title =
+        typeof approval.decisionCard.title === 'string' ? approval.decisionCard.title : null
+      const summary =
+        typeof approval.decisionCard.summary === 'string' ? approval.decisionCard.summary : null
+      return includesQuery(searchQuery, [title, summary, approval.targetRefId])
+    }
+    case 'outbox_intent': {
+      return includesQuery(searchQuery, [entry.item.targetChannelAnchor, entry.item.previewBody])
+    }
+    case 'background_record': {
+      return includesQuery(searchQuery, [entry.record.summary, entry.record.channelAnchor])
     }
   }
 }

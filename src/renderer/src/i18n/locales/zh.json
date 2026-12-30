@@ -36300,7 +36300,71 @@
     "rowRead": "已读",
     "rowCount_one": "{{count}} 项",
     "jumpToDecisionChat": "跳转会话",
-    "jumpToDecisionChatHint": "跳转到会话中的内联决策卡"
+    "jumpToDecisionChatHint": "跳转到会话中的内联决策卡",
+    "harness": {
+      "filter": {
+        "ariaLabel": "收件箱分类筛选",
+        "all": "全部",
+        "waiting": "等你确认",
+        "background": "后台完成记录"
+      },
+      "badge": {
+        "dualCard": "收件箱 + 对话双卡",
+        "inboxOnly": "仅收件箱 · 不占对话",
+        "silentArchive": "静默归档 · 仅收件箱",
+        "localOnly": "仅限本机确认",
+        "privacyPassed": "隐私检查通过",
+        "securityInterception": "安全拦截"
+      },
+      "header": {
+        "chatApproval": "需要你确认",
+        "systemProposal": "后台系统提议",
+        "outboundConfirm": "对外发送确认",
+        "backgroundRecord": "后台完成记录"
+      },
+      "goToChatConfirm": "去对话里查看并确认",
+      "approveButton": "同意",
+      "notNowButton": "暂不收录",
+      "settledApproved": "已同意并生效",
+      "settledRejected": "已暂不执行",
+      "proposalApprovedToast": "已同意并生效。",
+      "proposalRejectedToast": "已暂不收录，未做任何改动。",
+      "outbox": {
+        "confirmPrompt": "请先预览以下待外发内容，确认无误后再发送。",
+        "secretBlockedReason": "检测到消息中可能包含敏感凭据或密钥，已自动拦截外发。",
+        "policyBlockedReason": "目标外部通道需要你的本机复核，已自动拦截。",
+        "confirmSend": "确认发送",
+        "cancelSend": "取消发送",
+        "redactAndReview": "去掉敏感片段后重审",
+        "discardNow": "直接作废",
+        "sentToast": "已在本机确认并发送。",
+        "resubmittedToast": "已清理敏感片段，等待你最终确认发送。",
+        "discardedToast": "已作废该外发消息。",
+        "actionFailed": "暂时无法完成此操作，请稍后再试。",
+        "settledSent": "已确认发送至 {{target}}",
+        "settledDiscarded": "已作废该外发消息"
+      },
+      "diff": {
+        "changesHeading": "本次拟新增 / 调整内容",
+        "newSkillFallback": "可复用工作技能",
+        "addSkill": "收录新技能：{{name}}",
+        "addAutoCheck": "附带后续自动检查脚本，用于验证同类交付结果",
+        "skillTitle": "收录新技能提议",
+        "skillImpact": "同意后助手即可复用该技能；不会改动你现有的其他技能与规则。",
+        "assistantFallback": "目标助手",
+        "updateExecutionScope": "调整 {{name}} 的可执行命令范围",
+        "addTool": "启用工具能力：{{tool}}",
+        "updatePermissions": "为 {{name}} 应用请求的权限调整",
+        "capabilityTitle": "调整助手权限提议",
+        "capabilityImpact": "仅调整该助手自身权限；涉及高风险变更与对外发送仍需你本机确认。",
+        "createProgram": "创建长期项目并默认开启只看试运行保护",
+        "programTitle": "确认开启新的长期项目",
+        "programImpact": "启用后将先进入试运行期，助手仅巡检汇报、不改动文件或外发。",
+        "highRiskAction": "请求执行的敏感操作",
+        "m3Title": "高风险操作确认",
+        "m3Impact": "仅本次生效的一次性授权，完成后自动失效。"
+      }
+    }
   },
   "statusBar": {
     "attention": {

@@ -35,6 +35,7 @@
     }
   },
   "activityInbox": {
+    "jumpToDecisionChat": "Jump to chat",
     "rowCount_one": "{{count}} item",
     "rowCount_other": "{{count}} items"
   },
@@ -3522,6 +3523,26 @@
     "memberBaseBranches": {
       "selected_one": "{{count}} of {{total}}",
       "selected_other": "{{count}} of {{total}}"
+    }
+  },
+  "orchestration": {
+    "supervisor": {
+      "activeLoadCount": "Active leases: {{count}}",
+      "ariaLabel": "Quiet supervisor status",
+      "briefingsCount": "Briefings: {{count}}",
+      "collapse": "Hide details",
+      "expand": "Details",
+      "hideReview": "Hide",
+      "jumpToChat": "Jump to chat",
+      "needsYouCount": "Needs you: {{count}}",
+      "noBriefings": "No coalesced briefings.",
+      "openLibrary": "Deliverables ({{count}})",
+      "q2Title": "Active load & memory watermarks",
+      "q3Title": "Coalesced briefings",
+      "reviewInline": "Review",
+      "scopeWatermarkValue": "SCOPE {{lines}}/{{maxLines}} · Wiki {{pages}}/{{maxPages}}",
+      "sharedWatermark": "Shared memory: {{lines}}/{{max}} lines",
+      "systemProposalBadge": "System proposal"
     }
   },
   "perfNotices": {

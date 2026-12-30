@@ -40,6 +40,11 @@ import type { AgentPaneThread } from '../threads/activity-thread-types'
 import { ActivityInboxRow, RowTimeLeft } from './ActivityInboxRow'
 import { ThreadAgentMark, ThreadProjectMark } from './ActivityInboxThreadMarks'
 import { useActivityInboxRowControls } from './ActivityInboxRowControls'
+import {
+  isSameHarnessInboxEntry,
+  renderHarnessInboxEntryRow,
+  type HarnessActivityInboxEntry
+} from './ActivityInboxHarnessRows'
 
 export type ActivityInboxEntry =
   | {
@@ -80,6 +85,7 @@ export type ActivityInboxEntry =
       gone?: true
       openedOnly?: true
     }
+  | HarnessActivityInboxEntry
 
 const botAvatar = (bot: Bot): React.JSX.Element => (
   <BotAvatar bot={bot} className="size-4 rounded-full" />
@@ -126,6 +132,15 @@ function sameEntry(a: ActivityInboxEntry, b: ActivityInboxEntry): boolean {
       return b.kind === 'item' && a.bot === b.bot && a.item === b.item && a.todo === b.todo
     case 'access':
       return b.kind === 'access' && a.request === b.request && a.bot === b.bot
+    case 'security_approval':
+    case 'outbox_intent':
+    case 'background_record':
+      return (
+        (b.kind === 'security_approval' ||
+          b.kind === 'outbox_intent' ||
+          b.kind === 'background_record') &&
+        isSameHarnessInboxEntry(a, b)
+      )
   }
 }
 
@@ -173,6 +188,15 @@ export const ActivityInboxEntryRow = React.memo(function ActivityInboxEntryRow({
       return (
         <AccessEntryRow entry={entry} isFirst={isFirst} selected={selected} onOpened={onOpened} />
       )
+    case 'security_approval':
+    case 'outbox_intent':
+    case 'background_record':
+      return renderHarnessInboxEntryRow({
+        entry,
+        isFirst,
+        selected,
+        onOpened: () => onOpened(entry)
+      })
   }
 }, sameEntryRowProps)
 
@@ -317,8 +341,9 @@ function ItemEntryRow({
     !entry.gone ||
     (!botDropped && (!isBotItemsReadLanded(bot) || Boolean(botItemLastRead(bot, item.uid))))
   const controls = useActivityInboxRowControls(entry)
-  const jumpHint = t('activityInbox.jumpToDecisionChat', 'Jump to chat')
+  const jumpHint = t('activityInbox.harness.goToChatConfirm', 'View & confirm in chat')
   const jumpTitle = t('activityInbox.jumpToDecisionChatHint', 'Jump to decision card in chat')
+  const dualCardTag = t('activityInbox.harness.badge.dualCard', 'Inbox + Chat synced')
   return (
     <ActivityInboxRow
       rowKey={entry.key}
@@ -329,7 +354,9 @@ function ItemEntryRow({
       timestamp={item.lastActivityAt}
       line={`${formatBotItemNumber(item.number)} · ${item.title}`}
       contextIcon={<CircleHelp className="size-3 text-agent-question" aria-hidden />}
-      context={<span title={jumpTitle}>{status}</span>}
+      context={
+        <span title={jumpTitle}>{leftNeedsYou ? status : `${dualCardTag} · ${status}`}</span>
+      }
       contextEnd={
         !leftNeedsYou && canOpenInBot ? (
           <span

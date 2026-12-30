@@ -1035,6 +1035,8 @@
     "harness.console.status",
     "harness.deliverables.list",
     "harness.deliverables.read",
+    "harness.inbox.snapshot",
+    "harness.outbox.resolve",
     "harness.outbox.submit",
     "harness.supervisor.snapshot",
     "host.declareClient",

@@ -36354,7 +36354,71 @@
     "rowCount_one": "{{count}} item",
     "rowCount_other": "{{count}} items",
     "jumpToDecisionChat": "Jump to chat",
-    "jumpToDecisionChatHint": "Jump to decision card in chat"
+    "jumpToDecisionChatHint": "Jump to decision card in chat",
+    "harness": {
+      "filter": {
+        "ariaLabel": "Inbox categories",
+        "all": "All",
+        "waiting": "Waiting for you",
+        "background": "Background records"
+      },
+      "badge": {
+        "dualCard": "Inbox + Chat synced",
+        "inboxOnly": "Inbox only · Does not interrupt chat",
+        "silentArchive": "Silent archive · Inbox only",
+        "localOnly": "Local device confirmation only",
+        "privacyPassed": "Privacy check passed",
+        "securityInterception": "Security interception"
+      },
+      "header": {
+        "chatApproval": "Confirmation needed",
+        "systemProposal": "Background suggestion",
+        "outboundConfirm": "Outbound message confirmation",
+        "backgroundRecord": "Background completion record"
+      },
+      "goToChatConfirm": "View & confirm in chat",
+      "approveButton": "Approve",
+      "notNowButton": "Not now",
+      "settledApproved": "Approved",
+      "settledRejected": "Not applied",
+      "proposalApprovedToast": "Approved and applied.",
+      "proposalRejectedToast": "Skipped — no changes were made.",
+      "outbox": {
+        "confirmPrompt": "Review the outgoing message below before sending externally.",
+        "secretBlockedReason": "Blocked automatically because sensitive credentials or tokens were detected in the message.",
+        "policyBlockedReason": "Blocked automatically because this external destination requires your review.",
+        "confirmSend": "Confirm & send",
+        "cancelSend": "Cancel send",
+        "redactAndReview": "Remove sensitive text & re-review",
+        "discardNow": "Discard directly",
+        "sentToast": "Message sent after local confirmation.",
+        "resubmittedToast": "Sensitive text removed. Ready for your final send confirmation.",
+        "discardedToast": "Outbound message discarded.",
+        "actionFailed": "Could not complete this action right now.",
+        "settledSent": "Confirmed and sent to {{target}}",
+        "settledDiscarded": "Discarded outbound message"
+      },
+      "diff": {
+        "changesHeading": "Proposed changes",
+        "newSkillFallback": "Reusable workflow skill",
+        "addSkill": "Add reusable skill: {{name}}",
+        "addAutoCheck": "Attach an automated verification check script for future runs",
+        "skillTitle": "Proposal to save a new skill",
+        "skillImpact": "Available to assistants after approval; existing skills and rules stay unchanged.",
+        "assistantFallback": "Target assistant",
+        "updateExecutionScope": "Update allowed command scope for {{name}}",
+        "addTool": "Enable tool access: {{tool}}",
+        "updatePermissions": "Apply requested permission adjustments for {{name}}",
+        "capabilityTitle": "Proposal to adjust assistant permissions",
+        "capabilityImpact": "Only updates permissions for this assistant. High-risk outbound actions still require your local confirmation.",
+        "createProgram": "Activate long-term project with initial read-only trial guardrails",
+        "programTitle": "Confirm new long-term project setup",
+        "programImpact": "Starts in read-only trial mode first so assistants only observe and report before any write changes.",
+        "highRiskAction": "Requested sensitive operation",
+        "m3Title": "High-risk operation confirmation",
+        "m3Impact": "Single-use scoped permission; expires automatically after completion."
+      }
+    }
   },
   "orchestration": {
     "progressNote": {

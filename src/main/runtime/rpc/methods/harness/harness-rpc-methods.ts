@@ -7,6 +7,8 @@ import {
   HarnessConsoleStatusParams,
   HarnessDeliverablesListParams,
   HarnessDeliverablesReadParams,
+  HarnessInboxSnapshotParams,
+  HarnessOutboxResolveParams,
   HarnessOutboxSubmitParams,
   HarnessSupervisorSnapshotParams
 } from '#shared/rpc-contract/harness-params'
@@ -26,6 +28,7 @@ import {
   decideSecurityApprovalRpc,
   listSecurityApprovalsRpc
 } from './security-approval-methods'
+import { readHarnessInboxSnapshot, resolveOutboxIntentRpc } from './inbox-hub-rpc'
 import { readPrimaryConsoleStatus, rotatePrimaryContextRpc } from './primary-console-rpc'
 import { readQuietSupervisorSnapshot } from './supervisor-snapshot'
 
@@ -182,5 +185,21 @@ export const HARNESS_RPC_METHODS = [
       assertHighAssuranceApprovalCaller(context)
       return rotatePrimaryContextRpc(null, params, context.runtime.getOrchestrationDb())
     }
+  }),
+  defineMethod({
+    name: 'harness.inbox.snapshot',
+    ...notShared('workspace'),
+    params: HarnessInboxSnapshotParams,
+    handler: async (_params, context) => {
+      assertHighAssuranceApprovalCaller(context)
+      return readHarnessInboxSnapshot(context.runtime.getOrchestrationDb())
+    }
+  }),
+  defineMethod({
+    name: 'harness.outbox.resolve',
+    ...notShared('workspace'),
+    params: HarnessOutboxResolveParams,
+    handler: async (params, context) =>
+      await resolveOutboxIntentRpc(context.runtime.getOrchestrationDb(), params, context)
   })
 ]
