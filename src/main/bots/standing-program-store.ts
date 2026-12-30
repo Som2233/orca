@@ -220,7 +220,9 @@ export class StandingProgramStore {
       )
       return { manifest: persisted, approvedByOwnerAt: isoNow, updatedAt: isoNow }
     })
-    await exportReadOnlyProgramMirror(record, this.userDataPath)
+    await exportReadOnlyProgramMirror(record, this.userDataPath, () =>
+      this.getProgram(record.manifest.programId)
+    )
     return record
   }
 
@@ -249,7 +251,9 @@ export class StandingProgramStore {
         }
         const observeStartedAt =
           nextPhase === 'observe'
-            ? (existing.manifest.observeStartedAt ?? isoNow)
+            ? existing.manifest.phase !== 'observe'
+              ? isoNow
+              : (existing.manifest.observeStartedAt ?? isoNow)
             : (existing.manifest.observeStartedAt ?? null)
         const nextManifest: StandingProgramManifest = {
           ...existing.manifest,
@@ -266,7 +270,9 @@ export class StandingProgramStore {
         }
       }
     )
-    await exportReadOnlyProgramMirror(updatedRecord, this.userDataPath)
+    await exportReadOnlyProgramMirror(updatedRecord, this.userDataPath, () =>
+      this.getProgram(programId)
+    )
     return updatedRecord
   }
 }

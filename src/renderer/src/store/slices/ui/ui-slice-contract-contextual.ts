@@ -22,6 +22,7 @@ export type AppRailPreferences = Partial<
     GlobalSettings,
     | 'appRailAutoHide'
     | 'showTasksButton'
+    | 'showProgramsButton'
     | 'showAutomationsButton'
     | 'showArtifactsButton'
     | 'showSkillsButton'

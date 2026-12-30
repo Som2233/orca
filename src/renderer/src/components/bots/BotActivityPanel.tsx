@@ -1,5 +1,4 @@
 import React, { useMemo, useState } from 'react'
-import { useSharedBotHostOf } from '@/runtime/hosts/shared-bot-hosts/shared-bot-host-catalog'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { botRefKey } from '@/lib/bot-hosts'
 import { useBotHostOffline } from '@/lib/bot-host-views'
@@ -34,9 +33,15 @@ import { useBotGroupForWorkspace } from './bot-workspace'
 import { useRightSidebarBot } from './right-sidebar-inspected-bot'
 import { usePrimaryConsoleSnapshot } from './primary-console-client'
 import { BotActiveWorkSection } from './BotActiveWorkSection'
+import { BotProgramsQuickSection } from './BotProgramsQuickSection'
+import {
+  BotItemsProgramFilterBar,
+  useProgramFilteredBotItemsList,
+  type BotItemsProgramFilter
+} from './items/BotItemsProgramFilterBar'
 import { BotGroupItemsPanel } from './BotGroupItemsPanel'
-import { setBotSettingsPlace, useBotSettingsPlace } from './settings-view/bot-settings-place'
-import { BotSettingsView } from './settings-view/BotSettingsView'
+import { BotActivitySettingsFrame } from './BotActivitySettingsFrame'
+import { setBotSettingsPlace } from './settings-view/bot-settings-place'
 import {
   BOT_ITEM_GROUP_IDS,
   BOT_ITEM_NO_FILTER,
@@ -78,11 +83,6 @@ import {
 } from './items/use-bot-items-shown-list'
 import { useRightSidebarGutterResize } from '@/components/right-sidebar/layout/right-sidebar-gutter-resize'
 
-/** Focus after the panel shows Activity again: the gear that opened settings. */
-function focusGearAfterClose(panel: HTMLElement | null): void {
-  requestAnimationFrame(() => panel?.querySelector<HTMLElement>('[data-bot-panel-gear]')?.focus())
-}
-
 /** The right sidebar's Activity panel: a bot's header and Activity list or its settings, a group's
  *  members' items, or the focused chat's workers. */
 export default function BotActivityPanel(): React.JSX.Element | null {
@@ -95,47 +95,12 @@ export default function BotActivityPanel(): React.JSX.Element | null {
   if (!bot) {
     return <ChatWorkersActivity />
   }
-  return <BotActivityForBot key={bot.id} bot={bot} />
-}
-
-/** A shared agent shows a teammate their own Activity, read-only: its settings stay its owner's. */
-function BotActivityForBot({ bot }: { bot: Bot }): React.JSX.Element {
-  const readOnly = useSharedBotHostOf(bot.hostId) !== null
-  return readOnly ? (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <BotActivityTab bot={bot} readOnly />
-    </div>
-  ) : (
-    <BotActivityOrSettings bot={bot} />
-  )
-}
-
-function BotActivityOrSettings({ bot }: { bot: Bot }): React.JSX.Element {
-  const settings = useBotSettingsPlace('panel', bot.id)
-  const panel = React.useRef<HTMLDivElement | null>(null)
-  if (!settings) {
-    return (
-      <div ref={panel} className="flex min-h-0 flex-1 flex-col">
-        <BotActivityTab bot={bot} />
-      </div>
-    )
-  }
-  const close = (): void => {
-    const hadFocus = panel.current?.contains(document.activeElement) ?? false
-    setBotSettingsPlace('panel', null)
-    if (hadFocus) {
-      focusGearAfterClose(panel.current)
-    }
-  }
   return (
-    <div ref={panel} className="flex min-h-0 flex-1 flex-col">
-      <BotSettingsView
-        bot={bot}
-        host="panel"
-        onExit={close}
-        onDeleted={() => setBotSettingsPlace('panel', null)}
-      />
-    </div>
+    <BotActivitySettingsFrame
+      key={bot.id}
+      bot={bot}
+      renderActivity={(readOnly) => <BotActivityTab bot={bot} readOnly={readOnly} />}
+    />
   )
 }
 
@@ -170,6 +135,7 @@ function BotActivityTab({
     [consoleSnapshot.bots, bot.id]
   )
   const [filter, setFilterState] = useState<BotItemFilter>(BOT_ITEM_NO_FILTER)
+  const [programFilter, setProgramFilter] = useState<BotItemsProgramFilter>('all')
   // The row Back returns focus to; another filter shows other rows.
   const [returnTo, setReturnTo] = useState<string | null>(null)
   const setFilter = (next: BotItemFilter): void => {
@@ -210,21 +176,27 @@ function BotActivityTab({
   const shownRead = botItemsShownReadState(shown, items)
   const seenAtOpen = useBotItemsSeenMark(bot, shown.read, shownRead.landed)
   const list = useBotItemsShownGroups(bot, shown, filter, clock, seenAtOpen ?? '')
+  const resetProgramFilter = React.useCallback(() => setProgramFilter('all'), [])
+  const { effectiveProgramFilter, filteredList, programFiltered } = useProgramFilteredBotItemsList(
+    list,
+    programFilter,
+    resetProgramFilter
+  )
   const scroll = React.useRef<HTMLDivElement | null>(null)
   const canSearch = Boolean(list.read && list.items.length > 0)
   const search = useBotItemsSearch({
-    groups: list.groups,
+    groups: filteredList.groups,
     panelRef: scroll,
     enabled: canSearch,
     onOpen: offline ? undefined : (item) => openItem(item.uid)
   })
   // Held, a person's own read is closed; the bot's stays open.
   const walkList: BotItemWalkList =
-    search.result || (isHeld && list.scoped)
-      ? loadedBotItemWalkList((search.result ?? list).groups)
+    search.result || (isHeld && filteredList.scoped)
+      ? loadedBotItemWalkList((search.result ?? filteredList).groups)
       : isHeld
-        ? { ...list, held: true }
-        : list
+        ? { ...filteredList, held: true }
+        : filteredList
   const ownerFallback = t('bots.items.filter.owner', 'Owner')
   const personMark = useMemo(
     () =>
@@ -354,16 +326,26 @@ function BotActivityTab({
         {list.read && shownRead.refreshFailed ? (
           <BotItemsReadFailed stale onRetry={shownRead.retry} />
         ) : null}
+        {!search.searching ? <BotProgramsQuickSection /> : null}
         {!search.searching && activeDelegatedTasks.length > 0 ? (
           <BotActiveWorkSection bot={bot} tasks={activeDelegatedTasks} />
+        ) : null}
+        {!search.searching ? (
+          <BotItemsProgramFilterBar
+            value={effectiveProgramFilter}
+            onChange={setProgramFilter}
+            hasItems={list.items.length > 0}
+          />
         ) : null}
         {/* Asks lead Needs you in every item-read state: loading, failed or empty. */}
         <BotItemsSection
           bot={bot}
-          list={isHeld ? { ...list, loadMoreClosed: null } : list}
+          list={isHeld ? { ...filteredList, loadMoreClosed: null } : filteredList}
           seenEventId={seenAtOpen}
           filter={filter}
           onFilter={setFilter}
+          programFiltered={programFiltered}
+          onClearProgramFilter={resetProgramFilter}
           now={clock}
           focusUid={returnTo}
           onOpen={(item) => openItem(item.uid)}

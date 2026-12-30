@@ -188,4 +188,64 @@ describe('StandingProgramStore & shared program/outbox/bot contracts (SRC-02, SR
       db.close()
     }
   })
+
+  it('M-01: resets observeStartedAt when returning active -> observe and serializes concurrent mirror exports', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'orca-program-m01-'))
+    dirs.push(root)
+    const homeDir = join(root, 'home')
+    const userDataPath = join(root, 'userData')
+    const safeOut = join(root, 'reports')
+    await Promise.all([
+      mkdir(homeDir, { recursive: true }),
+      mkdir(userDataPath, { recursive: true }),
+      mkdir(safeOut, { recursive: true })
+    ])
+
+    let clockMs = 1_700_000_000_000
+    const db = new OrchestrationDb(':memory:')
+    try {
+      const store = new StandingProgramStore(db, {
+        userDataPath,
+        homeDir,
+        now: () => clockMs
+      })
+      const proposed = await store.proposeStandingProgram({
+        manifest: sampleManifest(safeOut),
+        allowOwnerDirect: true
+      })
+      db.db
+        .prepare(
+          `UPDATE security_approval_requests
+           SET status = 'approved', decided_by_caller_kind = 'desktop', decided_at = ?
+           WHERE approval_id = ?`
+        )
+        .run(clockMs, proposed.approvalId)
+      await store.activateApprovedProgram({ approvalId: proposed.approvalId })
+
+      const firstObserve = await store.transitionPhase('prog-cloud-ops', 'observe')
+      expect(firstObserve.manifest.observeStartedAt).toBe(new Date(clockMs).toISOString())
+
+      // Advance 10 days, promote to active, then switch back to observe -> observeStartedAt must reset
+      clockMs += 10 * 86_400_000
+      await store.transitionPhase('prog-cloud-ops', 'active')
+      clockMs += 60_000
+      const resetTs = new Date(clockMs).toISOString()
+      const secondObserve = await store.transitionPhase('prog-cloud-ops', 'observe')
+      expect(secondObserve.manifest.observeStartedAt).toBe(resetTs)
+
+      // Concurrent phase transitions must converge disk mirror to latest SQLite state
+      clockMs += 1_000
+      const [p1, p2] = await Promise.all([
+        store.transitionPhase('prog-cloud-ops', 'active'),
+        store.transitionPhase('prog-cloud-ops', 'observe')
+      ])
+      expect(p1.manifest.phase).toBe('active')
+      expect(p2.manifest.phase).toBe('observe')
+      const mirrorPath = controlPlaneProgramMirrorPath('prog-cloud-ops', userDataPath)
+      const mirrorJson = JSON.parse(await readFile(mirrorPath, 'utf8'))
+      expect(mirrorJson.phase).toBe(store.getProgram('prog-cloud-ops')?.manifest.phase)
+    } finally {
+      db.close()
+    }
+  })
 })

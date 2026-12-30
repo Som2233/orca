@@ -204,6 +204,7 @@ export function createUiTrustActions(set: AppStoreSet, get: AppStoreGet): Partia
                 },
                 page: {
                   previousViewBeforeTasks: s.previousViewBeforeTasks,
+                  previousViewBeforePrograms: s.previousViewBeforePrograms,
                   previousViewBeforeAutomations: s.previousViewBeforeAutomations,
                   previousViewBeforeSettings: s.previousViewBeforeSettings,
                   previousViewBeforeActivity: s.previousViewBeforeActivity,

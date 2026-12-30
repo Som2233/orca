@@ -37034,5 +37034,123 @@
       "tabDeliverables": "交付物库",
       "tabPublished": "已发布产物"
     }
+  },
+  "programs": {
+    "nav": {
+      "title": "长期项目"
+    },
+    "localConfirmBadge": "仅限本机确认",
+    "phase": {
+      "setup": "筹备中",
+      "observeCompact": "试运行",
+      "observeDay": "试运行 · 第 {{day}}/{{total}} 天",
+      "observeReadOnly": "试运行 · 只看不改",
+      "activeCompact": "正式",
+      "active": "正式运行",
+      "archived": "已归档"
+    },
+    "transition": {
+      "toActiveTitle": "确认转入正式运行？",
+      "toObserveTitle": "确认切回只看模式？",
+      "toArchivedTitle": "确认归档该长期项目？",
+      "toActiveDesc": "常规任务将按项目规矩自动推进，高风险改动和对外发送仍需你在本机确认。",
+      "toObserveDesc": "写入操作将立即锁定。助手仅做巡检与汇报，不会改动任何文件或账号。",
+      "toArchivedDesc": "该项目的后台巡检将停止，历史交付产物与规矩记录仍会保留以供查阅。",
+      "confirmActive": "转入正式运行",
+      "confirmObserve": "切回只看模式",
+      "confirmArchive": "归档项目"
+    },
+    "createGuide": {
+      "title": "在主对话里新建长期项目",
+      "description": "无需填写复杂配置表。直接去主对话告诉主助手你想长期托管的事情，它会帮你配好项目规矩、关联资源和只看不改的试运行保护，经你本机确认后生效。",
+      "guardrailHint": "所有新建项目都会先进入「试运行 · 只看不改」保护期，确认安心后再由你手动转入正式运行。",
+      "goToChat": "去主对话创建"
+    },
+    "subtask": {
+      "autoChecked": "已自动检查",
+      "inProgress": "进行中",
+      "needsYou": "需你确认",
+      "done": "已完成",
+      "waitingPrev": "等待前一步完成"
+    },
+    "guardrail": {
+      "observeTitle": "试运行 · 只看不改",
+      "observeBody": "底层已锁死写入操作，助手当前仅做巡检与汇报，不会修改任何文件、代码或外部账号。",
+      "activeTitle": "正式运行 · 红线保护生效中",
+      "activeBody": "常规任务按项目规矩自动推进，高风险操作与对外发送仍需你在本机确认。",
+      "setupBody": "项目仍在筹备中，准备好后可开启「试运行 · 只看不改」开始巡检。",
+      "archivedBody": "该项目已归档，历史交付产物与规矩记录仍保持只读可查。"
+    },
+    "action": {
+      "promoteToActive": "转入正式运行",
+      "switchToReadOnly": "切回只看模式",
+      "startTrial": "开启试运行",
+      "archive": "归档",
+      "discussInChat": "去主对话讨论",
+      "refresh": "刷新",
+      "new": "新建"
+    },
+    "card": {
+      "rulesTitle": "📌 项目规矩与红线",
+      "editFullRules": "编辑完整规矩",
+      "rulesEmpty": "暂未记录规矩摘要，可点击右上角查看或编辑完整规矩。",
+      "progressTitle": "📋 进度与子任务链",
+      "progressEmpty": "该项目暂时还没有子任务记录。",
+      "resourcesTitle": "🔗 关联资源（边界隔离）",
+      "resourcesEmpty": "暂未绑定文件夹、账号或外部通道。",
+      "deliverablesTitle": "📄 近期交付产物",
+      "deliverablesEmpty": "该项目暂时还没有交付产物。",
+      "assistantsTitle": "🐾 参与助手",
+      "assistantsEmpty": "由主助手统筹跟进。"
+    },
+    "resource": {
+      "readOnlyFolder": "只读参考",
+      "writableFolder": "可写入",
+      "isolatedRepo": "隔离工作区",
+      "exclusiveLock": "独占保护",
+      "outboundConfirm": "外发需确认",
+      "externalIsolated": "外部隔离"
+    },
+    "toast": {
+      "switchedToActive": "已转入正式运行，红线保护持续生效。",
+      "switchedToObserve": "已切回只看模式，写入操作已重新锁定。",
+      "archived": "项目已归档。",
+      "phaseFailed": "未能切换项目阶段，请在 Orca 本机客户端或绑定的主人手机上确认。"
+    },
+    "list": {
+      "ariaLabel": "长期项目列表",
+      "loading": "正在加载项目…",
+      "emptyTitle": "还没有长期项目",
+      "emptyBody": "在主对话里让主助手帮你开启长期项目，即可统一管理规矩、试运行保护与交付产物。"
+    },
+    "detail": {
+      "emptyTitle": "选择或新建一个长期项目",
+      "emptyBody": "在这里一目了然地查看项目规矩、试运行只看保护、任务进度、关联资源与交付产物。"
+    },
+    "rightbar": {
+      "quickHeading": "📌 长期项目",
+      "openAll": "查看全部",
+      "filterAria": "按项目筛选事项",
+      "filterAll": "全部",
+      "adhocTag": "临时单次",
+      "filteredEmpty": "该项目下暂无事项。"
+    },
+    "rulesDrawer": {
+      "title": "项目完整规矩文件",
+      "loading": "正在加载项目规矩…",
+      "openFile": "在编辑器中打开",
+      "openFailed": "无法在编辑器中打开规矩文件。",
+      "copyPath": "复制路径",
+      "pathCopied": "已复制规矩文件路径",
+      "copyFailed": "无法复制文件路径",
+      "missingTitle": "尚未创建项目规矩文件",
+      "missingBody": "可以让主助手帮你起草该项目的红线与边界并保存，或按下方目标路径手动创建文件。",
+      "draftInChat": "去主对话起草规矩"
+    },
+    "itemDetail": {
+      "adhocScope": "归属：临时单次事项",
+      "programPrefix": "所属长期项目（红线已生效）",
+      "openWidescreen": "打开宽屏"
+    }
   }
 }

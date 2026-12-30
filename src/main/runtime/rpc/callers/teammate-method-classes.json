@@ -1038,6 +1038,8 @@
     "harness.inbox.snapshot",
     "harness.outbox.resolve",
     "harness.outbox.submit",
+    "harness.programs.list",
+    "harness.programs.transitionPhase",
     "harness.supervisor.snapshot",
     "host.declareClient",
     "host.gitBash.isAvailable",

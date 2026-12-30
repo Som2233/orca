@@ -5,6 +5,7 @@ import { isNonEmptyString, parseExactHostId } from './window-claim-codec'
 export const MAIN_WINDOW_APP_VIEWS = [
   'settings',
   'tasks',
+  'programs',
   'automations',
   'skills',
   'artifacts',

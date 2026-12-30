@@ -712,6 +712,8 @@ import {
   HarnessInboxSnapshotParams,
   HarnessOutboxResolveParams,
   HarnessOutboxSubmitParams,
+  HarnessProgramsListParams,
+  HarnessProgramsTransitionPhaseParams,
   HarnessSupervisorSnapshotParams
 } from './harness-params'
 import {
@@ -2239,6 +2241,8 @@ export const RPC_PARAMS_BY_METHOD = {
   'harness.inbox.snapshot': HarnessInboxSnapshotParams,
   'harness.outbox.resolve': HarnessOutboxResolveParams,
   'harness.outbox.submit': HarnessOutboxSubmitParams,
+  'harness.programs.list': HarnessProgramsListParams,
+  'harness.programs.transitionPhase': HarnessProgramsTransitionPhaseParams,
   'harness.supervisor.snapshot': HarnessSupervisorSnapshotParams,
   'host.declareAccount': DeclareOrcaAccountParamsSchema,
   'host.declareClient': OrcadDeclareClientParamsSchema,

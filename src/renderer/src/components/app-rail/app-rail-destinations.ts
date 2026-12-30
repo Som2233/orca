@@ -19,6 +19,7 @@ const DESTINATION_VISIBLE: Record<
   (settings: AppState['settings']) => boolean
 > = {
   tasks: (settings) => settings?.showTasksButton !== false,
+  programs: (settings) => settings?.showProgramsButton !== false,
   automations: shouldShowAutomationsButton,
   artifacts: shouldShowArtifactsButton,
   skills: shouldShowSkillsButton,
@@ -30,6 +31,7 @@ const DESTINATION_VISIBLE: Record<
 const DESTINATION_SETTING: Record<
   AppRailDestinationId,
   | 'showTasksButton'
+  | 'showProgramsButton'
   | 'showAutomationsButton'
   | 'showArtifactsButton'
   | 'showSkillsButton'
@@ -37,6 +39,7 @@ const DESTINATION_SETTING: Record<
   | 'showMobileButton'
 > = {
   tasks: 'showTasksButton',
+  programs: 'showProgramsButton',
   automations: 'showAutomationsButton',
   artifacts: 'showArtifactsButton',
   skills: 'showSkillsButton',
@@ -51,6 +54,7 @@ export function setRailDestinationShown(id: AppRailDestinationId, shown: boolean
 
 const DESTINATION_OPEN: Record<AppRailDestinationId, (state: AppState) => void> = {
   tasks: (state) => state.openTaskPage(),
+  programs: (state) => state.openProgramsPage(),
   automations: (state) => state.openAutomationsPage(),
   artifacts: (state) => state.openArtifactsPage(),
   skills: (state) => state.openSkillsPage(),

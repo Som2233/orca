@@ -147,6 +147,25 @@ export function createUiViewActions(set: AppStoreSet, get: AppStoreGet): Partial
       }))
     },
     clearPendingSkillsSharedView: () => set({ pendingSkillsSharedView: false }),
+    setSelectedProgramId: (programId) => set({ selectedProgramId: programId }),
+    openProgramsPage: (programId) => {
+      if (!isMainWindow()) {
+        routeAppViewToMainWindow({ view: 'programs' })
+        return
+      }
+      get().recordViewVisit('programs')
+      set((state) => ({
+        activeView: 'programs',
+        ...(programId !== undefined ? { selectedProgramId: programId } : {}),
+        previousViewBeforePrograms:
+          state.activeView === 'programs' ? state.previousViewBeforePrograms : state.activeView
+      }))
+    },
+    closeProgramsPage: () =>
+      set((state) => ({
+        activeView: state.previousViewBeforePrograms,
+        worktreeNavHistoryIndex: rewindHistoryIndexPastView(state, 'programs')
+      })),
     openArtifactsPage: () => {
       if (!isMainWindow()) {
         routeAppViewToMainWindow({ view: 'artifacts' })

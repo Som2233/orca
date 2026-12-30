@@ -138,6 +138,7 @@ export type UiViewHistory =
   | 'terminal'
   | 'settings'
   | 'tasks'
+  | 'programs'
   | 'activity'
   | 'automations'
   | 'space'
@@ -186,6 +187,7 @@ export type UISliceCore = {
   clearManuallyUnreadTurns: (paneKeys: string[]) => void
   activeView: TopLevelView
   previousViewBeforeTasks: Exclude<UiViewHistory, 'tasks'>
+  previousViewBeforePrograms: Exclude<UiViewHistory, 'programs'>
   previousViewBeforeSettings: Exclude<UiViewHistory, 'settings'>
   previousViewBeforeActivity: Exclude<UiViewHistory, 'activity'>
   previousViewBeforeAutomations: Exclude<UiViewHistory, 'automations'>
@@ -269,6 +271,10 @@ export type UISliceCore = {
   pendingSkillsSharedView: boolean
   openSkillsSharedLinks: () => void
   clearPendingSkillsSharedView: () => void
+  selectedProgramId: string | null
+  setSelectedProgramId: (programId: string | null) => void
+  openProgramsPage: (programId?: string | null) => void
+  closeProgramsPage: () => void
   openArtifactsPage: () => void
   closeArtifactsPage: () => void
   openMobilePage: () => void

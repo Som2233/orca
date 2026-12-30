@@ -37019,5 +37019,123 @@
       "tabDeliverables": "交付物庫",
       "tabPublished": "已發佈產物"
     }
+  },
+  "programs": {
+    "nav": {
+      "title": "長期專案"
+    },
+    "localConfirmBadge": "僅限本機確認",
+    "phase": {
+      "setup": "籌備中",
+      "observeCompact": "試運行",
+      "observeDay": "試運行 · 第 {{day}}/{{total}} 天",
+      "observeReadOnly": "試運行 · 只看不改",
+      "activeCompact": "正式",
+      "active": "正式運行",
+      "archived": "已封存"
+    },
+    "transition": {
+      "toActiveTitle": "確認轉入正式運行？",
+      "toObserveTitle": "確認切回只看模式？",
+      "toArchivedTitle": "確認封存此長期專案？",
+      "toActiveDesc": "常規任務將依專案規矩自動推進，高風險變動與對外發送仍需你在本機確認。",
+      "toObserveDesc": "寫入操作將立即鎖定。助手僅做巡檢與彙報，不會變動任何檔案或帳號。",
+      "toArchivedDesc": "此專案的背景巡檢將停止，歷史交付產物與規矩紀錄仍會保留供查閱。",
+      "confirmActive": "轉入正式運行",
+      "confirmObserve": "切回只看模式",
+      "confirmArchive": "封存專案"
+    },
+    "createGuide": {
+      "title": "在主對話中新建長期專案",
+      "description": "無需填寫複雜設定表。直接去主對話告訴主助手你想長期託管的事情，它會幫你配好專案規矩、關聯資源與只看不改的試運行保護，經你本機確認後生效。",
+      "guardrailHint": "所有新建專案都會先進入「試運行 · 只看不改」保護期，確認安心後再由你手動轉入正式運行。",
+      "goToChat": "去主對話建立"
+    },
+    "subtask": {
+      "autoChecked": "已自動檢查",
+      "inProgress": "進行中",
+      "needsYou": "需你確認",
+      "done": "已完成",
+      "waitingPrev": "等待前一步完成"
+    },
+    "guardrail": {
+      "observeTitle": "試運行 · 只看不改",
+      "observeBody": "底層已鎖定寫入操作，助手目前僅做巡檢與彙報，不會修改任何檔案、程式碼或外部帳號。",
+      "activeTitle": "正式運行 · 紅線保護生效中",
+      "activeBody": "常規任務依專案規矩自動推進，高風險操作與對外發送仍需你在本機確認。",
+      "setupBody": "專案仍在籌備中，準備好後可開啟「試運行 · 只看不改」開始巡檢。",
+      "archivedBody": "此專案已封存，歷史交付產物與規矩紀錄仍保持唯讀可查。"
+    },
+    "action": {
+      "promoteToActive": "轉入正式運行",
+      "switchToReadOnly": "切回只看模式",
+      "startTrial": "開啟試運行",
+      "archive": "封存",
+      "discussInChat": "去主對話討論",
+      "refresh": "重新整理",
+      "new": "新建"
+    },
+    "card": {
+      "rulesTitle": "📌 專案規矩與紅線",
+      "editFullRules": "編輯完整規矩",
+      "rulesEmpty": "尚未記錄規矩摘要，可點擊右上角檢視或編輯完整規矩。",
+      "progressTitle": "📋 進度與子任務鏈",
+      "progressEmpty": "此專案目前尚無子任務紀錄。",
+      "resourcesTitle": "🔗 關聯資源（邊界隔離）",
+      "resourcesEmpty": "尚未綁定資料夾、帳號或外部通道。",
+      "deliverablesTitle": "📄 近期交付產物",
+      "deliverablesEmpty": "此專案目前尚無交付產物。",
+      "assistantsTitle": "🐾 參與助手",
+      "assistantsEmpty": "由主助手統籌跟進。"
+    },
+    "resource": {
+      "readOnlyFolder": "唯讀參考",
+      "writableFolder": "可寫入",
+      "isolatedRepo": "隔離工作區",
+      "exclusiveLock": "獨佔保護",
+      "outboundConfirm": "外發需確認",
+      "externalIsolated": "外部隔離"
+    },
+    "toast": {
+      "switchedToActive": "已轉入正式運行，紅線保護持續生效。",
+      "switchedToObserve": "已切回只看模式，寫入操作已重新鎖定。",
+      "archived": "專案已封存。",
+      "phaseFailed": "未能切換專案階段，請在 Orca 本機用戶端或綁定的主人手機上確認。"
+    },
+    "list": {
+      "ariaLabel": "長期專案清單",
+      "loading": "正在載入專案…",
+      "emptyTitle": "還沒有長期專案",
+      "emptyBody": "在主對話中讓主助手幫你開啟長期專案，即可統一管理規矩、試運行保護與交付產物。"
+    },
+    "detail": {
+      "emptyTitle": "選擇或新建一個長期專案",
+      "emptyBody": "在這裡一目了然地檢視專案規矩、試運行只看保護、任務進度、關聯資源與交付產物。"
+    },
+    "rightbar": {
+      "quickHeading": "📌 長期專案",
+      "openAll": "檢視全部",
+      "filterAria": "依專案篩選事項",
+      "filterAll": "全部",
+      "adhocTag": "臨時單次",
+      "filteredEmpty": "此專案下暫無事項。"
+    },
+    "rulesDrawer": {
+      "title": "專案完整規矩檔案",
+      "loading": "正在載入專案規矩…",
+      "openFile": "在編輯器中開啟",
+      "openFailed": "無法在編輯器中開啟規矩檔案。",
+      "copyPath": "複製路徑",
+      "pathCopied": "已複製規矩檔案路徑",
+      "copyFailed": "無法複製檔案路徑",
+      "missingTitle": "尚未建立專案規矩檔案",
+      "missingBody": "可以請主助手幫你起草此專案的紅線與邊界並儲存，或依下方目標路徑手動建立檔案。",
+      "draftInChat": "去主對話起草規矩"
+    },
+    "itemDetail": {
+      "adhocScope": "歸屬：臨時單次事項",
+      "programPrefix": "所屬長期專案（紅線已生效）",
+      "openWidescreen": "開啟寬螢幕"
+    }
   }
 }

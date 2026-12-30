@@ -10,6 +10,8 @@ import {
   HarnessInboxSnapshotParams,
   HarnessOutboxResolveParams,
   HarnessOutboxSubmitParams,
+  HarnessProgramsListParams,
+  HarnessProgramsTransitionPhaseParams,
   HarnessSupervisorSnapshotParams
 } from '#shared/rpc-contract/harness-params'
 import { submitOutboxSendIntent } from '../../../../notifications/host-outbox-dispatcher'
@@ -29,6 +31,10 @@ import {
   listSecurityApprovalsRpc
 } from './security-approval-methods'
 import { readHarnessInboxSnapshot, resolveOutboxIntentRpc } from './inbox-hub-rpc'
+import {
+  readLongTermProgramsList,
+  transitionLongTermProgramPhaseRpc
+} from './longterm-programs-rpc'
 import { readPrimaryConsoleStatus, rotatePrimaryContextRpc } from './primary-console-rpc'
 import { readQuietSupervisorSnapshot } from './supervisor-snapshot'
 
@@ -154,13 +160,17 @@ export const HARNESS_RPC_METHODS = [
     name: 'harness.deliverables.list',
     ...notShared('workspace'),
     params: HarnessDeliverablesListParams,
-    handler: async (params) => listCasDeliverables(params ?? {})
+    handler: async (params, context) => {
+      assertHighAssuranceApprovalCaller(context)
+      return listCasDeliverables(params ?? {})
+    }
   }),
   defineMethod({
     name: 'harness.deliverables.read',
     ...notShared('workspace'),
     params: HarnessDeliverablesReadParams,
-    handler: async (params) => {
+    handler: async (params, context) => {
+      assertHighAssuranceApprovalCaller(context)
       try {
         return await readCasDeliverable(params)
       } catch (error) {
@@ -201,5 +211,21 @@ export const HARNESS_RPC_METHODS = [
     params: HarnessOutboxResolveParams,
     handler: async (params, context) =>
       await resolveOutboxIntentRpc(context.runtime.getOrchestrationDb(), params, context)
+  }),
+  defineMethod({
+    name: 'harness.programs.list',
+    ...notShared('workspace'),
+    params: HarnessProgramsListParams,
+    handler: async (params, context) => {
+      assertHighAssuranceApprovalCaller(context)
+      return readLongTermProgramsList(context.runtime.getOrchestrationDb(), params)
+    }
+  }),
+  defineMethod({
+    name: 'harness.programs.transitionPhase',
+    ...notShared('workspace'),
+    params: HarnessProgramsTransitionPhaseParams,
+    handler: async (params, context) =>
+      transitionLongTermProgramPhaseRpc(context.runtime.getOrchestrationDb(), params, context)
   })
 ]

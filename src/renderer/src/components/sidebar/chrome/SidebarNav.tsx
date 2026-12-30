@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { SetupGuideSidebarEntry } from '../../setup-guide/SetupGuideSidebarEntry'
 import { HideSidebarMenu, SIDEBAR_NAV_DIMMED_ICON_CLASS_NAME } from './sidebar-nav-controls'
+import { SidebarProgramsNavButton } from './SidebarProgramsNavButton'
 import { WorktreeJumpPalette } from '@/components/worktree-jump/worktree-jump-palette-preload'
 import { useTranslate } from '@/i18n/use-translate'
 import { lazyWithRetry } from '@/app-shell/startup/lazy-with-retry'
@@ -184,9 +185,12 @@ const SidebarNav = React.memo(function SidebarNav({
         <>
           <SetupGuideSidebarEntry />
           {appRailVisible ? null : (
-            <React.Suspense fallback={null}>
-              <LazySidebarTaskNavButton />
-            </React.Suspense>
+            <>
+              <React.Suspense fallback={null}>
+                <LazySidebarTaskNavButton />
+              </React.Suspense>
+              <SidebarProgramsNavButton />
+            </>
           )}
           {showArtifactsButton && !appRailVisible ? (
             <ContextMenu>

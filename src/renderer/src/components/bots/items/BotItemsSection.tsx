@@ -37,6 +37,8 @@ export function BotItemsSection({
   seenEventId,
   filter,
   onFilter,
+  programFiltered = false,
+  onClearProgramFilter,
   now,
   focusUid,
   onOpen,
@@ -56,6 +58,9 @@ export function BotItemsSection({
   seenEventId: string | null
   filter: BotItemFilter
   onFilter: (filter: BotItemFilter) => void
+  /** True when the right-sidebar long-term project filter pill is narrowed away from `'all'`. */
+  programFiltered?: boolean
+  onClearProgramFilter?: () => void
   now: number
   /** The row Back returns to: shown, focused and scrolled to once. */
   focusUid: string | null
@@ -89,7 +94,8 @@ export function BotItemsSection({
   const searchResult = search?.result ?? null
   const searching = searchResult !== null
   const groups = read ? (searchResult?.groups ?? list.groups) : NO_GROUPS
-  const filtered = isBotItemFilterOn(filter)
+  const statusFiltered = isBotItemFilterOn(filter)
+  const filtered = statusFiltered || programFiltered
   const asking = asks.needs.length + asks.stoppedForSignIn.length > 0
   const activeAsks = asking ? asks : undefined
   const openItem = useLatestHandler(onOpen)
@@ -161,7 +167,13 @@ export function BotItemsSection({
       return null
     }
     return filtered && shown.length === 0 ? (
-      <FilteredEmpty onClear={() => onFilter(BOT_ITEM_NO_FILTER)} />
+      <FilteredEmpty
+        programOnly={programFiltered && !statusFiltered}
+        onClear={() => {
+          onFilter(BOT_ITEM_NO_FILTER)
+          onClearProgramFilter?.()
+        }}
+      />
     ) : null
   }
   // Paused and offline say so elsewhere; the line leads the folded sections rather than trailing them.
@@ -203,13 +215,24 @@ export function BotItemsSection({
   )
 }
 
-/** Needs you only, with nothing needing the owner. */
-function FilteredEmpty({ onClear }: { onClear: () => void }): React.JSX.Element {
+/** Filtered list with zero matching items (Needs you filter or project filter). */
+function FilteredEmpty({
+  programOnly,
+  onClear
+}: {
+  programOnly: boolean
+  onClear: () => void
+}): React.JSX.Element {
   const t = useTranslate()
   return (
-    <div className="flex flex-col items-center gap-2 px-6 py-10 text-center text-xs text-muted-foreground">
-      {t('bots.items.empty.needsYou', 'Nothing needs you.')}
-      <Button variant="outline" size="xs" onClick={onClear}>
+    <div
+      data-bot-items-filtered-empty=""
+      className="flex flex-col items-center gap-2 px-6 py-10 text-center text-xs text-muted-foreground"
+    >
+      {programOnly
+        ? t('programs.rightbar.filteredEmpty', 'No items in this project yet.')
+        : t('bots.items.empty.needsYou', 'Nothing needs you.')}
+      <Button variant="outline" size="xs" data-bot-items-clear-filters="" onClick={onClear}>
         {t('bots.items.filter.clearAll', 'Clear filters')}
       </Button>
     </div>

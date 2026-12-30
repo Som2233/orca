@@ -23,6 +23,7 @@ import {
   type BotItemStatus
 } from '../../../../../shared/bots/bot-items'
 import { BotItemLinkChips } from './BotItemLinkChips'
+import { BotItemProgramBanner } from './BotItemProgramBadge'
 import { BotItemStatusIcon } from './BotItemStatusIcon'
 import { BotItemSnoozeMenuItems, type BotItemSnoozing } from './BotItemSnooze'
 import { formatBotItemSnoozeTime } from './bot-item-snooze-time'
@@ -90,6 +91,7 @@ export function BotItemHeader({
               className="shrink-0 text-muted-foreground"
             />
           </div>
+          <BotItemProgramBanner programId={item.programId} />
           {snoozed && item.snoozedUntil !== null ? (
             <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
               <AlarmClock className="size-3 shrink-0" />

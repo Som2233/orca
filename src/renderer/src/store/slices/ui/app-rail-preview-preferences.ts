@@ -67,6 +67,7 @@ export function mergeAppRailSettings(
     'experimentalActivityCenter',
     'appRailAutoHide',
     'showTasksButton',
+    'showProgramsButton',
     'showAutomationsButton',
     'showArtifactsButton',
     'showSkillsButton',

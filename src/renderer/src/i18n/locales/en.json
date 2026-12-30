@@ -37040,5 +37040,123 @@
       "tabDeliverables": "Deliverables",
       "tabPublished": "Published"
     }
+  },
+  "programs": {
+    "nav": {
+      "title": "Long-term projects"
+    },
+    "localConfirmBadge": "Local confirmation only",
+    "phase": {
+      "setup": "Preparing",
+      "observeCompact": "Trial",
+      "observeDay": "Trial · Day {{day}}/{{total}}",
+      "observeReadOnly": "Trial · Read-only",
+      "activeCompact": "Active",
+      "active": "Running",
+      "archived": "Archived"
+    },
+    "transition": {
+      "toActiveTitle": "Switch to running mode?",
+      "toObserveTitle": "Switch back to read-only trial mode?",
+      "toArchivedTitle": "Archive this long-term project?",
+      "toActiveDesc": "Routine work within the project rules will run automatically. High-risk changes and external messages will still require your local confirmation.",
+      "toObserveDesc": "Write actions will be locked immediately. Assistants will only monitor, inspect, and report back without changing files or accounts.",
+      "toArchivedDesc": "Scheduled work for this project will stop while keeping its deliverables and history available for reference.",
+      "confirmActive": "Switch to running",
+      "confirmObserve": "Switch to read-only",
+      "confirmArchive": "Archive project"
+    },
+    "createGuide": {
+      "title": "Start a long-term project in main chat",
+      "description": "No manual setup forms needed. Tell your main assistant what you want managed long-term—it will draft the rules, resource boundaries, and read-only trial period for your local confirmation.",
+      "guardrailHint": "Every new project starts in read-only trial mode first, so nothing is changed until you review and switch it to running.",
+      "goToChat": "Open main chat to create"
+    },
+    "subtask": {
+      "autoChecked": "Auto-checked",
+      "inProgress": "In progress",
+      "needsYou": "Needs you",
+      "done": "Done",
+      "waitingPrev": "Waiting for previous step"
+    },
+    "guardrail": {
+      "observeTitle": "Trial · Read-only protection is active",
+      "observeBody": "Write operations are locked underneath. Assistants only inspect, track, and report findings without making changes.",
+      "activeTitle": "Running under project guardrails",
+      "activeBody": "Routine tasks proceed automatically within your project rules. High-risk operations and external messages still require your local confirmation.",
+      "setupBody": "Project is still being prepared. Enter read-only trial mode when you are ready for assistants to start monitoring.",
+      "archivedBody": "This project is archived. Historical deliverables and rules remain read-only."
+    },
+    "action": {
+      "promoteToActive": "Switch to running",
+      "switchToReadOnly": "Switch back to read-only",
+      "startTrial": "Start read-only trial",
+      "archive": "Archive",
+      "discussInChat": "Discuss in main chat",
+      "refresh": "Refresh",
+      "new": "New"
+    },
+    "card": {
+      "rulesTitle": "📌 Project rules & boundaries",
+      "editFullRules": "Edit full rules",
+      "rulesEmpty": "No custom rule summary recorded yet. Open full rules to add project boundaries.",
+      "progressTitle": "📋 Progress & task chain",
+      "progressEmpty": "No subtasks recorded for this project yet.",
+      "resourcesTitle": "🔗 Connected resources (isolated)",
+      "resourcesEmpty": "No folders, accounts, or channels connected yet.",
+      "deliverablesTitle": "📄 Recent deliverables",
+      "deliverablesEmpty": "No deliverables saved for this project yet.",
+      "assistantsTitle": "🐾 Participating assistants",
+      "assistantsEmpty": "Managed by your main assistant."
+    },
+    "resource": {
+      "readOnlyFolder": "Read-only reference",
+      "writableFolder": "Writable",
+      "isolatedRepo": "Isolated workspace",
+      "exclusiveLock": "Exclusive protection",
+      "outboundConfirm": "Outbound requires confirmation",
+      "externalIsolated": "External isolation"
+    },
+    "toast": {
+      "switchedToActive": "Project is now running under its guardrails.",
+      "switchedToObserve": "Project switched back to read-only trial mode.",
+      "archived": "Project archived.",
+      "phaseFailed": "Could not update project stage. Confirm from your local Orca desktop or paired phone."
+    },
+    "list": {
+      "ariaLabel": "Long-term projects list",
+      "loading": "Loading projects…",
+      "emptyTitle": "No long-term projects yet",
+      "emptyBody": "Start a recurring project with your main assistant to manage rules, trial protection, and deliverables in one place."
+    },
+    "detail": {
+      "emptyTitle": "Select or start a long-term project",
+      "emptyBody": "Track project rules, trial-mode write protection, subtasks, connected resources, and deliverables here."
+    },
+    "rightbar": {
+      "quickHeading": "📌 Long-term projects",
+      "openAll": "View all",
+      "filterAria": "Filter items by project",
+      "filterAll": "All",
+      "adhocTag": "One-off",
+      "filteredEmpty": "No items in this project yet."
+    },
+    "rulesDrawer": {
+      "title": "Project rules file",
+      "loading": "Loading project rules…",
+      "openFile": "Open in editor",
+      "openFailed": "Could not open the rules file in your editor.",
+      "copyPath": "Copy path",
+      "pathCopied": "Copied rules file path",
+      "copyFailed": "Could not copy file path",
+      "missingTitle": "Project rules file not created yet",
+      "missingBody": "Ask your main assistant to draft the boundaries and red lines for this project, or create the file at the target path below.",
+      "draftInChat": "Draft rules in main chat"
+    },
+    "itemDetail": {
+      "adhocScope": "Scope: One-off item",
+      "programPrefix": "Long-term project (rules active)",
+      "openWidescreen": "Open view"
+    }
   }
 }
