@@ -1,6 +1,6 @@
 import React from 'react'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
-import { useBotForWorkspace } from '../bot-workspace'
+import { useRightSidebarBot } from '../right-sidebar-inspected-bot'
 import { useBotHostOffline } from '@/lib/bot-host-views'
 import { useBotHostHas } from '@/lib/bot-host-status'
 import { BOTS_SHARE_CONNECTOR_ACTIONS_CAPABILITY } from '#shared/bot-runtime-capabilities'
@@ -12,7 +12,7 @@ import { BotCapabilitiesPanel } from '../capabilities/BotCapabilitiesPanel'
 /** The bot page's Capabilities tab: thin wrapper mounting BotCapabilitiesPanel. */
 export default function BotConnectorsPanel(): React.JSX.Element | null {
   const workspaceId = useAppStoreKey('activeWorktreeId')
-  const bot = useBotForWorkspace(workspaceId)
+  const bot = useRightSidebarBot(workspaceId)
   return bot ? <BotConnectorsPanelBody key={botRefKey(bot)} bot={bot} /> : null
 }
 

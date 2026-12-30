@@ -2,6 +2,7 @@ import React, { useEffect } from 'react'
 import { Server } from 'lucide-react'
 import { useIntlLocale, useTranslate } from '@/i18n/use-translate'
 import { openBotWorkspace, updateBot } from '@/lib/bot-catalog'
+import { readBots } from '@/lib/bot-catalog-snapshot'
 import { routeWorkspaceSelectionToOwner } from '@/lib/workspace/ownership/window-ownership-client'
 import { WindowMarkerBadge } from '@/components/window-ownership/WindowMarkerBadge'
 import {
@@ -41,7 +42,18 @@ import { setBotPurpose } from './create/bot-purpose-cache'
 import { botSidebarEntryKey } from './bot-sidebar-entry-keys'
 import { BotShareMark, useBotShareLine } from './sharing/BotShareMark'
 import { BotPrimaryBadge } from './BotPrimaryControls'
+import { BotSlimStatusLine } from './BotSlimStatusLine'
 import { isBotPrimary } from '#shared/bots/bot-primary'
+import { classifySubBotLiveState, sanitizeBotTaskText } from '#shared/bots/bot-natural-status'
+import {
+  clearInspectedRightSidebarBot,
+  isPrimaryBotWorkspaceActive,
+  setInspectedRightSidebarBot,
+  useInspectedRightSidebarBotRef,
+  useIsPrimaryConsoleActive
+} from './right-sidebar-inspected-bot'
+import { usePrimaryConsoleSnapshot } from './primary-console-client'
+import { appStoreActions } from '@/store/actions'
 import {
   dialSharedBotHostNow,
   useSharedBotHostOf
@@ -74,6 +86,8 @@ type BotRowProps = {
   selection?: BotSidebarRowSelection
   /** Its live asks as the list counts them; left out, whether its own status asks. */
   asks?: number
+  /** True when rendered inside a standalone bot window. */
+  windowScoped?: boolean
 }
 
 const NO_LIVE_WORKSPACES: BotWorkspaceLiveCounts = { permission: 0, working: 0 }
@@ -90,7 +104,8 @@ export function BotRow({
   beginRename = false,
   onBeginRenameConsumed,
   selection,
-  asks
+  asks,
+  windowScoped = false
 }: BotRowProps): React.JSX.Element {
   const isMarker = Boolean(windowMarkerKey)
   const t = useTranslate()
@@ -122,6 +137,21 @@ export function BotRow({
   const shared = useSharedBotHostOf(bot.hostId) !== null
   const configuredPrimaryBotId = useAppStoreKey('primaryBotId')
   const isPrimary = !shared && isBotPrimary(configuredPrimaryBotId, bot)
+  const isSlimSubBot = Boolean(configuredPrimaryBotId) && !isPrimary && !shared && !windowScoped
+  const inspectedRef = useInspectedRightSidebarBotRef()
+  const isPrimaryConsoleActive = useIsPrimaryConsoleActive()
+  const isRightbarInspected =
+    isSlimSubBot &&
+    isPrimaryConsoleActive &&
+    inspectedRef?.botId === bot.id &&
+    inspectedRef?.hostId === bot.hostId
+  const primarySuppressedByInspectedSubBot =
+    isPrimary &&
+    isPrimaryConsoleActive &&
+    inspectedRef !== null &&
+    (inspectedRef.botId !== bot.id || inspectedRef.hostId !== bot.hostId)
+  const consoleSnapshot = usePrimaryConsoleSnapshot()
+  const consoleBotSummary = consoleSnapshot.bots.find((entry) => entry.botId === bot.id) ?? null
   const showsUpNext = upNextNew > 0 && !offline
   const hostPill = hostLabel && !shared ? <BotRowHostIcon label={hostLabel} /> : null
   // The Bots search matches purposes from what each listed row shows; it never reads SOUL.md.
@@ -138,9 +168,57 @@ export function BotRow({
     if (event.detail > 1 || event.repeat) {
       return
     }
+    if (isSlimSubBot) {
+      const storeState = useAppStore.getState()
+      if (!isPrimaryBotWorkspaceActive(storeState)) {
+        const primaryBot =
+          readBots().find((candidate) => isBotPrimary(configuredPrimaryBotId, candidate)) ?? null
+        if (storeState.activeView !== 'terminal') {
+          appStoreActions.setActiveView('terminal')
+        }
+        if (primaryBot) {
+          openBotWorkspace(primaryBot)
+        }
+      }
+      setInspectedRightSidebarBot({ botId: bot.id, hostId: bot.hostId })
+      const currentTab = useAppStore.getState().rightSidebarTab
+      if (!currentTab.startsWith('bot-') && currentTab !== 'explorer') {
+        appStoreActions.setRightSidebarTab('bot-activity')
+      }
+      appStoreActions.setRightSidebarOpen(true)
+      onOpen()
+      return
+    }
+    clearInspectedRightSidebarBot()
     openBotFromSidebar(bot, onOpen)
   }
   const { sharing, setSharing, sharingOffered } = useBotPanelSharing()
+  const sanitizedPrimaryLine =
+    line?.kind === 'activity'
+      ? (() => {
+          const clean = sanitizeBotTaskText(line.text, 72)
+          return clean ? { ...line, text: clean } : null
+        })()
+      : line
+  const slimStatus = isSlimSubBot
+    ? classifySubBotLiveState({
+        hasAuthChallenge: consoleBotSummary?.state === 'auth_challenge',
+        activeTaskTitles: [
+          ...(consoleBotSummary?.activeTasks.map((task) => task.title) ?? []),
+          consoleBotSummary?.taskTitle
+        ],
+        liveProgressText:
+          consoleBotSummary?.progressText ?? (line?.kind === 'activity' ? line.text : null),
+        isWorkingFallback:
+          consoleBotSummary?.state === 'working' ||
+          status === 'working' ||
+          line?.kind === 'replying' ||
+          line?.kind === 'reading' ||
+          line?.kind === 'workingElsewhere'
+      })
+    : null
+  const slimStatusLine =
+    slimStatus && !offline ? <BotSlimStatusLine status={slimStatus} hostPill={hostPill} /> : null
   return (
     <>
       <BotSidebarRow
@@ -176,7 +254,11 @@ export function BotRow({
             : null
         }
         isUnread={isUnread}
-        isActive={isMarker ? false : isActive || opening}
+        isActive={
+          isMarker
+            ? false
+            : isRightbarInspected || (isActive && !primarySuppressedByInspectedSubBot) || opening
+        }
         isPrimary={isPrimary}
         dimmed={bot.paused || offline}
         actionsDisabled={offline || shared}
@@ -194,9 +276,21 @@ export function BotRow({
         age={needsYou ? null : age}
         needsYou={needsYou ? <BotNeedsYouBadge count={needsYou} /> : null}
         line={
-          isMarker ? null : line || description || fold || upNextNew > 0 || hostPill || offline ? (
+          isMarker ? null : slimStatusLine ? (
+            slimStatusLine
+          ) : sanitizedPrimaryLine ||
+            description ||
+            fold ||
+            upNextNew > 0 ||
+            hostPill ||
+            offline ? (
             <BotRowLineView
-              line={line?.kind === 'needYouElsewhere' && line.count <= needsYou ? quietLine : line}
+              line={
+                sanitizedPrimaryLine?.kind === 'needYouElsewhere' &&
+                sanitizedPrimaryLine.count <= needsYou
+                  ? quietLine
+                  : sanitizedPrimaryLine
+              }
               fallback={description}
               unread={isUnread}
               now={now}

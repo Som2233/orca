@@ -1031,6 +1031,8 @@
     "harness.approvals.decide",
     "harness.approvals.list",
     "harness.attention.reportComposing",
+    "harness.console.rotateContext",
+    "harness.console.status",
     "harness.deliverables.list",
     "harness.deliverables.read",
     "harness.outbox.submit",

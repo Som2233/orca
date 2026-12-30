@@ -25,6 +25,7 @@ export function BotSidebarSectionRows({
   isActiveHome,
   onOpenBot,
   tabScoped,
+  windowScoped = false,
   canReorder,
   canDragFolders,
   drag,
@@ -50,6 +51,7 @@ export function BotSidebarSectionRows({
   isActiveHome: (bot: Bot, homeId: string) => boolean
   onOpenBot: () => void
   tabScoped: boolean
+  windowScoped?: boolean
   canReorder: boolean
   canDragFolders: boolean
   drag: ReturnType<typeof useBotSidebarReorder>
@@ -88,6 +90,7 @@ export function BotSidebarSectionRows({
       onOpen: onOpenBot,
       dragIndex,
       alwaysExpanded: tabScoped,
+      windowScoped,
       ignoreSleepingWorkers: tabScoped,
       onShortcutWorkersChange,
       ...renameProps(entry.id),

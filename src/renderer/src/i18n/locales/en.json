@@ -35686,6 +35686,70 @@
       "unavailable": "No pending decisions available.",
       "activity": "View activity",
       "loadFailed": "Could not load pending decisions."
+    },
+    "console": {
+      "status": {
+        "needsVerification": "Needs verification",
+        "workingOn": "Working on: {{title}}",
+        "workingFallback": "Working on delegated task",
+        "idle": "Idle"
+      },
+      "backgroundRuns": {
+        "normalSummary": "Background scheduled tasks · {{count}} normal",
+        "alertSummary": "Background scheduled tasks · {{alerts}} need attention · {{normal}} normal"
+      },
+      "activeWork": {
+        "heading": "Currently working on",
+        "justStarted": "just started",
+        "runningMinutes": "running {{count}} min",
+        "runningHours": "running {{hours}}h",
+        "runningHoursMinutes": "running {{hours}}h {{minutes}}m",
+        "delegatedByPrimary": "Delegated by Primary · {{elapsed}}",
+        "selfStarted": "Active task · {{elapsed}}",
+        "untitledTask": "Handling delegated task",
+        "verificationHint": "Paused for login or security verification. Open the window to verify and continue.",
+        "defaultProgress": "Executing steps in the background",
+        "openVerify": "Open window to help verify",
+        "openLiveWindow": "Watch live in new window"
+      },
+      "standalone": {
+        "subtitle": "Live execution process",
+        "verificationNotice": "This assistant paused to wait for your login or security verification. Open its conversation to help verify and continue.",
+        "noActiveTasks": "No active delegated tasks right now. Closing this view will not interrupt background work.",
+        "keepPrimaryChat": "Stay in main chat",
+        "openConversation": "Open full conversation"
+      },
+      "contextSpace": {
+        "pill": "Conversation space {{percent}}%",
+        "title": "Conversation space",
+        "autoOrganizeLabel": "Auto-organize",
+        "autoOrganizeOn": "Runs when idle and long",
+        "rulesLabel": "Rules & background",
+        "rulesPreserved": "Always preserved",
+        "delegationsLabel": "Active delegated tasks",
+        "organizeNow": "Organize conversation now (keep recent highlights & tasks)",
+        "organizing": "Organizing conversation…",
+        "organizedToast": "Conversation organized while keeping recent highlights and active tasks.",
+        "busyToast": "Conversation is currently busy. Try organizing again in a moment.",
+        "failedToast": "Could not organize conversation right now."
+      },
+      "organizedDivider": {
+        "label": "Conversation organized · Kept recent highlights and active tasks",
+        "viewSummary": "View summary",
+        "hideSummary": "Hide summary",
+        "rulesKept": "Core rules and project guardrails preserved ({{count}} rule sets)",
+        "activeTasksHeading": "Active tasks still tracked",
+        "noActiveTasks": "No delegated tasks in flight at organization time.",
+        "highlightsHeading": "Recent highlights carried over",
+        "defaultHighlights": "Recent conversation context and pending replies remain seamlessly connected."
+      },
+      "requestCard": {
+        "autoChecked": "Auto-checked",
+        "reviewed": "Reviewed",
+        "longContentSummarized": "Long content summarized",
+        "watchInWindow": "Watch in new window"
+      },
+      "composingHint": "You are typing — new reminders have been set aside so they will not interrupt you."
     }
   },
   "plugins": {

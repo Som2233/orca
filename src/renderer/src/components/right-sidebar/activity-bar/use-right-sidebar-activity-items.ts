@@ -35,7 +35,8 @@ import { useTranslate } from '@/i18n/use-translate'
 import { useUiLanguageRevision } from '@/i18n/use-ui-language-revision'
 import type { ActivityBarItem } from './activity-bar-buttons'
 import { activityItemStatus } from './activity-bar-item-names'
-import { useBotForWorkspace, useBotGroupForWorkspace } from '../../bots/bot-workspace'
+import { useBotGroupForWorkspace } from '../../bots/bot-workspace'
+import { useRightSidebarBot } from '../../bots/right-sidebar-inspected-bot'
 import { useFocusedChatWorkers } from '@/lib/focused-chat-workers'
 import type { Bot } from '../../../../../shared/bot-types'
 import { usePublishedBotsNeedsYou } from '../../bots/bot-needs-you-published'
@@ -74,7 +75,7 @@ export function useRightSidebarActivityBot(rightSidebarOpen: boolean): Bot | nul
   const shownOwnerId = rightSidebarOpen ? ownerId : null
   const physicalOwnerId = shownOwnerId ? physicalWorkspaceOf(shownOwnerId) : null
   const isFolderWorkspace = parseWorkspaceKey(physicalOwnerId ?? '')?.type === 'folder'
-  return useBotForWorkspace(isFolderWorkspace ? physicalOwnerId : null)
+  return useRightSidebarBot(isFolderWorkspace ? physicalOwnerId : null)
 }
 
 export function useRightSidebarActivityItems({

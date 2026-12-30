@@ -30,7 +30,10 @@ import {
 } from './bot-automation-card'
 import type { BotNeedsYouAsks } from './BotNeedsYouSection'
 import { BotUpcomingSection } from './BotUpcomingSection'
-import { useBotForWorkspace, useBotGroupForWorkspace } from './bot-workspace'
+import { useBotGroupForWorkspace } from './bot-workspace'
+import { useRightSidebarBot } from './right-sidebar-inspected-bot'
+import { usePrimaryConsoleSnapshot } from './primary-console-client'
+import { BotActiveWorkSection } from './BotActiveWorkSection'
 import { BotGroupItemsPanel } from './BotGroupItemsPanel'
 import { setBotSettingsPlace, useBotSettingsPlace } from './settings-view/bot-settings-place'
 import { BotSettingsView } from './settings-view/BotSettingsView'
@@ -84,7 +87,7 @@ function focusGearAfterClose(panel: HTMLElement | null): void {
  *  members' items, or the focused chat's workers. */
 export default function BotActivityPanel(): React.JSX.Element | null {
   const workspaceId = useAppStoreKey('activeWorktreeId')
-  const bot = useBotForWorkspace(workspaceId)
+  const bot = useRightSidebarBot(workspaceId)
   const group = useBotGroupForWorkspace(bot ? null : workspaceId)
   if (group) {
     return <BotGroupItemsPanel key={group.id} group={group} />
@@ -161,6 +164,11 @@ function BotActivityTab({
   const now = useBotNow(bot)
   const items = useBotItems(bot)
   const read = items.read
+  const consoleSnapshot = usePrimaryConsoleSnapshot()
+  const activeDelegatedTasks = useMemo(
+    () => consoleSnapshot.bots.find((entry) => entry.botId === bot.id)?.activeTasks ?? [],
+    [consoleSnapshot.bots, bot.id]
+  )
   const [filter, setFilterState] = useState<BotItemFilter>(BOT_ITEM_NO_FILTER)
   // The row Back returns focus to; another filter shows other rows.
   const [returnTo, setReturnTo] = useState<string | null>(null)
@@ -346,6 +354,9 @@ function BotActivityTab({
         {list.read && shownRead.refreshFailed ? (
           <BotItemsReadFailed stale onRetry={shownRead.retry} />
         ) : null}
+        {!search.searching && activeDelegatedTasks.length > 0 ? (
+          <BotActiveWorkSection bot={bot} tasks={activeDelegatedTasks} />
+        ) : null}
         {/* Asks lead Needs you in every item-read state: loading, failed or empty. */}
         <BotItemsSection
           bot={bot}
@@ -363,6 +374,7 @@ function BotActivityTab({
           scroller={scroll}
           personMark={personMark}
           teammate={botPickedOther(shownPick, entries)?.label ?? null}
+          hasActiveDelegatedWork={activeDelegatedTasks.length > 0}
           search={{
             query: search.query,
             result: search.result,

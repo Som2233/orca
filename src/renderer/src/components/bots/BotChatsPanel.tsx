@@ -32,7 +32,7 @@ import { folderWorkspaceKey } from '../../../../shared/workspace/identity/worksp
 import { BotChatTreeWorkerRow } from './BotChatTreeWorkerRow'
 import { BotChatPaging } from './BotChatRowControls'
 import { useBotOwnChatTree } from './use-bot-chat-tree'
-import { useBotForWorkspace } from './bot-workspace'
+import { useRightSidebarBot } from './right-sidebar-inspected-bot'
 import { BotPanelHeader } from './BotPanelHeader'
 import { useBotNeedsYouCount, useBotNow } from './use-bot-now'
 import { updateBotReporting } from './bot-update-reporting'
@@ -78,9 +78,13 @@ function ChatsReadNote({ retry }: { retry: () => void }): React.JSX.Element {
 export default function BotChatsPanel(): React.JSX.Element | null {
   const workspaceId = useAppStoreKey('activeWorktreeId')
   const hostId = useAppStoreKey('activeWorkspaceExecutionHostId') ?? undefined
-  const bot = useBotForWorkspace(workspaceId, hostId)
+  const bot = useRightSidebarBot(workspaceId, hostId)
   return bot ? (
-    <BotChatsTab key={botRefKey(bot)} bot={bot} workspaceId={workspaceId ?? undefined} />
+    <BotChatsTab
+      key={botRefKey(bot)}
+      bot={bot}
+      workspaceId={folderWorkspaceKey(bot.folderWorkspaceId)}
+    />
   ) : null
 }
 

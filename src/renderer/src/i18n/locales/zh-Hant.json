@@ -35578,6 +35578,70 @@
     "chatAgentSwitch": {
       "thisChatOnly": "僅限此聊天",
       "defaultStays": "{{name}} 的預設代理程式仍為 {{agent}}。若要變更，請在主聊天中切換。"
+    },
+    "console": {
+      "status": {
+        "needsVerification": "需要你驗證一下",
+        "workingOn": "正在處理：{{title}}",
+        "workingFallback": "正在處理交辦任務",
+        "idle": "空閒"
+      },
+      "backgroundRuns": {
+        "normalSummary": "背景定時任務 · {{count}} 正常",
+        "alertSummary": "背景定時任務 · {{alerts}} 項需留意 · {{normal}} 正常"
+      },
+      "activeWork": {
+        "heading": "目前正在做的事",
+        "justStarted": "剛剛開始",
+        "runningMinutes": "已執行 {{count}} 分鐘",
+        "runningHours": "已執行 {{hours}} 小時",
+        "runningHoursMinutes": "已執行 {{hours}} 小時 {{minutes}} 分鐘",
+        "delegatedByPrimary": "由主控交辦 · {{elapsed}}",
+        "selfStarted": "正在執行 · {{elapsed}}",
+        "untitledTask": "正在處理交辦任務",
+        "verificationHint": "已暫停等待你完成登入或安全驗證，開啟獨立視窗即可協助繼續。",
+        "defaultProgress": "正在背景按步驟推進",
+        "openVerify": "開啟視窗幫忙驗證",
+        "openLiveWindow": "獨立視窗看即時過程"
+      },
+      "standalone": {
+        "subtitle": "即時執行過程",
+        "verificationNotice": "該助手已暫停，等待你完成登入或安全驗證。開啟它的對話即可幫忙驗證並繼續執行。",
+        "noActiveTasks": "目前沒有正在推進的交辦任務。關閉此檢視不會中斷任何背景任務。",
+        "keepPrimaryChat": "留在主對話",
+        "openConversation": "開啟完整對話"
+      },
+      "contextSpace": {
+        "pill": "對話空間 {{percent}}%",
+        "title": "對話空間",
+        "autoOrganizeLabel": "自動整理",
+        "autoOrganizeOn": "空閒且較長時自動瘦身",
+        "rulesLabel": "規則與背景",
+        "rulesPreserved": "始終完整保留",
+        "delegationsLabel": "進行中的委派任務",
+        "organizeNow": "立即整理對話（保留近期重點與任務）",
+        "organizing": "正在整理對話…",
+        "organizedToast": "已整理對話，近期重點與進行中的任務均已保留。",
+        "busyToast": "目前對話正在回覆中，請稍後再試。",
+        "failedToast": "暫時無法整理對話，請稍後重試。"
+      },
+      "organizedDivider": {
+        "label": "已整理對話 · 保留了近期重點與進行中的任務",
+        "viewSummary": "查看摘要",
+        "hideSummary": "收起摘要",
+        "rulesKept": "核心規則與專案紅線已保留（共 {{count}} 組規則）",
+        "activeTasksHeading": "持續跟進中的任務",
+        "noActiveTasks": "整理時暫無進行中的委派任務。",
+        "highlightsHeading": "保留的近期要點",
+        "defaultHighlights": "近期對話上下文與在途助手回執均保持順暢銜接。"
+      },
+      "requestCard": {
+        "autoChecked": "已自動檢查",
+        "reviewed": "已複核",
+        "longContentSummarized": "內容較長，已提煉要點",
+        "watchInWindow": "獨立視窗看過程"
+      },
+      "composingHint": "你正在輸入，新提醒已先收起來，不會打斷你"
     }
   },
   "plugins": {

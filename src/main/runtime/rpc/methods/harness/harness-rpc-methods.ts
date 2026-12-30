@@ -3,6 +3,8 @@ import {
   HarnessApprovalsDecideParams,
   HarnessApprovalsListParams,
   HarnessAttentionReportComposingParams,
+  HarnessConsoleRotateContextParams,
+  HarnessConsoleStatusParams,
   HarnessDeliverablesListParams,
   HarnessDeliverablesReadParams,
   HarnessOutboxSubmitParams,
@@ -24,6 +26,7 @@ import {
   decideSecurityApprovalRpc,
   listSecurityApprovalsRpc
 } from './security-approval-methods'
+import { readPrimaryConsoleStatus, rotatePrimaryContextRpc } from './primary-console-rpc'
 import { readQuietSupervisorSnapshot } from './supervisor-snapshot'
 
 function isLeaseTaintedExternal(
@@ -160,6 +163,24 @@ export const HARNESS_RPC_METHODS = [
       } catch (error) {
         throw new InvalidArgumentError(errorMessage(error))
       }
+    }
+  }),
+  defineMethod({
+    name: 'harness.console.status',
+    ...notShared('workspace'),
+    params: HarnessConsoleStatusParams,
+    handler: async (params, context) => {
+      assertHighAssuranceApprovalCaller(context)
+      return readPrimaryConsoleStatus(context.runtime.getOrchestrationDb(), null, params)
+    }
+  }),
+  defineMethod({
+    name: 'harness.console.rotateContext',
+    ...notShared('workspace'),
+    params: HarnessConsoleRotateContextParams,
+    handler: async (params, context) => {
+      assertHighAssuranceApprovalCaller(context)
+      return rotatePrimaryContextRpc(null, params, context.runtime.getOrchestrationDb())
     }
   })
 ]

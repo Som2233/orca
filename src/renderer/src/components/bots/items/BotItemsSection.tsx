@@ -47,6 +47,7 @@ export function BotItemsSection({
   scroller,
   personMark = null,
   teammate = null,
+  hasActiveDelegatedWork = false,
   search = null
 }: {
   bot: Bot
@@ -71,6 +72,8 @@ export function BotItemsSection({
   personMark?: ((item: BotItem) => string | null) | null
   /** The teammate whose items the list shows, by name. */
   teammate?: string | null
+  /** True when active delegated tasks are already displayed above the items list. */
+  hasActiveDelegatedWork?: boolean
   /** Active search state when filtering loaded items by title or number. */
   search?: {
     query: string
@@ -125,6 +128,9 @@ export function BotItemsSection({
       )
     }
     if (items.length === 0 && !filtered) {
+      if (hasActiveDelegatedWork) {
+        return null
+      }
       return asking ? (
         <p className="px-2 py-1.5 text-left text-xs text-muted-foreground">
           {t(

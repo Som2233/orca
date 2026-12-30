@@ -13,6 +13,8 @@ import { filterVisibleSessionSecurityApprovals, isPrimaryBotHomeChat } from './d
 import { NativeChatDecisionCard } from './NativeChatDecisionCard'
 import { NativeChatSecurityApprovalCards } from './NativeChatSecurityApprovalCards'
 import { useSessionSecurityApprovals } from './security-approval-client'
+import { usePrimaryConsoleSnapshot } from '@/components/bots/primary-console-client'
+import { NativeChatOrganizedDivider } from '../../messages/notices/NativeChatOrganizedDivider'
 
 /** Fallback slot at the end of a bot chat for active `needs_you` items without a Journal anchor
  *  (e.g. legacy pre-upgrade asks, cleared transcripts, or closed source sub-chats). Keeps recently
@@ -30,7 +32,14 @@ export function NativeChatUnanchoredDecisionCards({
 }): React.JSX.Element | null {
   const needsYou = useBotNeedsYouItems(bot)
   const primaryBotId = useAppStoreKey('primaryBotId')
-  const includeChatless = isPrimaryBotHomeChat(bot, sessionId, primaryBotId)
+  const isPrimaryHome = isPrimaryBotHomeChat(bot, sessionId, primaryBotId)
+  const includeChatless = isPrimaryHome
+  const consoleSnapshot = usePrimaryConsoleSnapshot(
+    isPrimaryHome && sessionId ? sessionId : undefined
+  )
+  const lastRotationSummary = isPrimaryHome
+    ? (consoleSnapshot.context?.lastRotationSummary ?? null)
+    : null
   const { approvals: sessionSecurityApprovals, refresh: refreshSecurityApprovals } =
     useSessionSecurityApprovals(sessionId, { includeChatless })
   const pendingSecurityApprovals = useMemo(
@@ -74,12 +83,36 @@ export function NativeChatUnanchoredDecisionCards({
     return [...byUid.values()].sort((a, b) => a.lastActivityAt - b.lastActivityAt)
   }, [activeUnanchored, anchors, recentlyResolved])
 
-  if (!sessionId || (displayedItems.length === 0 && pendingSecurityApprovals.length === 0)) {
+  const hasCompactionDivider = useMemo(
+    () =>
+      slots.some(
+        (slot) =>
+          slot.kind === 'message' &&
+          slot.message.role === 'system' &&
+          slot.message.blocks.some(
+            (block) =>
+              block.type === 'text' &&
+              (block.presentation === 'compaction' || block.text.includes('compacted'))
+          )
+      ),
+    [slots]
+  )
+  const showPostClearOrganizedDivider = Boolean(lastRotationSummary) && !hasCompactionDivider
+
+  if (
+    !sessionId ||
+    (displayedItems.length === 0 &&
+      pendingSecurityApprovals.length === 0 &&
+      !showPostClearOrganizedDivider)
+  ) {
     return null
   }
 
   return (
     <div data-decision-card-unanchored-list="" className="mt-3 flex flex-col gap-2">
+      {showPostClearOrganizedDivider ? (
+        <NativeChatOrganizedDivider summary={lastRotationSummary} />
+      ) : null}
       {pendingSecurityApprovals.length > 0 ? (
         <NativeChatSecurityApprovalCards
           approvals={pendingSecurityApprovals}
