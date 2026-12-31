@@ -69,12 +69,12 @@ export async function listSecurityApprovals(params?: {
   originSessionId?: string
   includeChatless?: boolean
 }): Promise<SecurityApprovalCardItem[]> {
-  const result = await callRuntimeRpc<{ approvals: SecurityApprovalCardItem[] }>(
+  const result = await callRuntimeRpc<{ approvals?: SecurityApprovalCardItem[] }>(
     LOCAL_RUNTIME,
     'harness.approvals.list',
     params ?? {}
   )
-  return result.approvals
+  return Array.isArray(result?.approvals) ? result.approvals : []
 }
 
 /** Submits a security approval directly to `harness.approvals.decide` (never `commentOnBotItem`). */

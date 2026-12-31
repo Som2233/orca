@@ -284,6 +284,9 @@ export type BotItem = BotItemDescriptionFields & {
   uid: string
   number: number
   owner: { botId: string; name: string | null }
+  /** Long-term standing program linkage when scoped to a program; null/absent for ad-hoc items. */
+  programId?: string | null
+  scopeKey?: string | null
   /** Who is assigned to act on this item: the owning bot (default) or the human owner. Absent from older hosts. */
   assignee?: BotItemAssignee
   title: string
@@ -368,23 +371,21 @@ export const BOT_ITEM_DEFAULT_STALE_DAYS = 5
 export const BOT_ITEM_DAY_MS = 24 * 60 * 60_000
 
 /** Snoozed is derived, never a status: an open item whose wake time hasn't come. */
-export function isBotItemSnoozed(
+export const isBotItemSnoozed = (
   item: Pick<BotItem, 'status' | 'snoozedUntil'>,
   now: number
-): boolean {
-  return isOpenBotItemStatus(item.status) && item.snoozedUntil !== null && item.snoozedUntil > now
-}
+): boolean =>
+  isOpenBotItemStatus(item.status) && item.snoozedUntil !== null && item.snoozedUntil > now
 
 /** What the row's age, its order and the stale clock count from: its last activity, or the time it
  *  came back from a snooze when that is later. */
-export function botItemActivityAt(
+export const botItemActivityAt = (
   item: Pick<BotItem, 'lastActivityAt' | 'snoozedUntil'>,
   now: number
-): number {
-  return item.snoozedUntil !== null && item.snoozedUntil <= now
+): number =>
+  item.snoozedUntil !== null && item.snoozedUntil <= now
     ? Math.max(item.lastActivityAt, item.snoozedUntil)
     : item.lastActivityAt
-}
 
 type StaleItem = Pick<BotItem, 'status' | 'lastActivityAt' | 'snoozedUntil' | 'links'>
 

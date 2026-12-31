@@ -19,6 +19,8 @@ import { isHostedBotChatTab } from '../../../../../../shared/bots/bot-home-tab'
 import { hostlessChatsAreLocal } from '@/lib/workspace/ownership/recorded-workspace-owner'
 import { useBotHomeRuleApplies } from '@/lib/bot-host-status'
 import { NativeChatSettingsButton } from '../../appearance/NativeChatSettingsButton'
+import { PrimaryContextSpaceCapsule } from './PrimaryContextSpaceCapsule'
+import { isBotPrimary } from '#shared/bots/bot-primary'
 import type { NativeChatStructuredViewProps } from '../../native-chat-view-types'
 import type { NativeChatHandOff } from './use-native-chat-hand-off'
 
@@ -77,6 +79,9 @@ export function NativeChatPaneHeader({
   )
   // Whose Home this chat is: on a shared agent the Home slot is the viewer's own.
   const homeOf = hostedChat && homeRule && bot ? botHomeOfSession(bot, nativeChat.sessionId) : null
+  const primaryBotId = useAppStoreKey('primaryBotId')
+  const rightSidebarOpen = useAppStoreKey('rightSidebarOpen')
+  const isPrimaryHomeChat = homeOf !== null && bot !== null && isBotPrimary(primaryBotId, bot)
   const sharedHost = useSharedBotHostOf(bot?.hostId ?? LOCAL_EXECUTION_HOST_ID)
   const homeNote =
     homeOf === null || !bot
@@ -99,7 +104,15 @@ export function NativeChatPaneHeader({
       {homeOf !== null && bot ? (
         <BotHomeBanner bot={bot} note={homeNote} opensPage={sharedHost === null} />
       ) : null}
-      <div className="pane-title-actions ml-auto flex shrink-0 items-center gap-0">
+      <div
+        className="pane-title-actions ml-auto flex shrink-0 items-center gap-1"
+        style={
+          isPrimaryHomeChat && !rightSidebarOpen
+            ? { paddingRight: 'calc(40px + var(--window-controls-width, 0px))' }
+            : undefined
+        }
+      >
+        {isPrimaryHomeChat ? <PrimaryContextSpaceCapsule sessionId={nativeChat.sessionId} /> : null}
         {handOff && focused ? (
           <Tooltip>
             <TooltipTrigger asChild>

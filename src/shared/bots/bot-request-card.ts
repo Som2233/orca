@@ -61,6 +61,14 @@ export type BotRequestCardReading = {
   delivered?: boolean
   /** Deliverable artifacts copied into the asking session's `deliverables/` folder by the reply. */
   artifacts?: DeliverableArtifactMetadata[]
+  /** Verification state recorded on the delegated task (`step1_passed` -> auto-checked, `verified` -> reviewed). */
+  verificationStatus?: 'unverified' | 'step1_passed' | 'verified' | 'rejected' | null
+  /** True when the delivered reply triggered the 4k payload summary firewall truncation. */
+  payloadTruncated?: boolean
+  /** True when the delegated task is currently paused awaiting owner verification / 2FA. */
+  needsVerification?: boolean
+  /** Active or settled dispatch id associated with this cross-bot request. */
+  dispatchId?: string | null
 }
 
 /** The line a client that can't draw the card shows instead. */

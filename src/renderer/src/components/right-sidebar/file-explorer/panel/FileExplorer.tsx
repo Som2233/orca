@@ -5,7 +5,10 @@ import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { runtimeEnvironmentIdOrLocalUnlessTwin } from '@/lib/workspace/ownership/worktree-runtime-owner'
 import { getWorkspaceFileRevealOwner } from '@/lib/files/os-open/reveal-in-file-manager'
 import { getRouteForLocalPathOpenOwner } from '@/lib/files/os-open/local-path-open-guard'
-import { useActiveWorktree } from '@/store/workspaces/selection/use-selected-worktree'
+import {
+  useEffectiveExplorerWorktree,
+  useFileExplorerOwnerKey
+} from '../navigation/use-effective-explorer-worktree'
 import { useRepoById } from '@/store/repos/use-repository-catalog'
 import {
   getExplorerDisplayRootOptions,
@@ -52,7 +55,7 @@ import { appStoreActions } from '@/store/actions'
 /** Coordinates scoped navigation while retaining the actual worktree root for file operations and runtime routing. */
 function FileExplorerFiles(): React.JSX.Element {
   useUiLanguageRevision()
-  const activeWorktreeId = useAppStoreKey('activeWorktreeId')
+  const { activeWorktreeId, activeWorktree } = useEffectiveExplorerWorktree()
   // An agent's folder shared with this account: browsed and opened here, never changed.
   const readOnly = useAppStore((s) =>
     fileExplorerOwnerReadOnly(getFileExplorerOperationOwnerFromState(s, activeWorktreeId))
@@ -62,7 +65,6 @@ function FileExplorerFiles(): React.JSX.Element {
   )
   const wslHostUnavailable = useWslHostUnavailableReason(activeWorktreeId)
   const stoppedWslHost = useWslHostReadOutage(activeWorktreeId)
-  const activeWorktree = useActiveWorktree()
   const activeRepo = useRepoById(activeWorktree?.repoId ?? null)
   // Why: a folder workspace has no repo row, so only the catalog owner names its SSH host.
   const openInOwner = useAppStore((s) =>
@@ -406,9 +408,7 @@ const FileExplorerFilesMemo = React.memo(FileExplorerFiles)
 
 function FileExplorer({ onMount }: { onMount?: () => void }): React.JSX.Element {
   React.useLayoutEffect(() => onMount?.(), [onMount])
-  const ownerKey = useAppStore((state) =>
-    JSON.stringify(getFileExplorerOperationOwnerFromState(state, state.activeWorktreeId))
-  )
+  const ownerKey = useFileExplorerOwnerKey()
   // Different hosts can expose the same path; their explorer caches must have separate lifetimes.
   return <FileExplorerFilesMemo key={ownerKey} />
 }

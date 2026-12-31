@@ -30,6 +30,8 @@ import { setBotSettingsPlace } from './settings-view/bot-settings-place'
 import { BotPictureButton } from './avatars/BotPictureButton'
 import { BotPanelHostLine } from './BotPanelHostLine'
 import { BotRowLineText, useBotRowLine } from './BotRowActivityLine'
+import { usePrimaryConsoleSnapshot } from './primary-console-client'
+import { sanitizeBotTaskText } from '#shared/bots/bot-natural-status'
 import { BotShareFlow } from './sharing/BotShareFlow'
 import { BotTeamShareDialogHost } from './team-share/BotTeamShareDialogHost'
 import { useBotPanelSharing } from './team-share/use-bot-panel-sharing'
@@ -102,15 +104,60 @@ function BotNowLine({
   needsYou: number
   offline: boolean
 }): React.JSX.Element {
+  const t = useTranslate()
+  const consoleSnapshot = usePrimaryConsoleSnapshot()
+  const liveSummary = consoleSnapshot.bots.find((entry) => entry.botId === bot.id) ?? null
   // Paused and an asking chat's words still come first; its count is the Items tab's.
   const rowLine = useBotRowLine(bot, home, needsYou)
   const { line, now } = rowLine
+
+  if (!offline && !bot.paused && liveSummary) {
+    if (liveSummary.state === 'auth_challenge') {
+      return (
+        <BotPanelHostLine hostId={bot.hostId} offline={offline}>
+          {() => (
+            <span className="inline-flex items-center gap-1.5 text-amber-600 dark:text-amber-400">
+              <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-amber-500" />
+              {t('bots.console.status.needsVerification', 'Needs verification')}
+            </span>
+          )}
+        </BotPanelHostLine>
+      )
+    }
+    if (liveSummary.state === 'working') {
+      const label = liveSummary.taskTitle
+        ? t('bots.console.status.workingOn', 'Working on: {{title}}', {
+            title: liveSummary.taskTitle
+          })
+        : t('bots.console.status.workingFallback', 'Working on delegated task')
+      return (
+        <BotPanelHostLine hostId={bot.hostId} offline={offline} title={label}>
+          {() => (
+            <span className="inline-flex min-w-0 items-center gap-1.5">
+              <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-blue-500" />
+              <span className="truncate">{label}</span>
+            </span>
+          )}
+        </BotPanelHostLine>
+      )
+    }
+  }
+
+  // Sanitize any raw shell/tool command that might have appeared in activity preview text.
+  const sanitizedLine =
+    line?.kind === 'activity'
+      ? (() => {
+          const clean = sanitizeBotTaskText(line.text, 72)
+          return clean ? { ...line, text: clean } : null
+        })()
+      : line
+
   // A running automation is live work: its line beats another session's stop, as its mark does.
   const limit = quiet.running === null ? rowLine.limit : null
-  if (line || limit) {
+  if (sanitizedLine || limit) {
     return (
       <BotPanelHostLine hostId={bot.hostId} offline={offline}>
-        {() => <BotRowLineText line={line} limit={limit} now={now} />}
+        {() => <BotRowLineText line={sanitizedLine} limit={limit} now={now} />}
       </BotPanelHostLine>
     )
   }

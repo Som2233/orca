@@ -35686,6 +35686,70 @@
       "unavailable": "No pending decisions available.",
       "activity": "View activity",
       "loadFailed": "Could not load pending decisions."
+    },
+    "console": {
+      "status": {
+        "needsVerification": "Needs verification",
+        "workingOn": "Working on: {{title}}",
+        "workingFallback": "Working on delegated task",
+        "idle": "Idle"
+      },
+      "backgroundRuns": {
+        "normalSummary": "Background scheduled tasks · {{count}} normal",
+        "alertSummary": "Background scheduled tasks · {{alerts}} need attention · {{normal}} normal"
+      },
+      "activeWork": {
+        "heading": "Currently working on",
+        "justStarted": "just started",
+        "runningMinutes": "running {{count}} min",
+        "runningHours": "running {{hours}}h",
+        "runningHoursMinutes": "running {{hours}}h {{minutes}}m",
+        "delegatedByPrimary": "Delegated by Primary · {{elapsed}}",
+        "selfStarted": "Active task · {{elapsed}}",
+        "untitledTask": "Handling delegated task",
+        "verificationHint": "Paused for login or security verification. Open the window to verify and continue.",
+        "defaultProgress": "Executing steps in the background",
+        "openVerify": "Open window to help verify",
+        "openLiveWindow": "Watch live in new window"
+      },
+      "standalone": {
+        "subtitle": "Live execution process",
+        "verificationNotice": "This assistant paused to wait for your login or security verification. Open its conversation to help verify and continue.",
+        "noActiveTasks": "No active delegated tasks right now. Closing this view will not interrupt background work.",
+        "keepPrimaryChat": "Stay in main chat",
+        "openConversation": "Open full conversation"
+      },
+      "contextSpace": {
+        "pill": "Conversation space {{percent}}%",
+        "title": "Conversation space",
+        "autoOrganizeLabel": "Auto-organize",
+        "autoOrganizeOn": "Runs when idle and long",
+        "rulesLabel": "Rules & background",
+        "rulesPreserved": "Always preserved",
+        "delegationsLabel": "Active delegated tasks",
+        "organizeNow": "Organize conversation now (keep recent highlights & tasks)",
+        "organizing": "Organizing conversation…",
+        "organizedToast": "Conversation organized while keeping recent highlights and active tasks.",
+        "busyToast": "Conversation is currently busy. Try organizing again in a moment.",
+        "failedToast": "Could not organize conversation right now."
+      },
+      "organizedDivider": {
+        "label": "Conversation organized · Kept recent highlights and active tasks",
+        "viewSummary": "View summary",
+        "hideSummary": "Hide summary",
+        "rulesKept": "Core rules and project guardrails preserved ({{count}} rule sets)",
+        "activeTasksHeading": "Active tasks still tracked",
+        "noActiveTasks": "No delegated tasks in flight at organization time.",
+        "highlightsHeading": "Recent highlights carried over",
+        "defaultHighlights": "Recent conversation context and pending replies remain seamlessly connected."
+      },
+      "requestCard": {
+        "autoChecked": "Auto-checked",
+        "reviewed": "Reviewed",
+        "longContentSummarized": "Long content summarized",
+        "watchInWindow": "Watch in new window"
+      },
+      "composingHint": "You are typing — new reminders have been set aside so they will not interrupt you."
     }
   },
   "plugins": {
@@ -36290,7 +36354,71 @@
     "rowCount_one": "{{count}} item",
     "rowCount_other": "{{count}} items",
     "jumpToDecisionChat": "Jump to chat",
-    "jumpToDecisionChatHint": "Jump to decision card in chat"
+    "jumpToDecisionChatHint": "Jump to decision card in chat",
+    "harness": {
+      "filter": {
+        "ariaLabel": "Inbox categories",
+        "all": "All",
+        "waiting": "Waiting for you",
+        "background": "Background records"
+      },
+      "badge": {
+        "dualCard": "Inbox + Chat synced",
+        "inboxOnly": "Inbox only · Does not interrupt chat",
+        "silentArchive": "Silent archive · Inbox only",
+        "localOnly": "Local device confirmation only",
+        "privacyPassed": "Privacy check passed",
+        "securityInterception": "Security interception"
+      },
+      "header": {
+        "chatApproval": "Confirmation needed",
+        "systemProposal": "Background suggestion",
+        "outboundConfirm": "Outbound message confirmation",
+        "backgroundRecord": "Background completion record"
+      },
+      "goToChatConfirm": "View & confirm in chat",
+      "approveButton": "Approve",
+      "notNowButton": "Not now",
+      "settledApproved": "Approved",
+      "settledRejected": "Not applied",
+      "proposalApprovedToast": "Approved and applied.",
+      "proposalRejectedToast": "Skipped — no changes were made.",
+      "outbox": {
+        "confirmPrompt": "Review the outgoing message below before sending externally.",
+        "secretBlockedReason": "Blocked automatically because sensitive credentials or tokens were detected in the message.",
+        "policyBlockedReason": "Blocked automatically because this external destination requires your review.",
+        "confirmSend": "Confirm & send",
+        "cancelSend": "Cancel send",
+        "redactAndReview": "Remove sensitive text & re-review",
+        "discardNow": "Discard directly",
+        "sentToast": "Message sent after local confirmation.",
+        "resubmittedToast": "Sensitive text removed. Ready for your final send confirmation.",
+        "discardedToast": "Outbound message discarded.",
+        "actionFailed": "Could not complete this action right now.",
+        "settledSent": "Confirmed and sent to {{target}}",
+        "settledDiscarded": "Discarded outbound message"
+      },
+      "diff": {
+        "changesHeading": "Proposed changes",
+        "newSkillFallback": "Reusable workflow skill",
+        "addSkill": "Add reusable skill: {{name}}",
+        "addAutoCheck": "Attach an automated verification check script for future runs",
+        "skillTitle": "Proposal to save a new skill",
+        "skillImpact": "Available to assistants after approval; existing skills and rules stay unchanged.",
+        "assistantFallback": "Target assistant",
+        "updateExecutionScope": "Update allowed command scope for {{name}}",
+        "addTool": "Enable tool access: {{tool}}",
+        "updatePermissions": "Apply requested permission adjustments for {{name}}",
+        "capabilityTitle": "Proposal to adjust assistant permissions",
+        "capabilityImpact": "Only updates permissions for this assistant. High-risk outbound actions still require your local confirmation.",
+        "createProgram": "Activate long-term project with initial read-only trial guardrails",
+        "programTitle": "Confirm new long-term project setup",
+        "programImpact": "Starts in read-only trial mode first so assistants only observe and report before any write changes.",
+        "highRiskAction": "Requested sensitive operation",
+        "m3Title": "High-risk operation confirmation",
+        "m3Impact": "Single-use scoped permission; expires automatically after completion."
+      }
+    }
   },
   "orchestration": {
     "progressNote": {
@@ -36911,6 +37039,124 @@
       "viewSwitchAria": "Library views",
       "tabDeliverables": "Deliverables",
       "tabPublished": "Published"
+    }
+  },
+  "programs": {
+    "nav": {
+      "title": "Long-term projects"
+    },
+    "localConfirmBadge": "Local confirmation only",
+    "phase": {
+      "setup": "Preparing",
+      "observeCompact": "Trial",
+      "observeDay": "Trial · Day {{day}}/{{total}}",
+      "observeReadOnly": "Trial · Read-only",
+      "activeCompact": "Active",
+      "active": "Running",
+      "archived": "Archived"
+    },
+    "transition": {
+      "toActiveTitle": "Switch to running mode?",
+      "toObserveTitle": "Switch back to read-only trial mode?",
+      "toArchivedTitle": "Archive this long-term project?",
+      "toActiveDesc": "Routine work within the project rules will run automatically. High-risk changes and external messages will still require your local confirmation.",
+      "toObserveDesc": "Write actions will be locked immediately. Assistants will only monitor, inspect, and report back without changing files or accounts.",
+      "toArchivedDesc": "Scheduled work for this project will stop while keeping its deliverables and history available for reference.",
+      "confirmActive": "Switch to running",
+      "confirmObserve": "Switch to read-only",
+      "confirmArchive": "Archive project"
+    },
+    "createGuide": {
+      "title": "Start a long-term project in main chat",
+      "description": "No manual setup forms needed. Tell your main assistant what you want managed long-term—it will draft the rules, resource boundaries, and read-only trial period for your local confirmation.",
+      "guardrailHint": "Every new project starts in read-only trial mode first, so nothing is changed until you review and switch it to running.",
+      "goToChat": "Open main chat to create"
+    },
+    "subtask": {
+      "autoChecked": "Auto-checked",
+      "inProgress": "In progress",
+      "needsYou": "Needs you",
+      "done": "Done",
+      "waitingPrev": "Waiting for previous step"
+    },
+    "guardrail": {
+      "observeTitle": "Trial · Read-only protection is active",
+      "observeBody": "Write operations are locked underneath. Assistants only inspect, track, and report findings without making changes.",
+      "activeTitle": "Running under project guardrails",
+      "activeBody": "Routine tasks proceed automatically within your project rules. High-risk operations and external messages still require your local confirmation.",
+      "setupBody": "Project is still being prepared. Enter read-only trial mode when you are ready for assistants to start monitoring.",
+      "archivedBody": "This project is archived. Historical deliverables and rules remain read-only."
+    },
+    "action": {
+      "promoteToActive": "Switch to running",
+      "switchToReadOnly": "Switch back to read-only",
+      "startTrial": "Start read-only trial",
+      "archive": "Archive",
+      "discussInChat": "Discuss in main chat",
+      "refresh": "Refresh",
+      "new": "New"
+    },
+    "card": {
+      "rulesTitle": "📌 Project rules & boundaries",
+      "editFullRules": "Edit full rules",
+      "rulesEmpty": "No custom rule summary recorded yet. Open full rules to add project boundaries.",
+      "progressTitle": "📋 Progress & task chain",
+      "progressEmpty": "No subtasks recorded for this project yet.",
+      "resourcesTitle": "🔗 Connected resources (isolated)",
+      "resourcesEmpty": "No folders, accounts, or channels connected yet.",
+      "deliverablesTitle": "📄 Recent deliverables",
+      "deliverablesEmpty": "No deliverables saved for this project yet.",
+      "assistantsTitle": "🐾 Participating assistants",
+      "assistantsEmpty": "Managed by your main assistant."
+    },
+    "resource": {
+      "readOnlyFolder": "Read-only reference",
+      "writableFolder": "Writable",
+      "isolatedRepo": "Isolated workspace",
+      "exclusiveLock": "Exclusive protection",
+      "outboundConfirm": "Outbound requires confirmation",
+      "externalIsolated": "External isolation"
+    },
+    "toast": {
+      "switchedToActive": "Project is now running under its guardrails.",
+      "switchedToObserve": "Project switched back to read-only trial mode.",
+      "archived": "Project archived.",
+      "phaseFailed": "Could not update project stage. Confirm from your local Orca desktop or paired phone."
+    },
+    "list": {
+      "ariaLabel": "Long-term projects list",
+      "loading": "Loading projects…",
+      "emptyTitle": "No long-term projects yet",
+      "emptyBody": "Start a recurring project with your main assistant to manage rules, trial protection, and deliverables in one place."
+    },
+    "detail": {
+      "emptyTitle": "Select or start a long-term project",
+      "emptyBody": "Track project rules, trial-mode write protection, subtasks, connected resources, and deliverables here."
+    },
+    "rightbar": {
+      "quickHeading": "📌 Long-term projects",
+      "openAll": "View all",
+      "filterAria": "Filter items by project",
+      "filterAll": "All",
+      "adhocTag": "One-off",
+      "filteredEmpty": "No items in this project yet."
+    },
+    "rulesDrawer": {
+      "title": "Project rules file",
+      "loading": "Loading project rules…",
+      "openFile": "Open in editor",
+      "openFailed": "Could not open the rules file in your editor.",
+      "copyPath": "Copy path",
+      "pathCopied": "Copied rules file path",
+      "copyFailed": "Could not copy file path",
+      "missingTitle": "Project rules file not created yet",
+      "missingBody": "Ask your main assistant to draft the boundaries and red lines for this project, or create the file at the target path below.",
+      "draftInChat": "Draft rules in main chat"
+    },
+    "itemDetail": {
+      "adhocScope": "Scope: One-off item",
+      "programPrefix": "Long-term project (rules active)",
+      "openWidescreen": "Open view"
     }
   }
 }

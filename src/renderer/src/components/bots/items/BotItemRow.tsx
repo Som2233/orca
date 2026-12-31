@@ -24,6 +24,7 @@ import { BotRowHoverCard } from '../BotPanelRow'
 import { BotSearchMarkedText } from '../BotSearchResultRow'
 import { BotItemHoverCard } from './BotItemHoverCard'
 import { BotItemNumberColumn } from './BotItemNumberColumn'
+import { BotItemProgramBadge } from './BotItemProgramBadge'
 import { BotItemRowFace } from './BotItemRowFace'
 import { BotItemStatusIcon } from './BotItemStatusIcon'
 import { BOT_ITEM_ROW_ACTION_OVERLAY, BOT_ITEM_ROW_FOCUS_RING } from './bot-item-row-hover-actions'
@@ -72,6 +73,8 @@ const ITEM_FIELD_RULES: Record<keyof BotItem, ItemFieldEqual> = {
   uid: (a, b) => a.uid === b.uid,
   number: (a, b) => a.number === b.number,
   owner: (a, b) => structuralValuesEqual(a.owner, b.owner),
+  programId: (a, b) => a.programId === b.programId,
+  scopeKey: (a, b) => a.scopeKey === b.scopeKey,
   assignee: (a, b) => structuralValuesEqual(a.assignee, b.assignee),
   title: (a, b) => a.title === b.title,
   description: skipped,
@@ -255,6 +258,7 @@ function BotItemRowView({
                     item.title
                   )}
                 </span>
+                <BotItemProgramBadge programId={item.programId} />
                 {/* Only open rows have hover actions, so only they give the age up to them. */}
                 <span
                   className={cn(

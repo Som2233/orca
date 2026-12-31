@@ -7,9 +7,19 @@ import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire
 import type { OrchestrationDb } from '../runtime/orchestration/db/orchestration-db'
 import {
   PRIMARY_IDLE_ROTATION_MS,
+  rotatePrimaryViaClearLineage,
   type ClearLineageRotationOutcome,
   type ContextWaterlineGuard
 } from './bot-context-waterline-guard'
+import { estimateCjkSafeContextUsage } from './bot-context-situation-block'
+import {
+  buildPrimaryContextStatus,
+  capturePrimaryRotationSummary,
+  type PrimaryContextRotationSummary,
+  type PrimaryContextStatusSnapshot
+} from './bot-context-waterline-status'
+
+export type { PrimaryContextRotationSummary, PrimaryContextStatusSnapshot }
 
 export type WaterlineClearHostHandle = {
   deps: {
@@ -60,9 +70,94 @@ export function extractAssistantTurnText(rows: Pick<TurnEndedRows, 'items'>): st
 export class PrimaryContextWaterlineScheduler {
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>()
   private readonly recordedTurns = new Set<string>()
+  private readonly lastRotations = new Map<string, PrimaryContextRotationSummary>()
   private disposed = false
 
-  constructor(private readonly deps: PrimaryContextWaterlineSchedulerDeps) {}
+  constructor(private readonly deps: PrimaryContextWaterlineSchedulerDeps) {
+    registerPrimaryContextWaterlineScheduler(deps.getDb(), this)
+  }
+
+  getContextStatus(sessionId: string): PrimaryContextStatusSnapshot {
+    const host = this.deps.getHost ? this.deps.getHost() : getStructuredAgentSessionHost()
+    const record = host?.deps.store.getRecord(sessionId)
+    const supportsCompact = record
+      ? Boolean(host?.deps.agents.capabilities(record.provider)?.compact)
+      : true
+    const rootSessionId = this.deps.resolveCanonicalSessionId(sessionId)
+    return buildPrimaryContextStatus({
+      guard: this.deps.guard,
+      db: this.deps.getDb(),
+      sessionId,
+      rootSessionId,
+      supportsCompact,
+      autoOrganizeEnabled: !this.disposed,
+      lastRotationSummary:
+        this.lastRotations.get(rootSessionId) ?? this.lastRotations.get(sessionId) ?? null
+    })
+  }
+
+  async forceRotateSession(
+    sessionId: string,
+    nowMs = Date.now()
+  ): Promise<ClearLineageRotationOutcome & { summary?: PrimaryContextRotationSummary }> {
+    if (this.disposed) {
+      return { rotated: false, abortedReason: 'scheduler_disposed' }
+    }
+    if (!this.deps.isPrimarySession(sessionId)) {
+      return { rotated: false, abortedReason: 'not_primary_session' }
+    }
+    const host = this.deps.getHost ? this.deps.getHost() : getStructuredAgentSessionHost()
+    const record = host?.deps.store.getRecord(sessionId)
+    if (!host || !record) {
+      return { rotated: false, abortedReason: 'session_host_unavailable' }
+    }
+    const db = this.deps.getDb()
+    const metrics = this.deps.guard.getMetrics(sessionId)
+    const startGen = metrics?.wakeupGeneration ?? 0
+    const summary = capturePrimaryRotationSummary(this.deps.guard, sessionId, db, nowMs)
+    const outcome = await rotatePrimaryViaClearLineage({
+      sessionId,
+      db,
+      frozenPrefix: this.deps.getFrozenPrefix?.(sessionId) ?? '',
+      recentHumanTurns: metrics?.recentHumanTurns ?? [],
+      resolveCanonicalSessionId: this.deps.resolveCanonicalSessionId,
+      hasConcurrentWakeup: () =>
+        (this.deps.guard.getMetrics(sessionId)?.wakeupGeneration ?? startGen) !== startGen,
+      onSeedPrepared: this.deps.onRotated,
+      executeSerialClear: async (targetSessionId) => {
+        const res = await host.conversationCommand(
+          { callerKey: 'harness:context-waterline', clientKind: 'runtime' },
+          {
+            envelope: {
+              sessionId: targetSessionId,
+              clientOperationId: `waterline-manual-clear-${randomUUID()}`,
+              expectedRuntimeFence: record.lease.runtimeFence,
+              payloadFingerprint: 'conversation-command:clear'
+            },
+            command: 'clear',
+            shouldAbortIdleClear: () =>
+              (this.deps.guard.getMetrics(targetSessionId)?.wakeupGeneration ?? startGen) !==
+              startGen
+          }
+        )
+        return res.ok
+          ? { ok: true, replacementSessionId: targetSessionId }
+          : { ok: false, refusalReason: res.refusal.message }
+      }
+    })
+    if (outcome.rotated) {
+      this.cancelTimer(sessionId)
+      this.deps.guard.resetAfterClear(
+        sessionId,
+        outcome.childSessionId,
+        estimateCjkSafeContextUsage(outcome.seedText)
+      )
+      this.lastRotations.set(outcome.rootSessionId, summary)
+      this.lastRotations.set(outcome.childSessionId, summary)
+      return { ...outcome, summary }
+    }
+    return outcome
+  }
 
   /** Records live assistant output tokens once per `(sessionId, turnId)` and arms idle rotation check (M-04). */
   recordTurnAssistantOutput(
@@ -125,9 +220,16 @@ export class PrimaryContextWaterlineScheduler {
     }
     const supportsCompact = Boolean(host.deps.agents.capabilities(record.provider)?.compact)
     const startGen = this.deps.guard.getMetrics(sessionId)?.wakeupGeneration ?? 0
-    return this.deps.guard.evaluateAndMaybeRotate({
+    const db = this.deps.getDb()
+    const summary = capturePrimaryRotationSummary(
+      this.deps.guard,
       sessionId,
-      db: this.deps.getDb(),
+      db,
+      nowMs ?? Date.now()
+    )
+    const outcome = await this.deps.guard.evaluateAndMaybeRotate({
+      sessionId,
+      db,
       supportsCompact,
       frozenPrefix: this.deps.getFrozenPrefix?.(sessionId) ?? '',
       resolveCanonicalSessionId: this.deps.resolveCanonicalSessionId,
@@ -155,6 +257,11 @@ export class PrimaryContextWaterlineScheduler {
         return { ok: true, replacementSessionId: targetSessionId }
       }
     })
+    if (outcome.rotated) {
+      this.lastRotations.set(outcome.rootSessionId, summary)
+      this.lastRotations.set(outcome.childSessionId, summary)
+    }
+    return outcome
   }
 
   cancelTimer(sessionId: string): void {
@@ -171,9 +278,29 @@ export class PrimaryContextWaterlineScheduler {
 
   dispose(): void {
     this.disposed = true
+    registerPrimaryContextWaterlineScheduler(this.deps.getDb(), null)
     for (const handle of this.timers.values()) {
       clearTimeout(handle)
     }
     this.timers.clear()
   }
+}
+
+const schedulersByDb = new WeakMap<OrchestrationDb, PrimaryContextWaterlineScheduler>()
+
+export function registerPrimaryContextWaterlineScheduler(
+  db: OrchestrationDb,
+  scheduler: PrimaryContextWaterlineScheduler | null
+): void {
+  if (scheduler) {
+    schedulersByDb.set(db, scheduler)
+  } else {
+    schedulersByDb.delete(db)
+  }
+}
+
+export function getPrimaryContextWaterlineScheduler(
+  db: OrchestrationDb
+): PrimaryContextWaterlineScheduler | null {
+  return schedulersByDb.get(db) ?? null
 }

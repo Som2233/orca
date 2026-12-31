@@ -19,7 +19,7 @@ import {
   personWorkspaceKey,
   type PersonWorkspaceKey
 } from '../../../../../shared/workspace/identity/person-workspace-key'
-import { useBotForWorkspace } from '../bot-workspace'
+import { useRightSidebarBot } from '../right-sidebar-inspected-bot'
 import { useBotOwnChatTree } from '../use-bot-chat-tree'
 import { BotTeamShareDialogHost } from '../team-share/BotTeamShareDialogHost'
 import { useBotPanelSharing } from '../team-share/use-bot-panel-sharing'
@@ -52,7 +52,7 @@ type Teammate = {
 
 export default function BotPeoplePanel(): React.JSX.Element | null {
   const workspaceId = useAppStoreKey('activeWorktreeId')
-  const bot = useBotForWorkspace(workspaceId)
+  const bot = useRightSidebarBot(workspaceId)
   const canView = useCanViewTeammates(bot)
   if (!bot || !canView) {
     return null

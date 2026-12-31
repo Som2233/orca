@@ -36,6 +36,7 @@ import { useBotSidebarSearch } from './use-bot-sidebar-search'
 import { BotsRevealProvider } from './bots-sidebar-reveal-context'
 import { SidebarBotsEmptyState } from './SidebarBotsEmptyState'
 import { BotSidebarSectionRows } from './BotSidebarSectionRows'
+import { PrimaryBackgroundRunsDrawer } from './PrimaryBackgroundRunsDrawer'
 import { useBotSidebarReorder } from './use-bot-sidebar-reorder'
 import { useBotSidebarSelection } from './use-bot-sidebar-selection'
 import { BotWindowOfflineStrip, BotWindowUnresolvedBotRow } from './BotWindowOfflineRows'
@@ -296,6 +297,7 @@ export function SidebarBotsSectionContent({
                     isActiveHome={isActiveHome}
                     onOpenBot={onOpenBot}
                     tabScoped={tabScoped}
+                    windowScoped={windowScoped}
                     canReorder={canReorder}
                     canDragFolders={canDragFolders}
                     drag={drag}
@@ -332,6 +334,9 @@ export function SidebarBotsSectionContent({
                   )}
                   {!grouped && draggingId !== null && drag.dropIndicatorY !== null ? (
                     <WorktreeSidebarDropIndicator y={drag.dropIndicatorY} />
+                  ) : null}
+                  {!windowScoped && !tabScoped && list.primary?.kind === 'bot' ? (
+                    <PrimaryBackgroundRunsDrawer primaryBot={list.primary.bot} />
                   ) : null}
                 </>
               )}

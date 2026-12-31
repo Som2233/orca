@@ -1,7 +1,7 @@
 // Host-exclusive Outbox dispatcher with channel anchor lock, secret scanning, M3 token verification, L0/L1/L2 gating, and composing protection (SRC-24).
 import { randomUUID } from 'node:crypto'
 import type { OutboxSendIntent, OutboxSeverity } from '#shared/attention/outbox-gate-types'
-import { containsSecretText } from '#shared/bots/bot-text-scan'
+import { containsSecretText, redactBotText } from '#shared/bots/bot-text-scan'
 import type { OrchestrationDb } from '../runtime/orchestration/db/orchestration-db'
 import { OrchestrationError } from '../runtime/orchestration/orchestration-error'
 import { consumeM3ApiOrUiStep } from '../runtime/rpc/dispatch/m3-capability-grant-store'
@@ -78,9 +78,10 @@ export async function submitOutboxSendIntent(
   }
 
   if (containsSecretText(input.renderedBody)) {
+    const redactedText = redactBotText(input.renderedBody).text
     const rejected: OutboxSendIntent = {
       ...baseIntent,
-      renderedBody: '[redacted: secret policy violation]',
+      renderedBody: redactedText,
       gateStatus: 'rejected_policy'
     }
     persistOutboxIntent(db, rejected)
@@ -203,6 +204,13 @@ export class HostOutboxDispatcher {
   ): Promise<SubmitOutboxSendIntentResult> {
     const mergedDeps = overrideDeps ? { ...this.deps, ...overrideDeps } : this.deps
     return submitOutboxSendIntent(this.db, input, mergedDeps)
+  }
+
+  /** Executes the real delivery adapter for a locally owner-approved outbox intent. */
+  async deliverApprovedIntent(intent: OutboxSendIntent): Promise<void> {
+    if (this.deps.deliver) {
+      await this.deps.deliver(intent)
+    }
   }
 
   flushQueuedIntents(): Promise<OutboxSendIntent[]> {

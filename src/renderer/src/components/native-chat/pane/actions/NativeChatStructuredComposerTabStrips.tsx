@@ -5,6 +5,7 @@ import { NativeChatTextAttachments } from '../../media/text/NativeChatTextAttach
 import type { NativeChatStructuredComposerTransport } from '../../composer/submit/native-chat-structured-composer-transport'
 import { NativeChatMcpTray } from '../../mcp/NativeChatMcpTray'
 import { NativeChatComposerTrayStack } from '../../composer/tray/NativeChatComposerTrayStack'
+import { NativeChatComposingHint } from '../../composer/tray/NativeChatComposingHint'
 import { NativeChatQueuedMessageList } from '../../queue/NativeChatQueuedMessageList'
 import { NativeChatAntigravitySwarmStrip } from '../../swarm/NativeChatSwarmStrip'
 import type { RuntimeClientTarget } from '../../../../../../shared/remote-runtime/host-catalog/runtime-client-target'
@@ -33,6 +34,7 @@ export function NativeChatStructuredComposerTrayStack(props: {
 }): React.JSX.Element {
   return (
     <NativeChatComposerTrayStack>
+      <NativeChatComposingHint />
       {props.hideTabStrips ? null : (
         <NativeChatStructuredComposerTabStrips
           runtimeContext={props.runtimeContext}

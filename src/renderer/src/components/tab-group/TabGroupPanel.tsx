@@ -22,6 +22,8 @@ import {
 import { isStructuredTab } from '../../../../shared/agent-session/view/structured-agent-session-tab'
 import { useEditorGroupFileDropOwner } from '../editor/file-drop/use-editor-group-file-drop-owner'
 import { useBotForWorkspace } from '../bots/bot-workspace'
+import { isBotPrimary } from '#shared/bots/bot-primary'
+import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { BotPausedBanner } from '../bots/BotPausedBanner'
 import { useWindowBackdropActive } from '@/app-shell/appearance/window-backdrop'
 import { SplitPaneLanding } from './landing/SplitPaneLanding'
@@ -167,6 +169,16 @@ export default function TabGroupPanel({
   const quickCommandEditorOpen = useIsQuickCommandEditorOpen(worktreeId)
   // A bot's page chrome sits in the top-right strip, the one that spacing flag marks, so splits show it once.
   const bot = useBotForWorkspace(reserveClosedExplorerToggleSpace ? worktreeId : null)
+  const primaryBotId = useAppStoreKey('primaryBotId')
+  const hidePrimaryConsoleTabBar =
+    !hasSplitGroups &&
+    !stripLeading &&
+    !stripTrailing &&
+    bot !== null &&
+    isBotPrimary(primaryBotId, bot) &&
+    activeTabIsStructured &&
+    !showsSplitLanding &&
+    !allTabsElsewhere
 
   const focusGroup = useCallback(() => {
     useAppStore.getState().focusGroup(worktreeId, groupId)
@@ -238,8 +250,9 @@ export default function TabGroupPanel({
       // Why: keyboard/AT focus can enter a split group without a pointer event.
       onFocusCapture={focusGroup}
     >
-      {/* Each visible split needs its own strip; hidden workspaces keep only a height-preserving spacer so body overlay anchors stay exact with zero strip subscriptions. */}
-      {isVisible || quickCommandEditorOpen ? (
+      {/* Each visible split needs its own strip; hidden workspaces keep only a height-preserving spacer so body overlay anchors stay exact with zero strip subscriptions.
+          On the Primary Bot's single-pane main console, omit the horizontal session tab bar to free vertical space. */}
+      {hidePrimaryConsoleTabBar ? null : isVisible || quickCommandEditorOpen ? (
         <TabGroupHeaderStrip
           groupId={groupId}
           worktreeId={worktreeId}

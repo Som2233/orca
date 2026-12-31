@@ -10,13 +10,14 @@ import { durableWriteTempPath, writeFileDurable } from '../filesystem/durable-fi
 import { getProfileUserDataPath } from '../orca-profiles/profile-storage-paths'
 
 const SAFE_PROGRAM_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/
+const mirrorWriteQueues = new Map<string, Promise<void>>()
 
 export const VALID_PROGRAM_PHASE_TRANSITIONS: Readonly<
   Record<ProgramLifecyclePhase, readonly ProgramLifecyclePhase[]>
 > = {
   setup: ['observe', 'archived'],
   observe: ['active', 'archived'],
-  active: ['archived'],
+  active: ['observe', 'archived'],
   archived: []
 }
 
@@ -98,13 +99,34 @@ export function toProgramRecord(row: ProgramManifestDbRow): StandingProgramRecor
 
 export async function exportReadOnlyProgramMirror(
   record: StandingProgramRecord,
-  userDataPath: string
+  userDataPath: string,
+  readLatest?: () => StandingProgramRecord | null
 ): Promise<void> {
   const mirrorPath = controlPlaneProgramMirrorPath(record.manifest.programId, userDataPath)
-  await mkdir(dirname(mirrorPath), { recursive: true })
-  await writeFileDurable(
-    durableWriteTempPath(mirrorPath),
-    mirrorPath,
-    `${JSON.stringify(record.manifest, null, 2)}\n`
-  )
+  const previous = mirrorWriteQueues.get(mirrorPath) ?? Promise.resolve()
+  const next = previous
+    .catch(() => undefined)
+    .then(async () => {
+      let authoritative = record
+      if (readLatest) {
+        try {
+          authoritative = readLatest() ?? record
+        } catch {
+          authoritative = record
+        }
+      }
+      await mkdir(dirname(mirrorPath), { recursive: true })
+      await writeFileDurable(
+        durableWriteTempPath(mirrorPath),
+        mirrorPath,
+        `${JSON.stringify(authoritative.manifest, null, 2)}\n`
+      )
+    })
+  const tail = next.finally(() => {
+    if (mirrorWriteQueues.get(mirrorPath) === tail) {
+      mirrorWriteQueues.delete(mirrorPath)
+    }
+  })
+  mirrorWriteQueues.set(mirrorPath, tail)
+  await next
 }

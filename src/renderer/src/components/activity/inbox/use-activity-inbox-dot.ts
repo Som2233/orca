@@ -18,6 +18,11 @@ import {
 } from './activity-inbox'
 import { useLiveAccessRequests } from './use-live-access-requests'
 import { botsWithItemMarkedUnread } from './activity-inbox-bot-item-marks'
+import {
+  readCachedHarnessInboxPendingCount,
+  subscribeHarnessInboxChanged,
+  useHarnessInboxAttentionPolling
+} from './harness-inbox-client'
 
 // Same-turn heartbeats keep the epoch, so they never rerun the scan; turn and freshness changes bump it.
 const createAgentAttentionSelector = () =>
@@ -88,6 +93,7 @@ export function readActivityInboxAttention(state: AppState): boolean {
     (enabled &&
       (hasActivityInboxBotAttention(enabled) ||
         readRequests().some((request) => isLiveAccessRequest(request)) ||
+        readCachedHarnessInboxPendingCount() > 0 ||
         createMarkedUnreadSelector()(
           state.botItemActivityMarks,
           readActivityInboxBotKeys(enabled)
@@ -130,11 +136,17 @@ export function useActivityInboxAttention(): ActivityInboxAttention {
   const unreadMarkBotKeys = useAppStoreKey('botItemActivityMarks', (botItemActivityMarks) =>
     selectMarkedUnread(botItemActivityMarks, countedBotKeys)
   )
-  // A request is a to-do: it lights the dot until it is decided or expires.
+  // A request or pending security approval/outbox confirmation lights the dot until resolved.
+  useHarnessInboxAttentionPolling(botsEnabled)
   const access = useLiveAccessRequests().length > 0
+  const harnessPending = useSyncExternalStore(
+    subscribeHarnessInboxChanged,
+    readCachedHarnessInboxPendingCount,
+    readCachedHarnessInboxPendingCount
+  )
   return {
     agents,
-    bots: botsEnabled && (botTasks || unreadMarkBotKeys !== '' || access),
+    bots: botsEnabled && (botTasks || unreadMarkBotKeys !== '' || access || harnessPending > 0),
     unreadMarkBotKeys: botsEnabled ? unreadMarkBotKeys : ''
   }
 }

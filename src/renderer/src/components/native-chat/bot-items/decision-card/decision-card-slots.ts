@@ -202,3 +202,19 @@ export function toSecurityApprovalStickyCandidate(
     lastActivityAt: item.createdAt
   }
 }
+
+/** Projects a pending or intercepted outbox send intent into a sticky-dock candidate. */
+export function toOutboxStickyCandidate(item: {
+  intentId: string
+  targetChannelAnchor: string
+  previewBody: string
+  createdAt: number
+}): StickyDockCandidate {
+  return {
+    itemUid: item.intentId,
+    questionId: item.intentId,
+    summary: `${item.targetChannelAnchor} · ${item.previewBody.slice(0, 60)}`,
+    slotIndex: null,
+    lastActivityAt: item.createdAt
+  }
+}

@@ -4,7 +4,14 @@ import type { ActivityInboxEntry } from './activity-inbox-entries'
 
 /** Read/unread, clear and select apply: news, not a to-do. */
 export function isActivityInboxEntryNews(entry: ActivityInboxEntry): boolean {
-  return entry.kind !== 'access' && !entry.todo && !entry.gone
+  return (
+    entry.kind !== 'access' &&
+    entry.kind !== 'security_approval' &&
+    entry.kind !== 'outbox_intent' &&
+    entry.kind !== 'background_record' &&
+    !entry.todo &&
+    !entry.gone
+  )
 }
 
 export function isActivityInboxEntryUnread(entry: ActivityInboxEntry): boolean {
@@ -13,7 +20,16 @@ export function isActivityInboxEntryUnread(entry: ActivityInboxEntry): boolean {
 
 /** To-dos have no read control and stay until resolved. */
 export function needsActivityInboxAttention(entry: ActivityInboxEntry): boolean {
-  return entry.kind === 'access' || entry.todo === true || !entry.read
+  if (entry.kind === 'background_record') {
+    return false
+  }
+  return (
+    entry.kind === 'access' ||
+    entry.kind === 'security_approval' ||
+    entry.kind === 'outbox_intent' ||
+    entry.todo === true ||
+    !entry.read
+  )
 }
 
 /** A live agent turn (a failed main agent with subagents still running) keeps its row until it settles. */

@@ -15,6 +15,8 @@ import {
   capBotWorkspaceLines,
   countLiveBotWorkspaces
 } from '../../../../shared/bots/bot-sidebar-workspaces'
+import { isBotPrimary } from '#shared/bots/bot-primary'
+import { useSharedBotHostOf } from '@/runtime/hosts/shared-bot-hosts/shared-bot-host-catalog'
 import { BotSidebarDragFrame } from './BotSidebarDragFrame'
 import { BotRow } from './BotRow'
 import type { BotSidebarRowSelection } from './BotSidebarRow'
@@ -59,6 +61,7 @@ export const BotSidebarEntry = React.memo(function BotSidebarEntry({
   beginRename = false,
   onBeginRenameConsumed,
   alwaysExpanded = false,
+  windowScoped = false,
   ignoreSleepingWorkers = false,
   onShortcutWorkersChange,
   selection,
@@ -75,6 +78,7 @@ export const BotSidebarEntry = React.memo(function BotSidebarEntry({
   beginRename?: boolean
   onBeginRenameConsumed?: () => void
   alwaysExpanded?: boolean
+  windowScoped?: boolean
   ignoreSleepingWorkers?: boolean
   onShortcutWorkersChange?: BotWindowEntryWorkersHandler
   selection?: BotSidebarRowSelection
@@ -82,6 +86,12 @@ export const BotSidebarEntry = React.memo(function BotSidebarEntry({
 }): React.JSX.Element {
   // A disconnected server's row keeps its place in a drag but can't start one: nothing can save it.
   const offline = useBotHostOffline(bot.hostId)
+  const shared = useSharedBotHostOf(bot.hostId) !== null
+  const configuredPrimaryBotId = useAppStoreKey('primaryBotId')
+  const isPrimaryBot = !shared && isBotPrimary(configuredPrimaryBotId, bot)
+  // In the main console (when a Primary Bot is configured), non-primary sub-bots stay slim without expanding a session tree.
+  const slimSubBot =
+    Boolean(configuredPrimaryBotId) && !isPrimaryBot && !shared && !alwaysExpanded && !windowScoped
   const homeKey = folderWorkspaceKey(home.id)
   const ownershipIndex = useWindowOwnershipIndex()
   const windowMarkerKey = getSidebarWorkspaceMarkerWindowKey(homeKey, bot.hostId, ownershipIndex)
@@ -100,7 +110,8 @@ export const BotSidebarEntry = React.memo(function BotSidebarEntry({
     [statusWorkspaces]
   )
   const entryKey = botSidebarEntryKey(bot)
-  const listsUnderRow = !windowMarkerKey && botListsUnderRow({ folded, hostDown: offline })
+  const listsUnderRow =
+    !slimSubBot && !windowMarkerKey && botListsUnderRow({ folded, hostDown: offline })
   useBotEntryShortcutWorkersLifecycle(onShortcutWorkersChange, entryKey, listsUnderRow)
   useEffect(() => {
     setBotSidebarChildren(entryKey, {
@@ -143,6 +154,7 @@ export const BotSidebarEntry = React.memo(function BotSidebarEntry({
         isActive={isActive && !chatRowIsCurrent}
         onOpen={onOpen}
         asks={asks}
+        windowScoped={windowScoped}
         windowMarkerKey={windowMarkerKey}
         windowMarkerCounts={liveCounts}
         dragHandle={dragIndex !== undefined && !offline}
@@ -154,9 +166,9 @@ export const BotSidebarEntry = React.memo(function BotSidebarEntry({
             ? { ...selection, isMultiSelected: false }
             : selection
         }
-        // A popped-out bot or down host's bot is its row alone, so it has nothing to fold.
+        // A popped-out bot, slim sub-bot, or down host's bot is its row alone, so it has nothing to fold.
         fold={
-          alwaysExpanded || offline || windowMarkerKey
+          slimSubBot || alwaysExpanded || offline || windowMarkerKey
             ? null
             : {
                 folded,
@@ -184,6 +196,7 @@ export const BotSidebarEntry = React.memo(function BotSidebarEntry({
             activeLine={activeLine}
             lineLive={lineLive}
             allowFold={!alwaysExpanded}
+            foldBackgroundRuns={isPrimaryBot && !windowScoped}
             onFoldBot={alwaysExpanded ? undefined : () => toggleCollapsedGroup(groupKey)}
             onOpen={onOpen}
             onFrontRowShown={setFrontRowShown}
@@ -208,6 +221,7 @@ export function BotSidebarList({
   onOpen,
   onFrontRowShown,
   allowFold = true,
+  foldBackgroundRuns = false,
   onShortcutWorkersChange
 }: {
   bot: Bot
@@ -221,6 +235,7 @@ export function BotSidebarList({
   onOpen: () => void
   onFrontRowShown: (shown: boolean) => void
   allowFold?: boolean
+  foldBackgroundRuns?: boolean
   onShortcutWorkersChange?: BotWindowEntryWorkersHandler
 }): React.JSX.Element | null {
   const t = useTranslate()
@@ -269,6 +284,7 @@ export function BotSidebarList({
         onStep={setChatSteps}
         showOlder={showOlderChats}
         onToggleOlder={toggleOlderChats}
+        foldBackgroundRuns={foldBackgroundRuns}
         onOpen={onOpen}
         onFrontRowShown={onFrontRowShown}
         onShortcutWorkersChange={onShortcutWorkersChange}

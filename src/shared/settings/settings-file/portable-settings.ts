@@ -83,6 +83,7 @@ const PORTABLE_SETTINGS = {
   reduceVisualEffects: setting('appearance.reduceVisualEffects', bool),
   showTitlebarAppName: setting('appearance.showAppNameInTitleBar', bool),
   showTasksButton: setting('sidebar.showTasks', bool),
+  showProgramsButton: setting('sidebar.showPrograms', bool),
   showAutomationsButton: setting('sidebar.showAutomations', bool),
   showArtifactsButton: setting('sidebar.showArtifacts', bool),
   showSkillsButton: setting('sidebar.showSkills', bool),

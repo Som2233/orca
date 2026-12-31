@@ -46,6 +46,8 @@ export async function botItemViewsFromRows(
       uid: item.uid,
       number: item.number,
       owner: { botId: item.ownerBotId, name: ownerName },
+      ...(item.programId ? { programId: item.programId } : {}),
+      ...(item.scopeKey ? { scopeKey: item.scopeKey } : {}),
       assignee:
         item.assigneeKind === 'owner'
           ? { kind: 'owner' }

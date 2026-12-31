@@ -19,7 +19,12 @@ export function withOpenedEntry(
   if (!opened || entries.some((entry) => entry.key === opened.key)) {
     return entries
   }
-  if (opened.kind === 'access') {
+  if (
+    opened.kind === 'access' ||
+    opened.kind === 'security_approval' ||
+    opened.kind === 'outbox_intent' ||
+    opened.kind === 'background_record'
+  ) {
     return entries
   }
   if (opened.kind !== 'agent') {

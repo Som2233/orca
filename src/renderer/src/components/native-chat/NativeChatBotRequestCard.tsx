@@ -1,12 +1,15 @@
 // The row Orca leaves in the chat that asked or handed work to a bot: who it went
 // to, which kind, and its answer or why it wasn't sent, read from Orca's record as that bot's chat changes.
+import { ArrowUpRight, Check } from 'lucide-react'
 import { cn } from '@/lib/class-names'
 import { callBotRpc } from '@/lib/bot-hosts'
 import { useEffect, useState } from 'react'
 import { useUiLanguageRevision } from '@/i18n/use-ui-language-revision'
 import { translate } from '@/i18n/i18n'
+import { useTranslate } from '@/i18n/use-translate'
 import { openBotHomeTab, useBots } from '@/lib/bot-catalog'
 import { openBotSession } from '../bots/bot-session-open'
+import { openBotStandaloneWindow } from '../bots/open-bot-standalone-window'
 import { useWorktreeActivityStatus } from '@/components/sidebar/workspace-card/activity/use-worktree-activity-status'
 import { folderWorkspaceKey } from '../../../../shared/workspace/identity/workspace-scope'
 import type { Bot } from '../../../../shared/bot-types'
@@ -214,6 +217,7 @@ function KnownBotRequestCard({
   cardId: string
   timestamp: number | null
 }): React.JSX.Element {
+  const t = useTranslate()
   const status = useWorktreeActivityStatus(folderWorkspaceKey(bot.folderWorkspaceId))
   const reading = useOutcome(bot, card.messageId, status, timestamp)
   const owner = useNativeChatVisualOwner()
@@ -221,10 +225,25 @@ function KnownBotRequestCard({
   const { chatId } = reading
   const openChat = () =>
     chatId && chatId !== bot.chatSessionId ? openBotSession(bot, chatId) : void openBotHomeTab(bot)
+  const openStandalone = (event: React.MouseEvent<HTMLButtonElement>): void => {
+    event.stopPropagation()
+    void openBotStandaloneWindow({
+      bot,
+      chatId: chatId ?? null,
+      taskTitle: card.subject || null,
+      needsVerification: reading.needsVerification === true
+    })
+  }
   const view = botRequestCardView(card, reading, status, say)
   const subject = view.sent ? card.subject : ''
   const refusalInline = view.sent ? '' : formatInlineBotRequestReason(view.line)
   const bubbledArtifacts = reading.artifacts ?? []
+  const verificationBadgeLabel =
+    reading.verificationStatus === 'verified'
+      ? t('bots.console.requestCard.reviewed', 'Reviewed')
+      : reading.verificationStatus === 'step1_passed'
+        ? t('bots.console.requestCard.autoChecked', 'Auto-checked')
+        : null
   return (
     <div>
       <NativeChatEventRow
@@ -276,6 +295,42 @@ function KnownBotRequestCard({
           >
             · {refusalInline}
           </span>
+        ) : null}
+        {view.sent && verificationBadgeLabel ? (
+          <span
+            data-bot-request-verification-badge={reading.verificationStatus ?? undefined}
+            className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-emerald-500/12 px-1.5 py-0.5 text-2xs font-medium text-emerald-700 dark:text-emerald-300"
+          >
+            <Check className="size-2.5 shrink-0" aria-hidden />
+            {verificationBadgeLabel}
+          </span>
+        ) : null}
+        {view.sent && reading.payloadTruncated ? (
+          <span
+            data-bot-request-summarized-badge=""
+            className="inline-flex shrink-0 items-center rounded-full bg-muted px-1.5 py-0.5 text-2xs text-muted-foreground"
+          >
+            {t('bots.console.requestCard.longContentSummarized', 'Long content summarized')}
+          </span>
+        ) : null}
+        {view.sent && reading.needsVerification ? (
+          <span
+            data-bot-request-verification-needed-badge=""
+            className="inline-flex shrink-0 items-center rounded-full bg-amber-500/15 px-1.5 py-0.5 text-2xs font-medium text-amber-700 dark:text-amber-300"
+          >
+            {t('bots.console.status.needsVerification', 'Needs verification')}
+          </span>
+        ) : null}
+        {view.sent ? (
+          <button
+            type="button"
+            data-bot-request-open-standalone=""
+            onClick={openStandalone}
+            className="ml-auto inline-flex shrink-0 cursor-pointer items-center gap-0.5 rounded px-1.5 py-0.5 text-2xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <ArrowUpRight className="size-3 shrink-0" aria-hidden />
+            {t('bots.console.requestCard.watchInWindow', 'Watch in new window')}
+          </button>
         ) : null}
       </NativeChatEventRow>
       {owner && bubbledArtifacts.length > 0 ? (

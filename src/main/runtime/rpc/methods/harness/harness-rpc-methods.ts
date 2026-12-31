@@ -3,9 +3,15 @@ import {
   HarnessApprovalsDecideParams,
   HarnessApprovalsListParams,
   HarnessAttentionReportComposingParams,
+  HarnessConsoleRotateContextParams,
+  HarnessConsoleStatusParams,
   HarnessDeliverablesListParams,
   HarnessDeliverablesReadParams,
+  HarnessInboxSnapshotParams,
+  HarnessOutboxResolveParams,
   HarnessOutboxSubmitParams,
+  HarnessProgramsListParams,
+  HarnessProgramsTransitionPhaseParams,
   HarnessSupervisorSnapshotParams
 } from '#shared/rpc-contract/harness-params'
 import { submitOutboxSendIntent } from '../../../../notifications/host-outbox-dispatcher'
@@ -24,6 +30,12 @@ import {
   decideSecurityApprovalRpc,
   listSecurityApprovalsRpc
 } from './security-approval-methods'
+import { readHarnessInboxSnapshot, resolveOutboxIntentRpc } from './inbox-hub-rpc'
+import {
+  readLongTermProgramsList,
+  transitionLongTermProgramPhaseRpc
+} from './longterm-programs-rpc'
+import { readPrimaryConsoleStatus, rotatePrimaryContextRpc } from './primary-console-rpc'
 import { readQuietSupervisorSnapshot } from './supervisor-snapshot'
 
 function isLeaseTaintedExternal(
@@ -148,18 +160,72 @@ export const HARNESS_RPC_METHODS = [
     name: 'harness.deliverables.list',
     ...notShared('workspace'),
     params: HarnessDeliverablesListParams,
-    handler: async (params) => listCasDeliverables(params ?? {})
+    handler: async (params, context) => {
+      assertHighAssuranceApprovalCaller(context)
+      return listCasDeliverables(params ?? {})
+    }
   }),
   defineMethod({
     name: 'harness.deliverables.read',
     ...notShared('workspace'),
     params: HarnessDeliverablesReadParams,
-    handler: async (params) => {
+    handler: async (params, context) => {
+      assertHighAssuranceApprovalCaller(context)
       try {
         return await readCasDeliverable(params)
       } catch (error) {
         throw new InvalidArgumentError(errorMessage(error))
       }
     }
+  }),
+  defineMethod({
+    name: 'harness.console.status',
+    ...notShared('workspace'),
+    params: HarnessConsoleStatusParams,
+    handler: async (params, context) => {
+      assertHighAssuranceApprovalCaller(context)
+      return readPrimaryConsoleStatus(context.runtime.getOrchestrationDb(), null, params)
+    }
+  }),
+  defineMethod({
+    name: 'harness.console.rotateContext',
+    ...notShared('workspace'),
+    params: HarnessConsoleRotateContextParams,
+    handler: async (params, context) => {
+      assertHighAssuranceApprovalCaller(context)
+      return rotatePrimaryContextRpc(null, params, context.runtime.getOrchestrationDb())
+    }
+  }),
+  defineMethod({
+    name: 'harness.inbox.snapshot',
+    ...notShared('workspace'),
+    params: HarnessInboxSnapshotParams,
+    handler: async (_params, context) => {
+      assertHighAssuranceApprovalCaller(context)
+      return readHarnessInboxSnapshot(context.runtime.getOrchestrationDb())
+    }
+  }),
+  defineMethod({
+    name: 'harness.outbox.resolve',
+    ...notShared('workspace'),
+    params: HarnessOutboxResolveParams,
+    handler: async (params, context) =>
+      await resolveOutboxIntentRpc(context.runtime.getOrchestrationDb(), params, context)
+  }),
+  defineMethod({
+    name: 'harness.programs.list',
+    ...notShared('workspace'),
+    params: HarnessProgramsListParams,
+    handler: async (params, context) => {
+      assertHighAssuranceApprovalCaller(context)
+      return readLongTermProgramsList(context.runtime.getOrchestrationDb(), params)
+    }
+  }),
+  defineMethod({
+    name: 'harness.programs.transitionPhase',
+    ...notShared('workspace'),
+    params: HarnessProgramsTransitionPhaseParams,
+    handler: async (params, context) =>
+      transitionLongTermProgramPhaseRpc(context.runtime.getOrchestrationDb(), params, context)
   })
 ]

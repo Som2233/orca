@@ -35578,6 +35578,70 @@
     "chatAgentSwitch": {
       "thisChatOnly": "僅限此聊天",
       "defaultStays": "{{name}} 的預設代理程式仍為 {{agent}}。若要變更，請在主聊天中切換。"
+    },
+    "console": {
+      "status": {
+        "needsVerification": "需要你驗證一下",
+        "workingOn": "正在處理：{{title}}",
+        "workingFallback": "正在處理交辦任務",
+        "idle": "空閒"
+      },
+      "backgroundRuns": {
+        "normalSummary": "背景定時任務 · {{count}} 正常",
+        "alertSummary": "背景定時任務 · {{alerts}} 項需留意 · {{normal}} 正常"
+      },
+      "activeWork": {
+        "heading": "目前正在做的事",
+        "justStarted": "剛剛開始",
+        "runningMinutes": "已執行 {{count}} 分鐘",
+        "runningHours": "已執行 {{hours}} 小時",
+        "runningHoursMinutes": "已執行 {{hours}} 小時 {{minutes}} 分鐘",
+        "delegatedByPrimary": "由主控交辦 · {{elapsed}}",
+        "selfStarted": "正在執行 · {{elapsed}}",
+        "untitledTask": "正在處理交辦任務",
+        "verificationHint": "已暫停等待你完成登入或安全驗證，開啟獨立視窗即可協助繼續。",
+        "defaultProgress": "正在背景按步驟推進",
+        "openVerify": "開啟視窗幫忙驗證",
+        "openLiveWindow": "獨立視窗看即時過程"
+      },
+      "standalone": {
+        "subtitle": "即時執行過程",
+        "verificationNotice": "該助手已暫停，等待你完成登入或安全驗證。開啟它的對話即可幫忙驗證並繼續執行。",
+        "noActiveTasks": "目前沒有正在推進的交辦任務。關閉此檢視不會中斷任何背景任務。",
+        "keepPrimaryChat": "留在主對話",
+        "openConversation": "開啟完整對話"
+      },
+      "contextSpace": {
+        "pill": "對話空間 {{percent}}%",
+        "title": "對話空間",
+        "autoOrganizeLabel": "自動整理",
+        "autoOrganizeOn": "空閒且較長時自動瘦身",
+        "rulesLabel": "規則與背景",
+        "rulesPreserved": "始終完整保留",
+        "delegationsLabel": "進行中的委派任務",
+        "organizeNow": "立即整理對話（保留近期重點與任務）",
+        "organizing": "正在整理對話…",
+        "organizedToast": "已整理對話，近期重點與進行中的任務均已保留。",
+        "busyToast": "目前對話正在回覆中，請稍後再試。",
+        "failedToast": "暫時無法整理對話，請稍後重試。"
+      },
+      "organizedDivider": {
+        "label": "已整理對話 · 保留了近期重點與進行中的任務",
+        "viewSummary": "查看摘要",
+        "hideSummary": "收起摘要",
+        "rulesKept": "核心規則與專案紅線已保留（共 {{count}} 組規則）",
+        "activeTasksHeading": "持續跟進中的任務",
+        "noActiveTasks": "整理時暫無進行中的委派任務。",
+        "highlightsHeading": "保留的近期要點",
+        "defaultHighlights": "近期對話上下文與在途助手回執均保持順暢銜接。"
+      },
+      "requestCard": {
+        "autoChecked": "已自動檢查",
+        "reviewed": "已複核",
+        "longContentSummarized": "內容較長，已提煉要點",
+        "watchInWindow": "獨立視窗看過程"
+      },
+      "composingHint": "你正在輸入，新提醒已先收起來，不會打斷你"
     }
   },
   "plugins": {
@@ -36221,7 +36285,71 @@
     "filterByStatusActive": "篩選：{{status}}",
     "rowCount_one": "{{count}} 項",
     "jumpToDecisionChat": "跳轉對話",
-    "jumpToDecisionChatHint": "跳轉至對話中的內嵌決策卡"
+    "jumpToDecisionChatHint": "跳轉至對話中的內嵌決策卡",
+    "harness": {
+      "filter": {
+        "ariaLabel": "收件匣分類篩選",
+        "all": "全部",
+        "waiting": "等你確認",
+        "background": "背景完成紀錄"
+      },
+      "badge": {
+        "dualCard": "收件匣 + 對話雙卡",
+        "inboxOnly": "僅收件匣 · 不佔對話",
+        "silentArchive": "靜默歸檔 · 僅收件匣",
+        "localOnly": "僅限本機確認",
+        "privacyPassed": "隱私檢查通過",
+        "securityInterception": "安全攔截"
+      },
+      "header": {
+        "chatApproval": "需要你確認",
+        "systemProposal": "背景系統提議",
+        "outboundConfirm": "對外發送確認",
+        "backgroundRecord": "背景完成紀錄"
+      },
+      "goToChatConfirm": "去對話裡查看並確認",
+      "approveButton": "同意",
+      "notNowButton": "暫不收錄",
+      "settledApproved": "已同意並生效",
+      "settledRejected": "已暫不執行",
+      "proposalApprovedToast": "已同意並生效。",
+      "proposalRejectedToast": "已暫不收錄，未做任何更動。",
+      "outbox": {
+        "confirmPrompt": "請先預覽以下待外發內容，確認無誤後再發送。",
+        "secretBlockedReason": "偵測到訊息中可能包含敏感憑證或金鑰，已自動攔截外發。",
+        "policyBlockedReason": "目標外部通道需要你的本機複核，已自動攔截。",
+        "confirmSend": "確認發送",
+        "cancelSend": "取消發送",
+        "redactAndReview": "去掉敏感片段後重審",
+        "discardNow": "直接作廢",
+        "sentToast": "已在本機確認並發送。",
+        "resubmittedToast": "已清理敏感片段，等待你最終確認發送。",
+        "discardedToast": "已作廢該外發訊息。",
+        "actionFailed": "暫時無法完成此操作，請稍後再試。",
+        "settledSent": "已確認發送至 {{target}}",
+        "settledDiscarded": "已作廢該外發訊息"
+      },
+      "diff": {
+        "changesHeading": "本次擬新增 / 調整內容",
+        "newSkillFallback": "可複用工作技能",
+        "addSkill": "收錄新技能：{{name}}",
+        "addAutoCheck": "附帶後續自動檢查腳本，用於驗證同類交付結果",
+        "skillTitle": "收錄新技能提議",
+        "skillImpact": "同意後助手即可複用該技能；不會更動你現有的其他技能與規則。",
+        "assistantFallback": "目標助手",
+        "updateExecutionScope": "調整 {{name}} 的可執行命令範圍",
+        "addTool": "啟用工具能力：{{tool}}",
+        "updatePermissions": "為 {{name}} 套用請求的權限調整",
+        "capabilityTitle": "調整助手權限提議",
+        "capabilityImpact": "僅調整該助手自身權限；涉及高風險更動與對外發送仍需你本機確認。",
+        "createProgram": "建立長期專案並預設開啟唯讀試運行保護",
+        "programTitle": "確認開啟新的長期專案",
+        "programImpact": "啟用後將先進入試運行期，助手僅巡檢回報、不更動檔案或外發。",
+        "highRiskAction": "請求執行的敏感操作",
+        "m3Title": "高風險操作確認",
+        "m3Impact": "僅本次生效的一次性授權，完成後自動失效。"
+      }
+    }
   },
   "queueBatch": {
     "changed": "佇列已變更。請查看最新訊息後再試一次。",
@@ -36890,6 +37018,124 @@
       "viewSwitchAria": "交付物庫檢視切換",
       "tabDeliverables": "交付物庫",
       "tabPublished": "已發佈產物"
+    }
+  },
+  "programs": {
+    "nav": {
+      "title": "長期專案"
+    },
+    "localConfirmBadge": "僅限本機確認",
+    "phase": {
+      "setup": "籌備中",
+      "observeCompact": "試運行",
+      "observeDay": "試運行 · 第 {{day}}/{{total}} 天",
+      "observeReadOnly": "試運行 · 只看不改",
+      "activeCompact": "正式",
+      "active": "正式運行",
+      "archived": "已封存"
+    },
+    "transition": {
+      "toActiveTitle": "確認轉入正式運行？",
+      "toObserveTitle": "確認切回只看模式？",
+      "toArchivedTitle": "確認封存此長期專案？",
+      "toActiveDesc": "常規任務將依專案規矩自動推進，高風險變動與對外發送仍需你在本機確認。",
+      "toObserveDesc": "寫入操作將立即鎖定。助手僅做巡檢與彙報，不會變動任何檔案或帳號。",
+      "toArchivedDesc": "此專案的背景巡檢將停止，歷史交付產物與規矩紀錄仍會保留供查閱。",
+      "confirmActive": "轉入正式運行",
+      "confirmObserve": "切回只看模式",
+      "confirmArchive": "封存專案"
+    },
+    "createGuide": {
+      "title": "在主對話中新建長期專案",
+      "description": "無需填寫複雜設定表。直接去主對話告訴主助手你想長期託管的事情，它會幫你配好專案規矩、關聯資源與只看不改的試運行保護，經你本機確認後生效。",
+      "guardrailHint": "所有新建專案都會先進入「試運行 · 只看不改」保護期，確認安心後再由你手動轉入正式運行。",
+      "goToChat": "去主對話建立"
+    },
+    "subtask": {
+      "autoChecked": "已自動檢查",
+      "inProgress": "進行中",
+      "needsYou": "需你確認",
+      "done": "已完成",
+      "waitingPrev": "等待前一步完成"
+    },
+    "guardrail": {
+      "observeTitle": "試運行 · 只看不改",
+      "observeBody": "底層已鎖定寫入操作，助手目前僅做巡檢與彙報，不會修改任何檔案、程式碼或外部帳號。",
+      "activeTitle": "正式運行 · 紅線保護生效中",
+      "activeBody": "常規任務依專案規矩自動推進，高風險操作與對外發送仍需你在本機確認。",
+      "setupBody": "專案仍在籌備中，準備好後可開啟「試運行 · 只看不改」開始巡檢。",
+      "archivedBody": "此專案已封存，歷史交付產物與規矩紀錄仍保持唯讀可查。"
+    },
+    "action": {
+      "promoteToActive": "轉入正式運行",
+      "switchToReadOnly": "切回只看模式",
+      "startTrial": "開啟試運行",
+      "archive": "封存",
+      "discussInChat": "去主對話討論",
+      "refresh": "重新整理",
+      "new": "新建"
+    },
+    "card": {
+      "rulesTitle": "📌 專案規矩與紅線",
+      "editFullRules": "編輯完整規矩",
+      "rulesEmpty": "尚未記錄規矩摘要，可點擊右上角檢視或編輯完整規矩。",
+      "progressTitle": "📋 進度與子任務鏈",
+      "progressEmpty": "此專案目前尚無子任務紀錄。",
+      "resourcesTitle": "🔗 關聯資源（邊界隔離）",
+      "resourcesEmpty": "尚未綁定資料夾、帳號或外部通道。",
+      "deliverablesTitle": "📄 近期交付產物",
+      "deliverablesEmpty": "此專案目前尚無交付產物。",
+      "assistantsTitle": "🐾 參與助手",
+      "assistantsEmpty": "由主助手統籌跟進。"
+    },
+    "resource": {
+      "readOnlyFolder": "唯讀參考",
+      "writableFolder": "可寫入",
+      "isolatedRepo": "隔離工作區",
+      "exclusiveLock": "獨佔保護",
+      "outboundConfirm": "外發需確認",
+      "externalIsolated": "外部隔離"
+    },
+    "toast": {
+      "switchedToActive": "已轉入正式運行，紅線保護持續生效。",
+      "switchedToObserve": "已切回只看模式，寫入操作已重新鎖定。",
+      "archived": "專案已封存。",
+      "phaseFailed": "未能切換專案階段，請在 Orca 本機用戶端或綁定的主人手機上確認。"
+    },
+    "list": {
+      "ariaLabel": "長期專案清單",
+      "loading": "正在載入專案…",
+      "emptyTitle": "還沒有長期專案",
+      "emptyBody": "在主對話中讓主助手幫你開啟長期專案，即可統一管理規矩、試運行保護與交付產物。"
+    },
+    "detail": {
+      "emptyTitle": "選擇或新建一個長期專案",
+      "emptyBody": "在這裡一目了然地檢視專案規矩、試運行只看保護、任務進度、關聯資源與交付產物。"
+    },
+    "rightbar": {
+      "quickHeading": "📌 長期專案",
+      "openAll": "檢視全部",
+      "filterAria": "依專案篩選事項",
+      "filterAll": "全部",
+      "adhocTag": "臨時單次",
+      "filteredEmpty": "此專案下暫無事項。"
+    },
+    "rulesDrawer": {
+      "title": "專案完整規矩檔案",
+      "loading": "正在載入專案規矩…",
+      "openFile": "在編輯器中開啟",
+      "openFailed": "無法在編輯器中開啟規矩檔案。",
+      "copyPath": "複製路徑",
+      "pathCopied": "已複製規矩檔案路徑",
+      "copyFailed": "無法複製檔案路徑",
+      "missingTitle": "尚未建立專案規矩檔案",
+      "missingBody": "可以請主助手幫你起草此專案的紅線與邊界並儲存，或依下方目標路徑手動建立檔案。",
+      "draftInChat": "去主對話起草規矩"
+    },
+    "itemDetail": {
+      "adhocScope": "歸屬：臨時單次事項",
+      "programPrefix": "所屬長期專案（紅線已生效）",
+      "openWidescreen": "開啟寬螢幕"
     }
   }
 }

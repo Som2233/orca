@@ -2,6 +2,7 @@
 import { playDesktopNotificationSound } from '@/lib/notifications/desktop-notification-sound'
 import { showBlockedNotificationFallbackToast } from '@/lib/notifications/blocked-notification-fallback'
 import { isGlobalComposingActiveNow } from '@/hooks/useGlobalUserComposing'
+import { notifyComposingDeferredReminder } from '@/components/bots/primary-console-client'
 import type {
   NotificationDispatchRequest,
   NotificationDispatchResult
@@ -18,6 +19,7 @@ export function deliverAgentAttentionNotification(
   onResult?: (result: NotificationDispatchResult | null) => void
 ): void {
   if (request.source !== 'test' && isGlobalComposingActiveNow()) {
+    notifyComposingDeferredReminder()
     onResult?.({ delivered: false, reason: 'suppressed-focus' })
     return
   }

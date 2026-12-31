@@ -6,6 +6,7 @@ export type OutboxSeverity = (typeof OUTBOX_SEVERITIES)[number]
 
 export const OUTBOX_GATE_STATUSES = [
   'queued',
+  'pending_confirm',
   'suppressed_l0',
   'coalesced_l1',
   'delivered',

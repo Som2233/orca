@@ -53,6 +53,9 @@ const CONNECTOR_ACT_WRITE_VERBS: ReadonlySet<string> = new Set([
 ])
 
 const READ_ONLY_RPC_METHODS: ReadonlySet<string> = new Set([
+  'harness.console.status',
+  'harness.inbox.snapshot',
+  'harness.programs.list',
   'memory.show',
   'memory.search',
   'memory.status',

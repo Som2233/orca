@@ -1,6 +1,7 @@
 // RPC parameter schemas for harness security approvals, host outbox, and composing focus state (SRC-24/25).
 import * as z from 'zod'
 import { GlobalComposingStateSchema, OutboxSeveritySchema } from '../attention/outbox-gate-types'
+import { ProgramLifecyclePhaseSchema } from '../programs/standing-program-types'
 import { lazyZodSchema } from '../schema/lazy-zod-schema'
 
 const SHA256_HEX_PATTERN = /^[a-f0-9]{64}$/
@@ -62,6 +63,45 @@ export const HarnessDeliverablesReadParams = lazyZodSchema(() =>
   })
 )
 
+export const HarnessConsoleStatusParams = lazyZodSchema(() =>
+  z
+    .strictObject({
+      primarySessionId: z.string().trim().min(1).max(256).optional()
+    })
+    .optional()
+)
+
+export const HarnessConsoleRotateContextParams = lazyZodSchema(() =>
+  z.strictObject({
+    sessionId: z.string().trim().min(1).max(256)
+  })
+)
+
+export const HarnessInboxSnapshotParams = lazyZodSchema(() => z.strictObject({}).optional())
+
+export const HarnessOutboxResolveParams = lazyZodSchema(() =>
+  z.strictObject({
+    intentId: z.string().trim().min(1).max(128),
+    action: z.enum(['approve_send', 'redact_and_resubmit', 'discard']),
+    sanitizedBody: z.string().max(64_000).optional()
+  })
+)
+
+export const HarnessProgramsListParams = lazyZodSchema(() =>
+  z
+    .strictObject({
+      includeArchived: z.boolean().optional()
+    })
+    .optional()
+)
+
+export const HarnessProgramsTransitionPhaseParams = lazyZodSchema(() =>
+  z.strictObject({
+    programId: z.string().trim().min(1).max(128),
+    nextPhase: ProgramLifecyclePhaseSchema
+  })
+)
+
 export type HarnessApprovalsListInput = z.infer<typeof HarnessApprovalsListParams>
 export type HarnessApprovalsDecideInput = z.infer<typeof HarnessApprovalsDecideParams>
 export type HarnessOutboxSubmitInput = z.infer<typeof HarnessOutboxSubmitParams>
@@ -70,3 +110,11 @@ export type HarnessAttentionReportComposingInput = z.infer<
 >
 export type HarnessDeliverablesListInput = z.infer<typeof HarnessDeliverablesListParams>
 export type HarnessDeliverablesReadInput = z.infer<typeof HarnessDeliverablesReadParams>
+export type HarnessConsoleStatusInput = z.infer<typeof HarnessConsoleStatusParams>
+export type HarnessConsoleRotateContextInput = z.infer<typeof HarnessConsoleRotateContextParams>
+export type HarnessInboxSnapshotInput = z.infer<typeof HarnessInboxSnapshotParams>
+export type HarnessOutboxResolveInput = z.infer<typeof HarnessOutboxResolveParams>
+export type HarnessProgramsListInput = z.infer<typeof HarnessProgramsListParams>
+export type HarnessProgramsTransitionPhaseInput = z.infer<
+  typeof HarnessProgramsTransitionPhaseParams
+>

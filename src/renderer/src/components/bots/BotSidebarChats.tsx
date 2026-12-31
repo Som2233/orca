@@ -44,6 +44,7 @@ import {
   type BotWindowEntryWorkersHandler
 } from './bot-window-scope'
 import { appStoreActions } from '@/store/actions'
+import { isBackgroundAutomationChat } from './PrimaryBackgroundRunsDrawer'
 
 /** Not a chat id: chat ids are session ids. */
 const OLDER_TOGGLE_KEY = '\u0000older-toggle'
@@ -62,6 +63,7 @@ export function BotSidebarChats({
   onStep,
   showOlder,
   onToggleOlder,
+  foldBackgroundRuns = false,
   onOpen,
   onFrontRowShown,
   onShortcutWorkersChange
@@ -80,12 +82,19 @@ export function BotSidebarChats({
   onStep: (chatId: string, steps: number) => void
   showOlder: boolean
   onToggleOlder: () => void
+  /** When true (Primary Bot in main console), ephemeral scheduled/event runs fold into the bottom drawer. */
+  foldBackgroundRuns?: boolean
   onOpen: () => void
   /** Whether one of the rows drawn here is the chat in front. */
   onFrontRowShown?: (shown: boolean) => void
   onShortcutWorkersChange?: BotWindowEntryWorkersHandler
 }): React.JSX.Element | null {
-  const { chats, workspaceChats, workspaceChatsByHost: byHost } = tree
+  const { chats: rawChats, workspaceChats, workspaceChatsByHost: byHost } = tree
+  const chats = useMemo(
+    () =>
+      foldBackgroundRuns ? rawChats.filter((chat) => !isBackgroundAutomationChat(chat)) : rawChats,
+    [foldBackgroundRuns, rawChats]
+  )
   // Only this bot's chats' folds, so a fold anywhere else re-renders nothing here.
   // Only the chats it lists, keyed once per chat list, not on every store write the selector runs for.
   const listed = useMemo(() => botSidebarListedChats(chats), [chats])

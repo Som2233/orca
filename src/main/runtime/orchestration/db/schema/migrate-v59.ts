@@ -123,11 +123,12 @@ CREATE TABLE IF NOT EXISTS outbox_send_intents (
   rendered_body           TEXT NOT NULL,
   tainted_external        INTEGER NOT NULL DEFAULT 0,
   m3_grant_token          TEXT,
-  gate_status             TEXT NOT NULL CHECK (gate_status IN ('queued','suppressed_l0','coalesced_l1','delivered','rejected_policy')),
+  gate_status             TEXT NOT NULL CHECK (gate_status IN ('queued','pending_confirm','suppressed_l0','coalesced_l1','delivered','rejected_policy')),
   created_at              INTEGER NOT NULL,
   delivered_at            INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_outbox_intents_status ON outbox_send_intents(gate_status, created_at);
+CREATE INDEX IF NOT EXISTS idx_outbox_intents_pending_confirm ON outbox_send_intents(created_at) WHERE gate_status = 'pending_confirm';
 
 CREATE TABLE IF NOT EXISTS security_approval_requests (
   approval_id             TEXT PRIMARY KEY,
@@ -181,6 +182,38 @@ export function migrateV59(this: OrchestrationDb, current: number): void {
   if (!this.hasColumn('security_approval_requests', 'origin_message_id')) {
     this.db.exec('ALTER TABLE security_approval_requests ADD COLUMN origin_message_id TEXT')
   }
+  const outboxDdlRow = this.db
+    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'outbox_send_intents'")
+    .get() as { sql?: string } | undefined
+  if (typeof outboxDdlRow?.sql === 'string' && !outboxDdlRow.sql.includes("'pending_confirm'")) {
+    this.db.exec(`
+      CREATE TABLE outbox_send_intents_next (
+        intent_id               TEXT PRIMARY KEY,
+        proposer_session_id     TEXT NOT NULL,
+        target_channel_anchor   TEXT NOT NULL,
+        severity                TEXT NOT NULL CHECK (severity IN ('L0','L1','L2')),
+        rendered_body           TEXT NOT NULL,
+        tainted_external        INTEGER NOT NULL DEFAULT 0,
+        m3_grant_token          TEXT,
+        gate_status             TEXT NOT NULL CHECK (gate_status IN ('queued','pending_confirm','suppressed_l0','coalesced_l1','delivered','rejected_policy')),
+        created_at              INTEGER NOT NULL,
+        delivered_at            INTEGER
+      );
+      INSERT INTO outbox_send_intents_next
+        (intent_id, proposer_session_id, target_channel_anchor, severity, rendered_body,
+         tainted_external, m3_grant_token, gate_status, created_at, delivered_at)
+      SELECT intent_id, proposer_session_id, target_channel_anchor, severity, rendered_body,
+             tainted_external, m3_grant_token, gate_status, created_at, delivered_at
+      FROM outbox_send_intents;
+      DROP TABLE outbox_send_intents;
+      ALTER TABLE outbox_send_intents_next RENAME TO outbox_send_intents;
+      CREATE INDEX IF NOT EXISTS idx_outbox_intents_status ON outbox_send_intents(gate_status, created_at);
+      CREATE INDEX IF NOT EXISTS idx_outbox_intents_pending_confirm ON outbox_send_intents(created_at) WHERE gate_status = 'pending_confirm';
+    `)
+  }
+  this.db.exec(
+    "CREATE INDEX IF NOT EXISTS idx_outbox_intents_pending_confirm ON outbox_send_intents(created_at) WHERE gate_status = 'pending_confirm'"
+  )
   for (const [column, definition] of V59_TASK_COLUMNS) {
     if (!this.hasColumn('tasks', column)) {
       this.db.exec(`ALTER TABLE tasks ADD COLUMN ${column} ${definition}`)
